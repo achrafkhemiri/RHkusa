@@ -1,0 +1,258 @@
+<section class="page-heading">
+  <div>
+    <p class="section-kicker">DOCUMENTS RH</p>
+    <h1>Attestations</h1>
+    <p>Préparez vos modèles et générez des documents PDF pour vos collaborateurs.</p>
+  </div>
+  <div class="heading-actions">
+    <button class="button button-secondary" type="button" (click)="load()" [disabled]="loading()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.7-2L20 12M4 12l2.7 5a7 7 0 0 0 11.7-2" /></svg>
+      Actualiser
+    </button>
+    @if (isManager()) {
+      <button class="button button-primary" type="button" (click)="openTemplateDialog()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        Nouveau modèle
+      </button>
+    }
+  </div>
+</section>
+
+@if (error() && !templateDialogOpen()) {
+  <div class="notice notice-error" role="alert">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v4m0 4h.01" /></svg>
+    {{ error() }}
+  </div>
+}
+@if (success()) {
+  <div class="notice notice-success" role="status">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+    {{ success() }}
+  </div>
+}
+
+<section class="summary-grid" aria-label="Résumé des attestations">
+  <article class="summary-card">
+    <span class="summary-icon icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM9 8h6M9 12h6M9 16h3" /></svg></span>
+    <div><span class="summary-label">Modèles actifs</span><strong>{{ loading() ? '—' : activeTemplates().length }}</strong><small>Prêts à être utilisés</small></div>
+  </article>
+  <article class="summary-card">
+    <span class="summary-icon icon-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7zM15 3v5h5M10 12h6M10 16h6" /></svg></span>
+    <div><span class="summary-label">Tous les modèles</span><strong>{{ loading() ? '—' : templates().length }}</strong><small>Actifs et archivés</small></div>
+  </article>
+  <article class="summary-card">
+    <span class="summary-icon icon-green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 20v-1.5a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4V20M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm6-7.5a4 4 0 0 1 0 7.7M17 14.5a4 4 0 0 1 3 3.9V20" /></svg></span>
+    <div><span class="summary-label">Collaborateurs</span><strong>{{ loading() ? '—' : employees().length }}</strong><small>Disponibles pour une génération</small></div>
+  </article>
+  <article class="summary-card">
+    <span class="summary-icon icon-amber" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 3.5 7.5 12 12l8.5-4.5L12 3Z" /><path d="M3.5 12 12 16.5l8.5-4.5M3.5 16.5 12 21l8.5-4.5" /></svg></span>
+    <div><span class="summary-label">Variables</span><strong>{{ loading() ? '—' : variables().length }}</strong><small>Champs insérables dans un modèle</small></div>
+  </article>
+</section>
+
+@if (loading()) {
+  <section class="content-card loading-card" role="status"><span class="loading-dot"></span>Chargement des modèles et des variables…</section>
+} @else {
+  <section class="content-card model-section">
+    <header class="section-heading">
+      <div>
+        <p class="section-kicker">BIBLIOTHÈQUE</p>
+        <h2>Modèles disponibles</h2>
+        <p>Consultez les modèles d’attestation et gérez leur disponibilité.</p>
+      </div>
+      <span class="section-badge">{{ templates().length }} modèle{{ templates().length === 1 ? '' : 's' }}</span>
+    </header>
+
+    @if (templates().length === 0) {
+      <div class="empty-state">
+        <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7zM15 3v5h5M10 13h6M10 17h4" /></svg></span>
+        <h3>Aucun modèle pour le moment</h3>
+        <p>{{ isManager() ? 'Créez votre premier modèle pour commencer à générer des attestations.' : 'Un responsable RH pourra bientôt ajouter des modèles ici.' }}</p>
+        @if (isManager()) {
+          <button class="button button-primary" type="button" (click)="openTemplateDialog()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            Créer un modèle
+          </button>
+        }
+      </div>
+    } @else {
+      <div class="model-grid">
+        @for (template of templates(); track template.id) {
+          <article class="model-card">
+            <div class="model-card-top">
+              <span class="model-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7zM15 3v5h5M10 13h6M10 17h4" /></svg></span>
+              <span class="status-pill" [class.status-inactive]="!template.isActive">
+                <span></span>{{ template.isActive ? 'Actif' : 'Inactif' }}
+              </span>
+            </div>
+            <span class="model-code">{{ template.code }}</span>
+            <h3>{{ template.name }}</h3>
+            <p class="model-description">{{ template.description || 'Aucune description renseignée.' }}</p>
+            <div class="model-card-footer">
+              <span>Document RH</span>
+              @if (isManager()) {
+                <div class="row-actions">
+                  <button class="icon-button" type="button" (click)="editTemplate(template)" [attr.aria-label]="'Modifier ' + template.name" title="Modifier">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.5-.8 4.3 4.3-.8L19 8.5 15.5 5 4 16.5Z" /><path d="m13.8 6.7 3.5 3.5" /></svg>
+                  </button>
+                  <button class="icon-button" type="button" (click)="toggleTemplate(template)" [disabled]="saving()" [attr.aria-label]="template.isActive ? 'Désactiver ' + template.name : 'Réactiver ' + template.name" [title]="template.isActive ? 'Désactiver' : 'Réactiver'">
+                    @if (template.isActive) {
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+                    } @else {
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.7-2L20 12M4 12l2.7 5a7 7 0 0 0 11.7-2" /></svg>
+                    }
+                  </button>
+                </div>
+              }
+            </div>
+          </article>
+        }
+      </div>
+    }
+  </section>
+
+  @if (isManager()) {
+    <section class="content-card generate-section">
+      <header class="section-heading">
+        <div>
+          <p class="section-kicker">GÉNÉRATION PDF</p>
+          <h2>Créer une attestation</h2>
+          <p>Sélectionnez un modèle et un collaborateur. Le document est généré à la demande.</p>
+        </div>
+        <span class="generate-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7zM15 3v5h5M10 13h6M10 17h4" /><path d="M4 7v14h12" /></svg></span>
+      </header>
+
+      @if (employees().length === 0) {
+        <div class="inline-empty">
+          <span class="inline-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg></span>
+          <div><strong>Aucun collaborateur disponible</strong><p>Ajoutez d’abord une fiche dans la section Employés.</p></div>
+        </div>
+      } @else if (activeTemplates().length === 0) {
+        <div class="inline-empty">
+          <span class="inline-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7zM15 3v5h5M10 13h6M10 17h4" /></svg></span>
+          <div><strong>Aucun modèle actif</strong><p>Activez ou créez un modèle avant de générer une attestation.</p></div>
+        </div>
+      } @else {
+        <form class="generate-form" [formGroup]="generateForm">
+          <div class="field">
+            <label for="generate-template">Modèle d’attestation</label>
+            <select class="field-control" id="generate-template" formControlName="templateId">
+              <option value="">Choisir un modèle</option>
+              @for (template of activeTemplates(); track template.id) {
+                <option [value]="template.id">{{ template.name }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label for="generate-employee">Collaborateur</label>
+            <select class="field-control" id="generate-employee" formControlName="employeeId">
+              <option value="">Choisir un collaborateur</option>
+              @for (employee of employees(); track employee.id) {
+                <option [value]="employee.id">{{ employee.employeeNumber }} — {{ employee.firstName }} {{ employee.lastName }}</option>
+              }
+            </select>
+          </div>
+          <div class="generate-actions">
+            <button class="button button-primary" type="button" [disabled]="generateForm.invalid || generating()" (click)="generatePdf('download')">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v3h14v-3" /></svg>
+              {{ generating() ? 'Préparation…' : 'Télécharger le PDF' }}
+            </button>
+            <button class="button button-secondary" type="button" [disabled]="generateForm.invalid || generating()" (click)="generatePdf('print')">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" /><path d="M7 14h10v7H7zM17 11h.01" /></svg>
+              Ouvrir pour imprimer
+            </button>
+          </div>
+        </form>
+      }
+    </section>
+  }
+}
+
+<dialog #templateDialog class="template-dialog" aria-labelledby="template-dialog-title" (click)="onTemplateDialogBackdropClick($event)" (close)="onTemplateDialogClosed()">
+  <section class="dialog-card">
+    <header class="dialog-heading">
+      <div class="dialog-heading-main">
+        <span class="dialog-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7zM15 3v5h5M10 13h6M10 17h4" /></svg></span>
+        <div>
+          <p class="section-kicker">{{ editingTemplateId() ? 'MODIFICATION' : 'NOUVEAU MODÈLE' }}</p>
+          <h2 id="template-dialog-title">{{ editingTemplateId() ? 'Modifier le modèle' : 'Créer un modèle d’attestation' }}</h2>
+          <p>Rédigez le document et insérez les variables utiles depuis la liste.</p>
+        </div>
+      </div>
+      <button class="icon-button dialog-close" type="button" (click)="closeTemplateDialog()" aria-label="Fermer la fenêtre" title="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+
+    @if (error() && templateDialogOpen()) {
+      <div class="notice notice-error dialog-notice" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v4m0 4h.01" /></svg>{{ error() }}</div>
+    }
+
+    <form class="template-form" [formGroup]="templateForm" (ngSubmit)="saveTemplate()">
+      <div class="form-grid">
+        <div class="field">
+          <label for="template-code">Code unique</label>
+          <input class="field-control" id="template-code" formControlName="code" [readonly]="editingTemplateId() !== null" placeholder="ATTESTATION_TRAVAIL" autocomplete="off" />
+          <small>Majuscules, chiffres, tirets et caractères _</small>
+        </div>
+        <div class="field">
+          <label for="template-name">Nom du modèle</label>
+          <input class="field-control" id="template-name" formControlName="name" placeholder="Attestation de travail" />
+        </div>
+        <div class="field field-full">
+          <label for="template-description">Description <span>(facultative)</span></label>
+          <input class="field-control" id="template-description" formControlName="description" placeholder="À quoi sert ce modèle ?" />
+        </div>
+      </div>
+
+      <div class="editor-layout">
+        <div class="field editor-field">
+          <div class="editor-label-row"><label for="template-body">Contenu de l’attestation</label><span>{{ templateForm.controls.body.value.length }} / 12 000</span></div>
+          <textarea #bodyEditor class="field-control body-editor" id="template-body" formControlName="body" rows="12" maxlength="12000" placeholder="Nous soussignés, attestons que…"></textarea>
+          <small>Les variables sont remplacées automatiquement lors de la génération du PDF.</small>
+        </div>
+        <aside class="editor-sidebar">
+          <section class="variable-panel">
+            <div class="side-panel-heading"><span class="side-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4m8-8 4 4-4 4m-3-11-2 14" /></svg></span><div><h3>Variables disponibles</h3><p>Cliquez pour insérer dans le texte.</p></div></div>
+            @if (variables().length === 0) {
+              <p class="small-empty">Aucune variable disponible.</p>
+            } @else {
+              <div class="variable-list" aria-label="Insérer une variable">
+                @for (variable of variables(); track variable.key) {
+                  <button type="button" class="variable-chip" (click)="insertVariable(variable, bodyEditor)" [attr.aria-label]="'Insérer la variable ' + variable.label" title="Insérer cette variable">
+                    <span>+</span>{{ variable.label }}
+                  </button>
+                }
+              </div>
+            }
+          </section>
+          <section class="preview-panel">
+            <div class="side-panel-heading"><span class="side-panel-icon preview-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" /><circle cx="12" cy="12" r="2.5" /></svg></span><div><h3>Aperçu</h3><p>Avec des données d’exemple.</p></div></div>
+            <pre>{{ previewBody() || 'Le contenu du modèle apparaîtra ici.' }}</pre>
+          </section>
+        </aside>
+      </div>
+
+      <div class="dialog-footer">
+        @if (editingTemplateId()) {
+          <label class="active-toggle" for="template-active"><input id="template-active" type="checkbox" formControlName="isActive" /><span class="toggle-track"></span><span>Modèle actif</span></label>
+        } @else {
+          <span class="footer-hint">Vous pourrez modifier le statut après la création.</span>
+        }
+        <div class="dialog-actions">
+          @if (editingTemplateId()) {
+            <button class="button button-danger-quiet" type="button" (click)="deleteTemplate()" [disabled]="saving()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16m-10 4v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+              Supprimer
+            </button>
+          }
+          <button class="button button-secondary" type="button" (click)="closeTemplateDialog()">Annuler</button>
+          <button class="button button-primary" type="submit" [disabled]="templateForm.invalid || saving()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+            {{ saving() ? 'Enregistrement…' : editingTemplateId() ? 'Enregistrer les changements' : 'Créer le modèle' }}
+          </button>
+        </div>
+      </div>
+    </form>
+  </section>
+</dialog>
