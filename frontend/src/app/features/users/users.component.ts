@@ -16,6 +16,7 @@ export class UsersComponent implements OnInit {
   readonly auth = inject(AuthService);
 
   @ViewChild('createDialog') private createDialog?: ElementRef<HTMLDialogElement>;
+  @ViewChild('editDialog') private editDialog?: ElementRef<HTMLDialogElement>;
 
   readonly users = signal<ManagedUser[]>([]);
   readonly roles = signal<ManagedRole[]>([]);
@@ -201,11 +202,35 @@ export class UsersComponent implements OnInit {
       roleIds: user.roles.map((role) => role.id),
     });
     this.error.set('');
+    const dialog = this.editDialog?.nativeElement;
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
   }
 
   cancelEdit(): void {
+    this.closeEditDialog();
+  }
+
+  closeEditDialog(): void {
+    const dialog = this.editDialog?.nativeElement;
+    if (dialog?.open) {
+      dialog.close();
+    } else {
+      this.onEditDialogClosed();
+    }
+  }
+
+  onEditDialogClosed(): void {
     this.editingUser.set(null);
     this.editForm.reset({ email: '', password: '', roleIds: [] });
+    this.error.set('');
+  }
+
+  onEditDialogBackdropClick(event: MouseEvent): void {
+    if (event.target === this.editDialog?.nativeElement) {
+      this.closeEditDialog();
+    }
   }
 
   saveUser(): void {

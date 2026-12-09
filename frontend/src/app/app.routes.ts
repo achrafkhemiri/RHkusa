@@ -4,7 +4,6 @@ import { guestGuard } from './core/auth/guest.guard';
 import { DashboardComponent } from './features/dashboard/dashboard.component';
 import { LoginComponent } from './features/auth/login.component';
 import { LeavesComponent } from './features/leaves/leaves.component';
-import { OrganizationComponent } from './features/organization/organization.component';
 import { RolesComponent } from './features/roles/roles.component';
 import { EmployeesComponent } from './features/employees/employees.component';
 import { CertificatesComponent } from './features/certificates/certificates.component';
@@ -58,7 +57,10 @@ export const routes: Routes = [
   },
   {
     path: 'organization',
-    component: OrganizationComponent,
+    loadComponent: () =>
+      import('./features/organization/organization.component').then(
+        (module) => module.OrganizationComponent,
+      ),
     canActivate: [authGuard, permissionGuard],
     data: { permission: 'organization.read' },
   },

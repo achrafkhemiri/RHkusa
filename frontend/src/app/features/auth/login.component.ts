@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -74,8 +75,16 @@ export class LoginComponent {
     this.loading.set(true);
     this.auth.login(this.form.getRawValue()).subscribe({
       next: () => void this.router.navigateByUrl('/'),
-      error: () => {
-        this.error.set('E-mail ou mot de passe incorrect.');
+      error: (error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 0) {
+          this.error.set('Impossible de joindre le serveur. Vérifiez que le backend est démarré.');
+        } else if (error instanceof HttpErrorResponse && error.status >= 500) {
+          this.error.set('Le serveur rencontre un problème. Réessayez dans un instant.');
+        } else if (error instanceof HttpErrorResponse && error.status === 401) {
+          this.error.set('E-mail ou mot de passe incorrect.');
+        } else {
+          this.error.set('La connexion a échoué. Vérifiez vos informations et réessayez.');
+        }
         this.loading.set(false);
       },
       complete: () => this.loading.set(false),

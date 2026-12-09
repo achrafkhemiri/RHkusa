@@ -21,7 +21,7 @@
     }
   </header>
 
-  @if (error() && !createFormOpen()) {
+  @if (error() && !createFormOpen() && !editingUser()) {
     <div class="notice error" role="alert">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="9" />
@@ -149,22 +149,40 @@
     </dialog>
   }
 
-  @if (editingUser(); as user) {
-    <section class="editor-card" id="edit-user-panel">
+  @if (auth.hasPermission('user.update')) {
+    <dialog
+      #editDialog
+      class="create-dialog"
+      aria-labelledby="edit-user-title"
+      (close)="onEditDialogClosed()"
+      (click)="onEditDialogBackdropClick($event)"
+    >
+      @if (editingUser(); as user) {
+        <section class="editor-card dialog-card">
       <div class="editor-heading">
         <div class="editor-title-group">
           <span class="editor-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="m4 16.5-.8 4.3 4.3-.8L19 8.5 15.5 5 4 16.5Z" /><path d="m13.8 6.7 3.5 3.5" /></svg>
           </span>
           <div>
-            <h2>Modifier le compte</h2>
+            <h2 id="edit-user-title">Modifier le compte</h2>
             <p>{{ user.email }} · Laissez le mot de passe vide pour le conserver.</p>
           </div>
         </div>
-        <button class="icon-button" type="button" (click)="cancelEdit()" aria-label="Fermer la modification" title="Fermer">
+        <button class="icon-button" type="button" (click)="closeEditDialog()" aria-label="Fermer la modification" title="Fermer">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
         </button>
       </div>
+
+        @if (error()) {
+          <div class="notice error dialog-error" role="alert">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v4m0 4h.01" />
+            </svg>
+            <span>{{ error() }}</span>
+          </div>
+        }
 
       <form [formGroup]="editForm" (ngSubmit)="saveUser()" class="user-form">
         <div class="form-grid">
@@ -205,10 +223,12 @@
           <button class="button button-primary" type="submit" [disabled]="editForm.invalid || saving()">
             {{ saving() ? 'Enregistrement…' : 'Enregistrer les changements' }}
           </button>
-          <button class="button button-quiet" type="button" (click)="cancelEdit()">Annuler</button>
+          <button class="button button-quiet" type="button" (click)="closeEditDialog()">Annuler</button>
         </div>
       </form>
-    </section>
+        </section>
+      }
+    </dialog>
   }
 
   <section class="directory-card">
