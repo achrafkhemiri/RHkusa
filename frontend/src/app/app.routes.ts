@@ -6,7 +6,6 @@ import { LoginComponent } from './features/auth/login.component';
 import { LeavesComponent } from './features/leaves/leaves.component';
 import { OrganizationComponent } from './features/organization/organization.component';
 import { RolesComponent } from './features/roles/roles.component';
-import { UsersComponent } from './features/users/users.component';
 import { EmployeesComponent } from './features/employees/employees.component';
 import { CertificatesComponent } from './features/certificates/certificates.component';
 import { PayrollComponent } from './features/payroll/payroll.component';
@@ -65,7 +64,8 @@ export const routes: Routes = [
   },
   {
     path: 'users',
-    component: UsersComponent,
+    loadComponent: () =>
+      import('./features/users/users.component').then((module) => module.UsersComponent),
     canActivate: [authGuard, permissionGuard],
     data: { permission: 'user.read' },
   },
