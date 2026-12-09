@@ -14,6 +14,8 @@ body {
 }
 
 body:has(app-employees dialog.employee-dialog[open]),
-body:has(app-employees dialog.profile-dialog[open]:not(.is-inline)) {
+body:has(app-employees dialog.profile-dialog[open]:not(.is-inline)),
+body:has(app-leaves dialog.leave-dialog[open]),
+body:has(app-leaves dialog.leave-admin-dialog[open]) {
   overflow: hidden;
 }
