@@ -12,3 +12,8 @@ body {
     sans-serif;
   margin: 0;
 }
+
+body:has(app-employees dialog.employee-dialog[open]),
+body:has(app-employees dialog.profile-dialog[open]:not(.is-inline)) {
+  overflow: hidden;
+}
