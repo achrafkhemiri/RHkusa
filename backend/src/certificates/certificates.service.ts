@@ -1,0 +1,231 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import PDFDocument from 'pdfkit';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  CreateCertificateTemplateDto,
+  GenerateCertificateDto,
+  UpdateCertificateTemplateDto,
+} from './dto/certificate.dto';
+
+const certificateVariables = [
+  { key: 'employee.firstName', label: 'Prénom de l’employé' },
+  { key: 'employee.lastName', label: 'Nom de l’employé' },
+  { key: 'employee.fullName', label: 'Nom complet' },
+  { key: 'employee.employeeNumber', label: 'Matricule' },
+  { key: 'employee.email', label: 'Email professionnel' },
+  { key: 'employee.phone', label: 'Téléphone professionnel' },
+  { key: 'employee.hiredAt', label: 'Date d’embauche' },
+  { key: 'employee.position', label: 'Intitulé du poste' },
+  { key: 'organization.company', label: 'Entreprise' },
+  { key: 'organization.companyAddress', label: 'Adresse de l’entreprise' },
+  { key: 'organization.branch', label: 'Branche' },
+  { key: 'organization.department', label: 'Département' },
+  { key: 'certificate.issueDate', label: 'Date de délivrance' },
+] as const;
+
+const variableKeys = new Set<string>(
+  certificateVariables.map(({ key }) => key),
+);
+const placeholderPattern = /\{\{\s*([\w.]+)\s*\}\}/g;
+
+@Injectable()
+export class CertificatesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  listVariables() {
+    return certificateVariables;
+  }
+
+  listTemplates(includeInactive: boolean) {
+    return this.prisma.certificateTemplate.findMany({
+      where: includeInactive ? undefined : { isActive: true },
+      orderBy: [{ name: 'asc' }],
+    });
+  }
+
+  async createTemplate(dto: CreateCertificateTemplateDto, actorId: string) {
+    this.validateBody(dto.body);
+    try {
+      return await this.prisma.certificateTemplate.create({
+        data: {
+          code: dto.code.trim(),
+          name: dto.name.trim(),
+          description: dto.description?.trim() || null,
+          body: dto.body.trim(),
+          createdById: actorId,
+          updatedById: actorId,
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          'A certificate template with this code already exists',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async updateTemplate(
+    id: string,
+    dto: UpdateCertificateTemplateDto,
+    actorId: string,
+  ) {
+    if (dto.body !== undefined) {
+      this.validateBody(dto.body);
+    }
+    try {
+      return await this.prisma.certificateTemplate.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.description !== undefined
+            ? { description: dto.description.trim() || null }
+            : {}),
+          ...(dto.body !== undefined ? { body: dto.body.trim() } : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+          updatedById: actorId,
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        throw new NotFoundException('Certificate template not found');
+      }
+      throw error;
+    }
+  }
+
+  async deleteTemplate(id: string) {
+    try {
+      return await this.prisma.certificateTemplate.delete({ where: { id } });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        throw new NotFoundException('Certificate template not found');
+      }
+      throw error;
+    }
+  }
+
+  async generate(dto: GenerateCertificateDto) {
+    const template = await this.prisma.certificateTemplate.findUnique({
+      where: { id: dto.templateId },
+    });
+    if (!template || !template.isActive) {
+      throw new NotFoundException('Active certificate template not found');
+    }
+    this.validateBody(template.body);
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: dto.employeeId },
+      include: {
+        position: {
+          include: {
+            department: {
+              include: { company: true, branch: true },
+            },
+          },
+        },
+      },
+    });
+    if (!employee) {
+      throw new NotFoundException('Employee not found');
+    }
+
+    const issuedAt = new Date();
+    const issueDate = this.formatDate(issuedAt);
+    const values: Record<string, string> = {
+      'employee.firstName': employee.firstName,
+      'employee.lastName': employee.lastName,
+      'employee.fullName': `${employee.firstName} ${employee.lastName}`,
+      'employee.employeeNumber': employee.employeeNumber,
+      'employee.email': employee.email ?? '—',
+      'employee.phone': employee.phone ?? '—',
+      'employee.hiredAt': employee.hiredAt
+        ? this.formatDate(employee.hiredAt)
+        : '—',
+      'employee.position': employee.position?.title ?? '—',
+      'organization.company': employee.position?.department.company.name ?? '—',
+      'organization.companyAddress':
+        employee.position?.department.company.address ?? '—',
+      'organization.branch': employee.position?.department.branch?.name ?? '—',
+      'organization.department': employee.position?.department.name ?? '—',
+      'certificate.issueDate': issueDate,
+    };
+    const body = template.body.replace(
+      placeholderPattern,
+      (_match, key: keyof typeof values) => values[key],
+    );
+    const buffer = await this.renderPdf(template.name, body);
+    return {
+      buffer,
+      filename: `attestation-${employee.employeeNumber}-${issuedAt
+        .toISOString()
+        .slice(0, 10)}.pdf`,
+    };
+  }
+
+  private validateBody(body: string): void {
+    const placeholders = [...body.matchAll(placeholderPattern)];
+    for (const [, key] of placeholders) {
+      if (!variableKeys.has(key)) {
+        throw new BadRequestException(`Unknown certificate variable: ${key}`);
+      }
+    }
+    const remaining = body.replace(placeholderPattern, '');
+    if (remaining.includes('{{') || remaining.includes('}}')) {
+      throw new BadRequestException(
+        'Certificate variables must use {{variable.name}} format',
+      );
+    }
+    if (!body.trim()) {
+      throw new BadRequestException(
+        'Certificate template content cannot be empty',
+      );
+    }
+  }
+
+  private formatDate(value: Date): string {
+    return new Intl.DateTimeFormat('fr-FR', {
+      dateStyle: 'long',
+      timeZone: 'UTC',
+    }).format(value);
+  }
+
+  private renderPdf(title: string, body: string): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      const document = new PDFDocument({
+        size: 'A4',
+        margin: 64,
+        info: { Title: title, Subject: 'Attestation RH' },
+      });
+      const chunks: Buffer[] = [];
+      document.on('data', (chunk: Buffer) => chunks.push(chunk));
+      document.on('error', reject);
+      document.on('end', () => resolve(Buffer.concat(chunks)));
+      document
+        .font('Helvetica-Bold')
+        .fontSize(18)
+        .text(title.toLocaleUpperCase('fr-FR'), { align: 'center' });
+      document.moveDown(2);
+      document
+        .font('Helvetica')
+        .fontSize(12)
+        .text(body, { align: 'justify', lineGap: 7 });
+      document.end();
+    });
+  }
+}

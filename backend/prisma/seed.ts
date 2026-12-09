@@ -1,0 +1,244 @@
+import 'dotenv/config';
+import { AccountCategory, PrismaClient, UserStatus } from '@prisma/client';
+import * as argon2 from 'argon2';
+
+const prisma = new PrismaClient();
+
+const permissions = [
+  ['user.read', 'List user accounts'],
+  ['user.create', 'Create user accounts'],
+  ['user.update', 'Update user accounts and role assignments'],
+  ['user.deactivate', 'Deactivate user accounts'],
+  ['role.read', 'View roles and permissions'],
+  ['role.create', 'Create roles'],
+  ['role.manage', 'Assign permissions to roles'],
+  ['organization.read', 'View the organization structure'],
+  [
+    'organization.manage',
+    'Manage companies, branches, departments, teams and positions',
+  ],
+  ['employee.read', 'View own employee profile and employee records'],
+  ['employee.manage', 'Manage employee profiles, contracts and documents'],
+  ['leave.read', 'View leave types, balances, requests and calendar'],
+  ['leave.request', 'Submit and cancel own leave requests'],
+  ['leave.manage', 'Manage leave types, balances and request decisions'],
+  ['notification.read', 'View and manage own in-app notifications'],
+  ['certificate.read', 'View and generate employee certificates'],
+  ['certificate.manage', 'Manage certificate templates'],
+  ['payroll.read', 'View salary settings, payroll periods and payslips'],
+  ['payroll.manage', 'Manage salaries, calculate and validate payroll'],
+  ['accounting.read', 'View accounts, journals and financial movements'],
+  ['accounting.manage', 'Manage accounts, journals and accounting entries'],
+  ['legal.read', 'View legal records, documents and deadlines'],
+  ['legal.manage', 'Manage legal records, documents and deadlines'],
+] as const;
+
+const starterAccounts = [
+  {
+    code: '1000',
+    name: 'Capitaux propres',
+    category: AccountCategory.EQUITY,
+  },
+  {
+    code: '4010',
+    name: 'Fournisseurs et dettes',
+    category: AccountCategory.LIABILITY,
+  },
+  {
+    code: '4110',
+    name: 'Clients et créances',
+    category: AccountCategory.ASSET,
+  },
+  {
+    code: '5120',
+    name: 'Banque',
+    category: AccountCategory.ASSET,
+  },
+  {
+    code: '5300',
+    name: 'Caisse',
+    category: AccountCategory.ASSET,
+  },
+  {
+    code: '6000',
+    name: "Charges d'exploitation",
+    category: AccountCategory.EXPENSE,
+  },
+  {
+    code: '6410',
+    name: 'Charges de personnel',
+    category: AccountCategory.EXPENSE,
+  },
+  {
+    code: '7000',
+    name: "Produits d'exploitation",
+    category: AccountCategory.REVENUE,
+  },
+] as const;
+
+const starterJournals = [
+  { code: 'GEN', name: 'Journal général' },
+  { code: 'BNK', name: 'Journal de banque' },
+  { code: 'CSH', name: 'Journal de caisse' },
+] as const;
+
+const leaveTypes = [
+  {
+    code: 'ANNUAL',
+    name: 'Congé annuel',
+    description: 'Congé payé déduit du solde disponible',
+    isPaid: true,
+    tracksBalance: true,
+  },
+  {
+    code: 'SICK',
+    name: 'Congé maladie',
+    description: 'Congé maladie suivi avec un solde manuel',
+    isPaid: true,
+    tracksBalance: true,
+  },
+  {
+    code: 'UNPAID',
+    name: 'Congé sans solde',
+    description: 'Congé non rémunéré sans déduction de solde',
+    isPaid: false,
+    tracksBalance: false,
+  },
+] as const;
+
+const certificateTemplates = [
+  {
+    code: 'WORK_CERTIFICATE',
+    name: 'Attestation de travail',
+    description: 'Modèle standard d’attestation de travail',
+    body: 'Nous soussignés, {{organization.company}}, attestons que {{employee.fullName}} (matricule {{employee.employeeNumber}}) occupe le poste de {{employee.position}} depuis le {{employee.hiredAt}}.\n\nLa présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.\n\nFait le {{certificate.issueDate}}.',
+  },
+] as const;
+
+async function seed() {
+  const email = process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.INITIAL_ADMIN_PASSWORD;
+
+  if (!email || !password || password.length < 12) {
+    throw new Error(
+      'Set INITIAL_ADMIN_EMAIL and an INITIAL_ADMIN_PASSWORD of at least 12 characters in .env',
+    );
+  }
+
+  const role = await prisma.role.upsert({
+    where: { code: 'HR_MANAGER' },
+    update: { name: 'Responsable RH' },
+    create: { code: 'HR_MANAGER', name: 'Responsable RH' },
+  });
+
+  const employeeRole = await prisma.role.upsert({
+    where: { code: 'EMPLOYEE' },
+    update: { name: 'Employé' },
+    create: { code: 'EMPLOYEE', name: 'Employé' },
+  });
+
+  for (const [code, description] of permissions) {
+    const permission = await prisma.permission.upsert({
+      where: { code },
+      update: { description },
+      create: { code, description },
+    });
+
+    await prisma.rolePermission.upsert({
+      where: {
+        roleId_permissionId: {
+          roleId: role.id,
+          permissionId: permission.id,
+        },
+      },
+      update: {},
+      create: { roleId: role.id, permissionId: permission.id },
+    });
+
+    if (
+      code === 'leave.read' ||
+      code === 'leave.request' ||
+      code === 'employee.read' ||
+      code === 'notification.read'
+    ) {
+      await prisma.rolePermission.upsert({
+        where: {
+          roleId_permissionId: {
+            roleId: employeeRole.id,
+            permissionId: permission.id,
+          },
+        },
+        update: {},
+        create: { roleId: employeeRole.id, permissionId: permission.id },
+      });
+    }
+  }
+
+  for (const account of starterAccounts) {
+    await prisma.account.upsert({
+      where: { code: account.code },
+      update: {},
+      create: account,
+    });
+  }
+
+  for (const journal of starterJournals) {
+    await prisma.journal.upsert({
+      where: { code: journal.code },
+      update: {},
+      create: journal,
+    });
+  }
+
+  for (const leaveType of leaveTypes) {
+    await prisma.leaveType.upsert({
+      where: { code: leaveType.code },
+      update: {
+        name: leaveType.name,
+        description: leaveType.description,
+      },
+      create: leaveType,
+    });
+  }
+
+  for (const template of certificateTemplates) {
+    await prisma.certificateTemplate.upsert({
+      where: { code: template.code },
+      update: {},
+      create: template,
+    });
+  }
+
+  let admin = await prisma.user.findUnique({ where: { email } });
+  if (!admin) {
+    admin = await prisma.user.create({
+      data: {
+        email,
+        passwordHash: await argon2.hash(password),
+        status: UserStatus.ACTIVE,
+      },
+    });
+  }
+
+  await prisma.userRole.upsert({
+    where: {
+      userId_roleId: {
+        userId: admin.id,
+        roleId: role.id,
+      },
+    },
+    update: {},
+    create: { userId: admin.id, roleId: role.id },
+  });
+
+  console.log(`Seed completed for ${email}`);
+}
+
+seed()
+  .catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

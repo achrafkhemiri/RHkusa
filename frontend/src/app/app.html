@@ -1,0 +1,99 @@
+@if (auth.user(); as user) {
+  <div class="application-shell">
+    <aside class="sidebar">
+      <a class="brand" routerLink="/">
+        <span class="brand-mark">RH</span>
+        <span>Gestion RH<small>ESPACE ENTREPRISE</small></span>
+      </a>
+
+      <nav aria-label="Navigation principale">
+        <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+          <span class="nav-icon">⌂</span>
+          Tableau de bord
+        </a>
+        @if (hasPermission('user.read')) {
+          <a routerLink="/users" routerLinkActive="active">
+            <span class="nav-icon">♙</span>
+            Utilisateurs
+          </a>
+        }
+        @if (hasPermission('role.read')) {
+          <a routerLink="/roles" routerLinkActive="active">
+            <span class="nav-icon">⚙</span>
+            Rôles et permissions
+          </a>
+        }
+        @if (hasPermission('organization.read')) {
+          <a routerLink="/organization" routerLinkActive="active">
+            <span class="nav-icon">▦</span>
+            Organisation
+          </a>
+        }
+        @if (hasPermission('employee.read')) {
+          <a routerLink="/employees" routerLinkActive="active">
+            <span class="nav-icon">♙</span>
+            Employés
+          </a>
+        }
+        @if (hasPermission('certificate.read')) {
+          <a routerLink="/certificates" routerLinkActive="active">
+            <span class="nav-icon">▤</span>
+            Attestations
+          </a>
+        }
+        @if (hasPermission('payroll.read')) {
+          <a routerLink="/payroll" routerLinkActive="active">
+            <span class="nav-icon">€</span>
+            Paie
+          </a>
+        }
+        @if (hasPermission('accounting.read')) {
+          <a routerLink="/accounting" routerLinkActive="active">
+            <span class="nav-icon">₮</span>
+            Comptabilité
+          </a>
+        }
+        @if (hasPermission('legal.read')) {
+          <a routerLink="/legal" routerLinkActive="active">
+            <span class="nav-icon">§</span>
+            Juridique
+          </a>
+        }
+        @if (hasPermission('leave.read')) {
+          <a routerLink="/leaves" routerLinkActive="active">
+            <span class="nav-icon">▣</span>
+            Congés
+          </a>
+        }
+      </nav>
+
+      <div class="sidebar-footer">
+        <span class="online-dot"></span>
+        Connexion sécurisée
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <div>
+          <span class="topbar-label">Connecté en tant que</span>
+          <strong>{{ user.email }}</strong>
+        </div>
+        @if (hasPermission('notification.read')) {
+          <app-notification-center />
+        }
+        <button class="logout-button" type="button" (click)="logout()">Déconnexion</button>
+      </header>
+
+      @if (logoutError()) {
+        <p class="logout-error" role="alert">{{ logoutError() }}</p>
+      }
+
+      <main class="page-content">
+        <router-outlet />
+      </main>
+    </div>
+  </div>
+} @else {
+  <router-outlet />
+}

@@ -1,0 +1,597 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum LeaveRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum EmploymentContractStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  TERMINATED
+}
+
+enum EmployeeHistoryType {
+  PROFILE_CREATED
+  PROFILE_UPDATED
+  POSITION_CHANGED
+  STATUS_CHANGED
+  CONTRACT_CREATED
+  CONTRACT_UPDATED
+  CONTRACT_DELETED
+  DOCUMENT_UPLOADED
+  DOCUMENT_DELETED
+}
+
+enum NotificationType {
+  LEAVE_REQUEST_SUBMITTED
+  LEAVE_REQUEST_DECIDED
+  LEAVE_REQUEST_CANCELLED
+  LEGAL_DEADLINE_DUE
+}
+
+enum PayrollPeriodStatus {
+  OPEN
+  CALCULATED
+  VALIDATED
+}
+
+enum PayrollItemType {
+  EARNING
+  DEDUCTION
+}
+
+enum AccountCategory {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum JournalEntryStatus {
+  DRAFT
+  POSTED
+}
+
+enum FinancialMovementType {
+  EXPENSE
+  REVENUE
+}
+
+enum LegalRecordType {
+  CONTRACT
+  DOSSIER
+}
+
+enum LegalRecordStatus {
+  ACTIVE
+  CLOSED
+  ARCHIVED
+}
+
+enum LegalDeadlineStatus {
+  OPEN
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id                     String              @id @default(uuid()) @map("_id")
+  email                  String              @unique
+  passwordHash           String
+  status                 UserStatus          @default(ACTIVE)
+  roles                  UserRole[]
+  employee               Employee?
+  refreshTokens          RefreshToken[]
+  reviewedLeaveRequests  LeaveRequest[]      @relation("LeaveRequestReviewer")
+  notifications          Notification[]
+  uploadedDocuments      EmployeeDocument[]  @relation("EmployeeDocumentUploader")
+  employeeHistoryEvents  EmployeeHistory[]   @relation("EmployeeHistoryActor")
+  createdSalarySettings  SalarySetting[]     @relation("SalarySettingCreator")
+  createdPayrollPeriods  PayrollPeriod[]     @relation("PayrollPeriodCreator")
+  validatedPayrolls      PayrollPeriod[]     @relation("PayrollPeriodValidator")
+  createdPayrollItems    PayrollItem[]       @relation("PayrollItemCreator")
+  createdJournalEntries  JournalEntry[]      @relation("JournalEntryCreator")
+  postedJournalEntries   JournalEntry[]      @relation("JournalEntryPoster")
+  createdMovements       FinancialMovement[]
+  createdLegalRecords    LegalRecord[]       @relation("LegalRecordCreator")
+  uploadedLegalDocuments LegalDocument[]     @relation("LegalDocumentUploader")
+  createdLegalDeadlines  LegalDeadline[]     @relation("LegalDeadlineCreator")
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+}
+
+model Role {
+  id          String           @id @default(uuid()) @map("_id")
+  code        String           @unique
+  name        String
+  users       UserRole[]
+  permissions RolePermission[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @map("_id")
+  code        String           @unique
+  description String?
+  roles       RolePermission[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model UserRole {
+  id     String @id @default(uuid()) @map("_id")
+  userId String
+  roleId String
+  user   User   @relation(fields: [userId], references: [id])
+  role   Role   @relation(fields: [roleId], references: [id])
+
+  @@unique([userId, roleId])
+}
+
+model RolePermission {
+  id           String     @id @default(uuid()) @map("_id")
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id])
+  permission   Permission @relation(fields: [permissionId], references: [id])
+
+  @@unique([roleId, permissionId])
+}
+
+model Employee {
+  id             String               @id @default(uuid()) @map("_id")
+  employeeNumber String               @unique
+  firstName      String
+  lastName       String
+  email          String?
+  phone          String?
+  address        String?
+  status         EmployeeStatus       @default(ACTIVE)
+  hiredAt        DateTime?
+  userId         String?              @unique
+  positionId     String?
+  user           User?                @relation(fields: [userId], references: [id])
+  position       Position?            @relation(fields: [positionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  leaveRequests  LeaveRequest[]
+  leaveBalances  LeaveBalance[]
+  contracts      EmploymentContract[]
+  documents      EmployeeDocument[]
+  history        EmployeeHistory[]
+  salarySettings SalarySetting[]
+  payrollEntries PayrollEntry[]
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+}
+
+model Company {
+  id          String       @id @default(uuid()) @map("_id")
+  code        String       @unique
+  name        String
+  address     String?
+  phone       String?
+  branches    Branch[]
+  departments Department[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model Branch {
+  id          String       @id @default(uuid()) @map("_id")
+  code        String
+  name        String
+  address     String?
+  companyId   String
+  company     Company      @relation(fields: [companyId], references: [id])
+  departments Department[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@unique([companyId, code])
+}
+
+model Department {
+  id        String     @id @default(uuid()) @map("_id")
+  code      String
+  name      String
+  companyId String
+  branchId  String?
+  company   Company    @relation(fields: [companyId], references: [id])
+  branch    Branch?    @relation(fields: [branchId], references: [id])
+  teams     Team[]
+  positions Position[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@unique([companyId, code])
+}
+
+model Team {
+  id           String     @id @default(uuid()) @map("_id")
+  code         String
+  name         String
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id])
+  positions    Position[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([departmentId, code])
+}
+
+model Position {
+  id               String     @id @default(uuid()) @map("_id")
+  code             String
+  title            String
+  departmentId     String
+  teamId           String?
+  parentPositionId String?
+  department       Department @relation(fields: [departmentId], references: [id])
+  team             Team?      @relation(fields: [teamId], references: [id])
+  parentPosition   Position?  @relation("PositionHierarchy", fields: [parentPositionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  childPositions   Position[] @relation("PositionHierarchy")
+  employees        Employee[]
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  @@unique([departmentId, code])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @map("_id")
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model LeaveType {
+  id            String         @id @default(uuid()) @map("_id")
+  code          String         @unique
+  name          String
+  description   String?
+  isPaid        Boolean        @default(true)
+  tracksBalance Boolean        @default(true)
+  isActive      Boolean        @default(true)
+  requests      LeaveRequest[]
+  balances      LeaveBalance[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model LeaveBalance {
+  id           String    @id @default(uuid()) @map("_id")
+  employeeId   String
+  leaveTypeId  String
+  year         Int
+  entitledDays Int
+  usedDays     Int       @default(0)
+  employee     Employee  @relation(fields: [employeeId], references: [id])
+  leaveType    LeaveType @relation(fields: [leaveTypeId], references: [id])
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([employeeId, leaveTypeId, year])
+}
+
+model LeaveRequest {
+  id            String             @id @default(uuid()) @map("_id")
+  employeeId    String
+  leaveTypeId   String
+  startDate     DateTime
+  endDate       DateTime
+  requestedDays Int
+  reason        String
+  status        LeaveRequestStatus @default(PENDING)
+  reviewerId    String?
+  reviewerNote  String?
+  reviewedAt    DateTime?
+  employee      Employee           @relation(fields: [employeeId], references: [id])
+  leaveType     LeaveType          @relation(fields: [leaveTypeId], references: [id])
+  reviewer      User?              @relation("LeaveRequestReviewer", fields: [reviewerId], references: [id])
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@index([employeeId, startDate, endDate])
+  @@index([status, startDate])
+}
+
+model EmploymentContract {
+  id             String                   @id @default(uuid()) @map("_id")
+  employeeId     String
+  reference      String
+  contractType   String
+  startDate      DateTime
+  endDate        DateTime?
+  trialPeriodEnd DateTime?
+  weeklyHours    Float?
+  status         EmploymentContractStatus @default(DRAFT)
+  notes          String?
+  employee       Employee                 @relation(fields: [employeeId], references: [id])
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+
+  @@unique([employeeId, reference])
+  @@index([employeeId, startDate])
+}
+
+model EmployeeDocument {
+  id           String   @id @default(uuid()) @map("_id")
+  employeeId   String
+  uploadedById String
+  originalName String
+  storageKey   String   @unique
+  mimeType     String
+  sizeBytes    Int
+  employee     Employee @relation(fields: [employeeId], references: [id])
+  uploadedBy   User     @relation("EmployeeDocumentUploader", fields: [uploadedById], references: [id])
+  createdAt    DateTime @default(now())
+
+  @@index([employeeId, createdAt])
+}
+
+model EmployeeHistory {
+  id          String              @id @default(uuid()) @map("_id")
+  employeeId  String
+  actorId     String?
+  type        EmployeeHistoryType
+  description String
+  employee    Employee            @relation(fields: [employeeId], references: [id])
+  actor       User?               @relation("EmployeeHistoryActor", fields: [actorId], references: [id])
+  createdAt   DateTime            @default(now())
+
+  @@index([employeeId, createdAt])
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @map("_id")
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  entityId  String?
+  readAt    DateTime?
+  user      User             @relation(fields: [userId], references: [id])
+  createdAt DateTime         @default(now())
+
+  @@index([userId, readAt, createdAt])
+}
+
+model CertificateTemplate {
+  id          String   @id @default(uuid()) @map("_id")
+  code        String   @unique
+  name        String
+  description String?
+  body        String
+  isActive    Boolean  @default(true)
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model SalarySetting {
+  id                         String   @id @default(uuid()) @map("_id")
+  employeeId                 String
+  monthlyGrossSalaryMillimes Int
+  effectiveFrom              DateTime
+  createdById                String?
+  employee                   Employee @relation(fields: [employeeId], references: [id])
+  createdBy                  User?    @relation("SalarySettingCreator", fields: [createdById], references: [id])
+  createdAt                  DateTime @default(now())
+
+  @@unique([employeeId, effectiveFrom])
+}
+
+model PayrollPeriod {
+  id            String              @id @default(uuid()) @map("_id")
+  year          Int
+  month         Int
+  startDate     DateTime
+  endDate       DateTime
+  status        PayrollPeriodStatus @default(OPEN)
+  createdById   String?
+  validatedById String?
+  createdBy     User?               @relation("PayrollPeriodCreator", fields: [createdById], references: [id])
+  validatedAt   DateTime?
+  validatedBy   User?               @relation("PayrollPeriodValidator", fields: [validatedById], references: [id])
+  entries       PayrollEntry[]
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@unique([year, month])
+}
+
+model PayrollEntry {
+  id                    String        @id @default(uuid()) @map("_id")
+  periodId              String
+  employeeId            String
+  baseSalaryMillimes    Int
+  otherEarningsMillimes Int           @default(0)
+  grossSalaryMillimes   Int
+  deductionsMillimes    Int           @default(0)
+  netSalaryMillimes     Int
+  period                PayrollPeriod @relation(fields: [periodId], references: [id])
+  employee              Employee      @relation(fields: [employeeId], references: [id])
+  items                 PayrollItem[]
+  createdAt             DateTime      @default(now())
+
+  @@unique([periodId, employeeId])
+  @@index([employeeId, periodId])
+}
+
+model PayrollItem {
+  id             String          @id @default(uuid()) @map("_id")
+  entryId        String
+  type           PayrollItemType
+  label          String
+  amountMillimes Int
+  createdById    String
+  entry          PayrollEntry    @relation(fields: [entryId], references: [id])
+  createdBy      User            @relation("PayrollItemCreator", fields: [createdById], references: [id])
+  createdAt      DateTime        @default(now())
+
+  @@index([entryId, createdAt])
+}
+
+model Account {
+  id              String              @id @default(uuid()) @map("_id")
+  code            String              @unique
+  name            String
+  category        AccountCategory
+  description     String?
+  isActive        Boolean             @default(true)
+  journalLines    JournalLine[]
+  debitMovements  FinancialMovement[] @relation("MovementDebitAccount")
+  creditMovements FinancialMovement[] @relation("MovementCreditAccount")
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+}
+
+model Journal {
+  id          String              @id @default(uuid()) @map("_id")
+  code        String              @unique
+  name        String
+  description String?
+  isActive    Boolean             @default(true)
+  entries     JournalEntry[]
+  movements   FinancialMovement[]
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+}
+
+model JournalEntry {
+  id          String             @id @default(uuid()) @map("_id")
+  journalId   String
+  reference   String
+  description String
+  entryDate   DateTime
+  status      JournalEntryStatus @default(DRAFT)
+  createdById String
+  postedById  String?
+  postedAt    DateTime?
+  journal     Journal            @relation(fields: [journalId], references: [id])
+  createdBy   User               @relation("JournalEntryCreator", fields: [createdById], references: [id])
+  postedBy    User?              @relation("JournalEntryPoster", fields: [postedById], references: [id])
+  lines       JournalLine[]
+  movement    FinancialMovement?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@unique([journalId, reference])
+  @@index([entryDate, status])
+}
+
+model JournalLine {
+  id             String       @id @default(uuid()) @map("_id")
+  entryId        String
+  accountId      String
+  description    String?
+  debitMillimes  Int          @default(0)
+  creditMillimes Int          @default(0)
+  position       Int
+  entry          JournalEntry @relation(fields: [entryId], references: [id])
+  account        Account      @relation(fields: [accountId], references: [id])
+  createdAt      DateTime     @default(now())
+
+  @@index([entryId, position])
+}
+
+model FinancialMovement {
+  id              String                @id @default(uuid()) @map("_id")
+  type            FinancialMovementType
+  reference       String                @unique
+  description     String
+  counterparty    String?
+  transactionDate DateTime
+  amountMillimes  Int
+  journalId       String
+  debitAccountId  String
+  creditAccountId String
+  journalEntryId  String                @unique
+  createdById     String
+  journal         Journal               @relation(fields: [journalId], references: [id])
+  debitAccount    Account               @relation("MovementDebitAccount", fields: [debitAccountId], references: [id])
+  creditAccount   Account               @relation("MovementCreditAccount", fields: [creditAccountId], references: [id])
+  journalEntry    JournalEntry          @relation(fields: [journalEntryId], references: [id])
+  createdBy       User                  @relation(fields: [createdById], references: [id])
+  createdAt       DateTime              @default(now())
+
+  @@index([type, transactionDate])
+}
+
+model LegalRecord {
+  id           String            @id @default(uuid()) @map("_id")
+  type         LegalRecordType
+  reference    String            @unique
+  title        String
+  counterparty String?
+  description  String?
+  startDate    DateTime?
+  endDate      DateTime?
+  status       LegalRecordStatus @default(ACTIVE)
+  createdById  String
+  createdBy    User              @relation("LegalRecordCreator", fields: [createdById], references: [id])
+  documents    LegalDocument[]
+  deadlines    LegalDeadline[]
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([type, status])
+}
+
+model LegalDocument {
+  id           String      @id @default(uuid()) @map("_id")
+  recordId     String
+  uploadedById String
+  originalName String
+  storageKey   String      @unique
+  mimeType     String
+  sizeBytes    Int
+  record       LegalRecord @relation(fields: [recordId], references: [id])
+  uploadedBy   User        @relation("LegalDocumentUploader", fields: [uploadedById], references: [id])
+  createdAt    DateTime    @default(now())
+
+  @@index([recordId, createdAt])
+}
+
+model LegalDeadline {
+  id          String              @id @default(uuid()) @map("_id")
+  recordId    String?
+  title       String
+  description String?
+  dueDate     DateTime
+  status      LegalDeadlineStatus @default(OPEN)
+  alertSentAt DateTime?
+  createdById String
+  record      LegalRecord?        @relation(fields: [recordId], references: [id])
+  createdBy   User                @relation("LegalDeadlineCreator", fields: [createdById], references: [id])
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@index([status, dueDate])
+}

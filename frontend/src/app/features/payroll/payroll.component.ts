@@ -1,0 +1,804 @@
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { forkJoin, Observable } from 'rxjs';
+import {
+  PayrollApiService,
+  PayrollEmployee,
+  PayrollItemType,
+  PayrollPeriod,
+  PayrollPeriodStatus,
+  PayrollPeriodSummary,
+  SalarySetting,
+} from '../../core/payroll/payroll-api.service';
+
+@Component({
+  selector: 'app-payroll',
+  imports: [ReactiveFormsModule],
+  template: `
+    <section class="page-heading">
+      <div>
+        <p class="eyebrow">RÉMUNÉRATION</p>
+        <h1>Paie</h1>
+        <p>Périodes mensuelles, calculs simplifiés, validation et bulletins PDF.</p>
+      </div>
+      <button class="secondary" type="button" (click)="load()">Actualiser</button>
+    </section>
+
+    @if (error()) {
+      <p class="notice error" role="alert">{{ error() }}</p>
+    }
+    @if (success()) {
+      <p class="notice success" role="status">{{ success() }}</p>
+    }
+
+    <p class="notice disclaimer">
+      Calcul en TND : salaire brut mensuel + primes saisies − retenues saisies. Aucun impôt,
+      cotisation légale ou prorata n’est calculé automatiquement. Vérifiez le bulletin avant
+      validation.
+    </p>
+
+    @if (loading()) {
+      <p class="empty-state">Chargement des données de paie...</p>
+    } @else {
+      <section class="panel">
+        <h2>Paramètres salariaux</h2>
+        <p class="helper-text">
+          Ajoutez un salaire brut mensuel applicable à partir du premier jour d’un mois. Les
+          paramètres et les montants calculés sont conservés dans l’historique.
+        </p>
+        @if (employees().length === 0) {
+          <p class="empty-state">Aucun employé actif n’est disponible.</p>
+        } @else {
+          <form class="form-grid" [formGroup]="salaryForm" (ngSubmit)="saveSalarySetting()">
+            <label for="salary-employee">Employé</label>
+            <select id="salary-employee" formControlName="employeeId">
+              <option value="">Choisir un employé</option>
+              @for (employee of employees(); track employee.id) {
+                <option [value]="employee.id">
+                  {{ employee.employeeNumber }} — {{ employee.firstName }} {{ employee.lastName }}
+                </option>
+              }
+            </select>
+
+            <label for="salary-amount">Salaire brut mensuel (TND)</label>
+            <input
+              id="salary-amount"
+              type="number"
+              min="0.001"
+              step="0.001"
+              formControlName="monthlyGrossSalary"
+            />
+
+            <label for="salary-effective">Applicable à partir de</label>
+            <input id="salary-effective" type="date" formControlName="effectiveFrom" />
+
+            <div class="form-actions">
+              <button type="submit" [disabled]="salaryForm.invalid || saving()">
+                Enregistrer le salaire
+              </button>
+            </div>
+          </form>
+        }
+
+        <h3>Historique des paramètres</h3>
+        @if (salarySettings().length === 0) {
+          <p class="empty-state">Aucun salaire configuré.</p>
+        } @else {
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Employé</th>
+                  <th>Salaire brut mensuel</th>
+                  <th>Date d’effet</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (setting of salarySettings(); track setting.id) {
+                  <tr>
+                    <td>
+                      {{ setting.employee.employeeNumber }} — {{ setting.employee.firstName }}
+                      {{ setting.employee.lastName }}
+                    </td>
+                    <td>{{ formatMoney(setting.monthlyGrossSalary) }}</td>
+                    <td>{{ displayDate(setting.effectiveFrom) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+
+      <section class="panel">
+        <h2>Périodes mensuelles</h2>
+        <form class="period-form" [formGroup]="periodForm" (ngSubmit)="createPeriod()">
+          <label for="period-month">Mois</label>
+          <select id="period-month" formControlName="month">
+            @for (month of months; track month.value) {
+              <option [ngValue]="month.value">{{ month.label }}</option>
+            }
+          </select>
+          <label for="period-year">Année</label>
+          <input id="period-year" type="number" min="2000" max="2100" formControlName="year" />
+          <button type="submit" [disabled]="periodForm.invalid || saving()">
+            Créer la période
+          </button>
+        </form>
+
+        @if (periods().length === 0) {
+          <p class="empty-state">Aucune période. Créez-en une pour commencer.</p>
+        } @else {
+          <div class="period-list">
+            @for (period of periods(); track period.id) {
+              <button
+                type="button"
+                class="period-choice"
+                [class.selected]="selectedPeriod()?.id === period.id"
+                (click)="openPeriod(period.id)"
+              >
+                <span>{{ monthLabel(period.year, period.month) }}</span>
+                <span class="status">{{ statusLabel(period.status) }}</span>
+                <small>{{ period.entryCount }} employé(s)</small>
+              </button>
+            }
+          </div>
+        }
+      </section>
+
+      @if (selectedPeriod(); as period) {
+        <section class="panel">
+          <div class="section-title">
+            <div>
+              <h2>{{ monthLabel(period.year, period.month) }}</h2>
+              <p class="helper-text">
+                Statut : <strong>{{ statusLabel(period.status) }}</strong> ·
+                {{ period.entries.length }} bulletin(s)
+              </p>
+              @if (period.createdBy) {
+                <p class="helper-text">Période créée par {{ period.createdBy.email }}</p>
+              }
+              @if (period.validatedAt) {
+                <p class="helper-text">
+                  Validée le {{ displayDate(period.validatedAt) }}
+                  @if (period.validatedBy) {
+                    par {{ period.validatedBy.email }}
+                  }
+                </p>
+              }
+            </div>
+            @if (period.status === 'OPEN') {
+              <button type="button" (click)="calculatePeriod(period)" [disabled]="saving()">
+                Calculer la période
+              </button>
+            }
+            @if (period.status === 'CALCULATED') {
+              <button type="button" (click)="validatePeriod(period)" [disabled]="saving()">
+                Valider la paie
+              </button>
+            }
+          </div>
+
+          @if (period.status === 'OPEN') {
+            <p class="helper-text">
+              Le calcul utilise les salaires applicables au premier jour du mois. Les employés sans
+              paramètre salarial bloquent le calcul; aucune donnée ne sera calculée partiellement.
+            </p>
+          }
+
+          @if (period.entries.length === 0) {
+            <p class="empty-state">
+              Aucun bulletin calculé pour cette période. Vérifiez les paramètres salariaux, puis
+              lancez le calcul.
+            </p>
+          } @else {
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Employé</th>
+                    <th>Salaire de base</th>
+                    <th>Primes</th>
+                    <th>Brut total</th>
+                    <th>Retenues</th>
+                    <th>Net à payer</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (entry of period.entries; track entry.id) {
+                    <tr>
+                      <td>
+                        {{ entry.employee.employeeNumber }} — {{ entry.employee.firstName }}
+                        {{ entry.employee.lastName }}
+                      </td>
+                      <td>{{ formatMoney(entry.baseSalary) }}</td>
+                      <td>{{ formatMoney(entry.otherEarnings) }}</td>
+                      <td>{{ formatMoney(entry.grossSalary) }}</td>
+                      <td>{{ formatMoney(entry.deductions) }}</td>
+                      <td>
+                        <strong>{{ formatMoney(entry.netSalary) }}</strong>
+                      </td>
+                      <td class="actions">
+                        @if (period.status === 'CALCULATED') {
+                          <button
+                            class="secondary"
+                            type="button"
+                            (click)="toggleItemForm(entry.id)"
+                          >
+                            Ajustements
+                          </button>
+                        }
+                        @if (period.status === 'VALIDATED') {
+                          <button
+                            class="secondary"
+                            type="button"
+                            (click)="downloadPayslip(entry.id)"
+                            [disabled]="saving()"
+                          >
+                            Bulletin PDF
+                          </button>
+                        }
+                      </td>
+                    </tr>
+                    @if (entry.items.length > 0) {
+                      <tr class="line-row">
+                        <td colspan="7">
+                          <span class="line-heading">Primes et retenues manuelles</span>
+                          @for (item of entry.items; track item.id) {
+                            <span class="line-item">
+                              {{ item.type === 'EARNING' ? 'Prime' : 'Retenue' }} ·
+                              {{ item.label }} · {{ formatMoney(item.amount) }}
+                              @if (period.status === 'CALCULATED') {
+                                <button
+                                  class="text-button"
+                                  type="button"
+                                  (click)="deleteItem(entry.id, item.id)"
+                                  [disabled]="saving()"
+                                >
+                                  Supprimer
+                                </button>
+                              }
+                            </span>
+                          }
+                        </td>
+                      </tr>
+                    }
+                    @if (selectedEntryId() === entry.id && period.status === 'CALCULATED') {
+                      <tr class="line-row">
+                        <td colspan="7">
+                          <form
+                            class="item-form"
+                            [formGroup]="itemForm"
+                            (ngSubmit)="saveItem(entry.id)"
+                          >
+                            <label [for]="'item-type-' + entry.id">Type</label>
+                            <select [id]="'item-type-' + entry.id" formControlName="type">
+                              <option value="EARNING">Prime</option>
+                              <option value="DEDUCTION">Retenue</option>
+                            </select>
+                            <label [for]="'item-label-' + entry.id">Libellé</label>
+                            <input
+                              [id]="'item-label-' + entry.id"
+                              formControlName="label"
+                              maxlength="120"
+                            />
+                            <label [for]="'item-amount-' + entry.id">Montant (TND)</label>
+                            <input
+                              [id]="'item-amount-' + entry.id"
+                              type="number"
+                              min="0.001"
+                              step="0.001"
+                              formControlName="amount"
+                            />
+                            <button type="submit" [disabled]="itemForm.invalid || saving()">
+                              Ajouter
+                            </button>
+                          </form>
+                        </td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </section>
+      }
+    }
+  `,
+  styles: `
+    .page-heading,
+    .section-title {
+      align-items: center;
+      display: flex;
+      gap: 1rem;
+      justify-content: space-between;
+    }
+    .page-heading {
+      margin-bottom: 1.5rem;
+    }
+    .page-heading h1 {
+      color: #17213a;
+      font-size: 2rem;
+      margin: 0.35rem 0;
+    }
+    .page-heading p:last-child,
+    .helper-text,
+    .empty-state {
+      color: #6b7488;
+    }
+    .eyebrow {
+      color: #64708a;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+    }
+    .panel {
+      background: #fff;
+      border: 1px solid #e8ebf2;
+      border-radius: 0.9rem;
+      margin-bottom: 1.25rem;
+      padding: 1.25rem;
+    }
+    .panel h2 {
+      margin-top: 0;
+    }
+    .panel h3 {
+      color: #34405a;
+      font-size: 0.95rem;
+      margin-top: 1.5rem;
+    }
+    .form-grid,
+    .period-form,
+    .item-form {
+      align-items: center;
+      display: grid;
+      gap: 0.65rem 0.8rem;
+      grid-template-columns: minmax(150px, 210px) minmax(180px, 1fr);
+      max-width: 860px;
+    }
+    .period-form {
+      grid-template-columns: 90px minmax(120px, 180px) 90px minmax(100px, 140px) auto;
+      margin-bottom: 1rem;
+    }
+    .item-form {
+      grid-template-columns:
+        auto minmax(120px, 160px) auto minmax(150px, 1fr) auto minmax(120px, 160px)
+        auto;
+    }
+    label {
+      color: #56617a;
+      font-size: 0.85rem;
+    }
+    input,
+    select {
+      background: #fff;
+      border: 1px solid #dce1eb;
+      border-radius: 0.45rem;
+      color: #17213a;
+      font: inherit;
+      min-height: 2.45rem;
+      padding: 0.55rem 0.65rem;
+      width: 100%;
+    }
+    button {
+      background: #3658d4;
+      border: 1px solid #3658d4;
+      border-radius: 0.45rem;
+      color: #fff;
+      cursor: pointer;
+      font: inherit;
+      padding: 0.55rem 0.75rem;
+    }
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+    .secondary {
+      background: #fff;
+      border-color: #dce1eb;
+      color: #34405a;
+    }
+    .form-actions {
+      grid-column: 2;
+    }
+    .period-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+    }
+    .period-choice {
+      align-items: flex-start;
+      background: #f8f9fc;
+      border-color: #e8ebf2;
+      color: #34405a;
+      display: grid;
+      gap: 0.25rem;
+      min-width: 180px;
+      text-align: left;
+    }
+    .period-choice.selected {
+      background: #f1f4ff;
+      border-color: #3658d4;
+    }
+    .period-choice small,
+    .status {
+      color: #6b7488;
+      font-size: 0.78rem;
+    }
+    .table-wrap {
+      overflow-x: auto;
+    }
+    table {
+      border-collapse: collapse;
+      min-width: 820px;
+      width: 100%;
+    }
+    th,
+    td {
+      border-bottom: 1px solid #edf0f5;
+      padding: 0.7rem 0.55rem;
+      text-align: left;
+      white-space: nowrap;
+    }
+    th {
+      color: #56617a;
+      font-size: 0.8rem;
+    }
+    td {
+      color: #26324b;
+      font-size: 0.88rem;
+    }
+    .actions {
+      display: flex;
+      gap: 0.35rem;
+    }
+    .line-row td {
+      background: #fafbfe;
+      white-space: normal;
+    }
+    .line-heading {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 0.35rem;
+    }
+    .line-item {
+      align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin: 0.25rem 0;
+    }
+    .text-button {
+      background: transparent;
+      border: 0;
+      color: #b42318;
+      padding: 0.1rem 0.25rem;
+      text-decoration: underline;
+    }
+    .disclaimer {
+      background: #fff8e6;
+      border: 1px solid #f3dfaa;
+      border-radius: 0.65rem;
+      color: #674d12;
+      line-height: 1.55;
+      margin-bottom: 1rem;
+      padding: 0.8rem 1rem;
+    }
+    @media (max-width: 800px) {
+      .form-grid,
+      .period-form,
+      .item-form {
+        grid-template-columns: 1fr;
+      }
+      .form-actions {
+        grid-column: 1;
+      }
+      .section-title {
+        align-items: flex-start;
+      }
+    }
+  `,
+})
+export class PayrollComponent implements OnInit {
+  private readonly api = inject(PayrollApiService);
+
+  readonly employees = signal<PayrollEmployee[]>([]);
+  readonly salarySettings = signal<SalarySetting[]>([]);
+  readonly periods = signal<PayrollPeriodSummary[]>([]);
+  readonly selectedPeriod = signal<PayrollPeriod | null>(null);
+  readonly selectedEntryId = signal<string | null>(null);
+  readonly loading = signal(true);
+  readonly saving = signal(false);
+  readonly error = signal('');
+  readonly success = signal('');
+
+  readonly months = Array.from({ length: 12 }, (_, index) => ({
+    value: index + 1,
+    label: new Intl.DateTimeFormat('fr-FR', { month: 'long' }).format(
+      new Date(Date.UTC(2024, index, 1)),
+    ),
+  }));
+
+  readonly salaryForm = new FormGroup({
+    employeeId: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required],
+    }),
+    monthlyGrossSalary: new FormControl<number | null>(null, [
+      Validators.required,
+      Validators.min(0.001),
+      Validators.max(2_000_000),
+    ]),
+    effectiveFrom: new FormControl(this.currentMonthStart(), {
+      nonNullable: true,
+      validators: [Validators.required],
+    }),
+  });
+
+  readonly periodForm = new FormGroup({
+    month: new FormControl(new Date().getMonth() + 1, {
+      nonNullable: true,
+      validators: [Validators.required, Validators.min(1), Validators.max(12)],
+    }),
+    year: new FormControl(new Date().getFullYear(), {
+      nonNullable: true,
+      validators: [Validators.required, Validators.min(2000), Validators.max(2100)],
+    }),
+  });
+
+  readonly itemForm = new FormGroup({
+    type: new FormControl<PayrollItemType>('EARNING', { nonNullable: true }),
+    label: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.minLength(2), Validators.maxLength(120)],
+    }),
+    amount: new FormControl<number | null>(null, [
+      Validators.required,
+      Validators.min(0.001),
+      Validators.max(2_000_000),
+    ]),
+  });
+
+  ngOnInit(): void {
+    this.load();
+  }
+
+  load(): void {
+    const selectedPeriodId = this.selectedPeriod()?.id;
+    this.loading.set(true);
+    this.error.set('');
+    forkJoin({
+      employees: this.api.employees(),
+      settings: this.api.salarySettings(),
+      periods: this.api.periods(),
+    }).subscribe({
+      next: (result) => {
+        this.employees.set(result.employees);
+        this.salarySettings.set(result.settings);
+        this.periods.set(result.periods);
+        if (
+          !result.employees.some(
+            (employee) => employee.id === this.salaryForm.controls.employeeId.value,
+          )
+        ) {
+          this.salaryForm.controls.employeeId.setValue(result.employees[0]?.id ?? '');
+        }
+        if (selectedPeriodId && result.periods.some(({ id }) => id === selectedPeriodId)) {
+          this.openPeriod(selectedPeriodId);
+        } else {
+          this.selectedPeriod.set(null);
+        }
+      },
+      error: () => this.error.set('Impossible de charger les données de paie.'),
+      complete: () => this.loading.set(false),
+    });
+  }
+
+  saveSalarySetting(): void {
+    if (this.salaryForm.invalid || this.saving()) {
+      this.salaryForm.markAllAsTouched();
+      return;
+    }
+    const payload = this.salaryForm.getRawValue();
+    if (payload.monthlyGrossSalary === null) return;
+    this.run(
+      this.api.createSalarySetting({
+        employeeId: payload.employeeId,
+        monthlyGrossSalary: payload.monthlyGrossSalary,
+        effectiveFrom: payload.effectiveFrom,
+      }),
+      'Le salaire n’a pas pu être enregistré. Vérifiez l’employé, le montant et la date d’effet.',
+      () => {
+        this.success.set('Le paramètre salarial a été enregistré.');
+        this.load();
+      },
+    );
+  }
+
+  createPeriod(): void {
+    if (this.periodForm.invalid || this.saving()) {
+      this.periodForm.markAllAsTouched();
+      return;
+    }
+    const payload = this.periodForm.getRawValue();
+    this.run(
+      this.api.createPeriod(payload),
+      'Cette période existe déjà ou les informations sont invalides.',
+      (period) => {
+        this.success.set('La période a été créée.');
+        this.selectedPeriod.set(null);
+        this.api.periods().subscribe({
+          next: (periods) => {
+            this.periods.set(periods);
+            this.openPeriod(period.id);
+          },
+          error: () =>
+            this.error.set('La période est créée, mais la liste n’a pas pu être actualisée.'),
+        });
+      },
+    );
+  }
+
+  openPeriod(periodId: string): void {
+    this.error.set('');
+    this.api.period(periodId).subscribe({
+      next: (period) => {
+        this.selectedPeriod.set(period);
+        this.selectedEntryId.set(null);
+      },
+      error: () => this.error.set('Impossible de charger cette période de paie.'),
+    });
+  }
+
+  calculatePeriod(period: PayrollPeriod): void {
+    this.run(
+      this.api.calculatePeriod(period.id),
+      'Calcul impossible. Vérifiez que chaque employé actif a un salaire applicable au début du mois.',
+      (updatedPeriod) => {
+        this.selectedPeriod.set(updatedPeriod);
+        this.success.set('Les bulletins ont été calculés. Vérifiez les montants avant validation.');
+        this.load();
+      },
+    );
+  }
+
+  validatePeriod(period: PayrollPeriod): void {
+    if (!window.confirm('Valider cette période ? Les montants ne pourront plus être modifiés.')) {
+      return;
+    }
+    this.run(
+      this.api.validatePeriod(period.id),
+      'La période n’a pas pu être validée.',
+      (updatedPeriod) => {
+        this.selectedPeriod.set(updatedPeriod);
+        this.success.set('La période de paie a été validée.');
+        this.load();
+      },
+    );
+  }
+
+  toggleItemForm(entryId: string): void {
+    this.selectedEntryId.set(this.selectedEntryId() === entryId ? null : entryId);
+    this.itemForm.reset({ type: 'EARNING', label: '', amount: null });
+  }
+
+  saveItem(entryId: string): void {
+    if (this.itemForm.invalid || this.saving()) {
+      this.itemForm.markAllAsTouched();
+      return;
+    }
+    const payload = this.itemForm.getRawValue();
+    if (payload.amount === null) return;
+    this.run(
+      this.api.addItem(entryId, {
+        type: payload.type,
+        label: payload.label.trim(),
+        amount: payload.amount,
+      }),
+      'L’ajustement n’a pas pu être enregistré. Une retenue ne peut pas dépasser le brut.',
+      (period) => {
+        this.selectedPeriod.set(period);
+        this.itemForm.reset({ type: 'EARNING', label: '', amount: null });
+        this.success.set('L’ajustement a été ajouté.');
+        this.load();
+      },
+    );
+  }
+
+  deleteItem(entryId: string, itemId: string): void {
+    if (!window.confirm('Supprimer cet ajustement ?')) return;
+    this.run(
+      this.api.deleteItem(entryId, itemId),
+      'L’ajustement n’a pas pu être supprimé.',
+      (period) => {
+        this.selectedPeriod.set(period);
+        this.success.set('L’ajustement a été supprimé.');
+        this.load();
+      },
+    );
+  }
+
+  downloadPayslip(entryId: string): void {
+    if (this.saving()) return;
+    this.saving.set(true);
+    this.error.set('');
+    this.api.payslip(entryId).subscribe({
+      next: (pdf) => {
+        const url = URL.createObjectURL(pdf);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'bulletin-de-paie.pdf';
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+        this.success.set('Le bulletin PDF a été téléchargé.');
+      },
+      error: () => {
+        this.error.set('Le bulletin PDF n’a pas pu être généré.');
+        this.saving.set(false);
+      },
+      complete: () => this.saving.set(false),
+    });
+  }
+
+  formatMoney(amount: number): string {
+    return new Intl.NumberFormat('fr-TN', {
+      style: 'currency',
+      currency: 'TND',
+      minimumFractionDigits: 3,
+      maximumFractionDigits: 3,
+    }).format(amount);
+  }
+
+  displayDate(value: string): string {
+    return new Intl.DateTimeFormat('fr-FR', {
+      dateStyle: 'medium',
+      timeZone: 'UTC',
+    }).format(new Date(value));
+  }
+
+  monthLabel(year: number, month: number): string {
+    const label = new Intl.DateTimeFormat('fr-FR', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(year, month - 1, 1)));
+    return label.charAt(0).toLocaleUpperCase('fr-FR') + label.slice(1);
+  }
+
+  statusLabel(status: PayrollPeriodStatus): string {
+    switch (status) {
+      case 'OPEN':
+        return 'Ouverte';
+      case 'CALCULATED':
+        return 'Calculée';
+      case 'VALIDATED':
+        return 'Validée';
+    }
+  }
+
+  private currentMonthStart(): string {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  }
+
+  private run<T>(
+    request: Observable<T>,
+    errorMessage: string,
+    onSuccess: (value: T) => void,
+  ): void {
+    if (this.saving()) return;
+    this.saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    request.subscribe({
+      next: onSuccess,
+      error: () => {
+        this.error.set(errorMessage);
+        this.saving.set(false);
+      },
+      complete: () => this.saving.set(false),
+    });
+  }
+}

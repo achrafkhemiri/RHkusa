@@ -1,0 +1,245 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Res,
+  StreamableFile,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { createReadStream } from 'node:fs';
+import type { Response } from 'express';
+import { AccessTokenGuard } from '../auth/access-token.guard';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import { CurrentUser } from '../auth/current-user.decorator';
+import { PermissionsGuard } from '../auth/permissions.guard';
+import { RequirePermissions } from '../auth/require-permissions.decorator';
+import {
+  CreateEmployeeDto,
+  CreateEmploymentContractDto,
+  UpdateEmployeeDto,
+  UpdateEmploymentContractDto,
+} from './dto/employee.dto';
+import { EmployeeUpload, EmployeesService } from './employees.service';
+
+const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
+const allowedMimeTypes = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+
+@Controller('employees')
+@UseGuards(AccessTokenGuard, PermissionsGuard)
+export class EmployeesController {
+  constructor(private readonly employeesService: EmployeesService) {}
+
+  @Get('me')
+  @RequirePermissions('employee.read')
+  ownProfile(@CurrentUser() user: AuthenticatedUser) {
+    return this.employeesService.ownProfile(user.id);
+  }
+
+  @Get()
+  @RequirePermissions('employee.manage')
+  listEmployees() {
+    return this.employeesService.listEmployees();
+  }
+
+  @Post()
+  @RequirePermissions('employee.manage')
+  createEmployee(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateEmployeeDto,
+  ) {
+    return this.employeesService.createEmployee(dto, user.id);
+  }
+
+  @Get(':employeeId')
+  @RequirePermissions('employee.read')
+  getProfile(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.employeesService.getProfile(
+      employeeId,
+      user.id,
+      user.permissions.includes('employee.manage'),
+    );
+  }
+
+  @Patch(':employeeId')
+  @RequirePermissions('employee.manage')
+  updateEmployee(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateEmployeeDto,
+  ) {
+    return this.employeesService.updateEmployee(employeeId, dto, user.id);
+  }
+
+  @Delete(':employeeId')
+  @RequirePermissions('employee.manage')
+  deleteEmployee(@Param('employeeId', new ParseUUIDPipe()) employeeId: string) {
+    return this.employeesService.deleteEmployee(employeeId);
+  }
+
+  @Get(':employeeId/history')
+  @RequirePermissions('employee.read')
+  history(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.employeesService.listHistory(
+      employeeId,
+      user.id,
+      user.permissions.includes('employee.manage'),
+    );
+  }
+
+  @Get(':employeeId/contracts')
+  @RequirePermissions('employee.read')
+  contracts(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.employeesService.listContracts(
+      employeeId,
+      user.id,
+      user.permissions.includes('employee.manage'),
+    );
+  }
+
+  @Post(':employeeId/contracts')
+  @RequirePermissions('employee.manage')
+  createContract(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateEmploymentContractDto,
+  ) {
+    return this.employeesService.createContract(employeeId, dto, user.id);
+  }
+
+  @Patch(':employeeId/contracts/:contractId')
+  @RequirePermissions('employee.manage')
+  updateContract(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @Param('contractId', new ParseUUIDPipe()) contractId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateEmploymentContractDto,
+  ) {
+    return this.employeesService.updateContract(
+      employeeId,
+      contractId,
+      dto,
+      user.id,
+    );
+  }
+
+  @Delete(':employeeId/contracts/:contractId')
+  @RequirePermissions('employee.manage')
+  deleteContract(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @Param('contractId', new ParseUUIDPipe()) contractId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.employeesService.deleteContract(
+      employeeId,
+      contractId,
+      user.id,
+    );
+  }
+
+  @Get(':employeeId/documents')
+  @RequirePermissions('employee.read')
+  documents(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.employeesService.listDocuments(
+      employeeId,
+      user.id,
+      user.permissions.includes('employee.manage'),
+    );
+  }
+
+  @Post(':employeeId/documents')
+  @RequirePermissions('employee.manage')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_DOCUMENT_SIZE, files: 1 },
+      fileFilter: (_request, file, callback) => {
+        if (!allowedMimeTypes.has(file.mimetype)) {
+          callback(
+            new BadRequestException(
+              'Only PDF, JPEG, PNG and DOCX documents are accepted',
+            ),
+            false,
+          );
+          return;
+        }
+        callback(null, true);
+      },
+    }),
+  )
+  uploadDocument(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file: EmployeeUpload | undefined,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Select a document to upload');
+    }
+    return this.employeesService.uploadDocument(employeeId, user.id, file);
+  }
+
+  @Get(':employeeId/documents/:documentId/download')
+  @RequirePermissions('employee.read')
+  async downloadDocument(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @Param('documentId', new ParseUUIDPipe()) documentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    const file = await this.employeesService.documentFile(
+      employeeId,
+      documentId,
+      user.id,
+      user.permissions.includes('employee.manage'),
+    );
+    const encodedName = encodeURIComponent(file.originalName).replace(
+      /['()*]/g,
+      (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+    response.setHeader('Content-Type', file.mimeType);
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename*=UTF-8''${encodedName}`,
+    );
+    return new StreamableFile(createReadStream(file.path));
+  }
+
+  @Delete(':employeeId/documents/:documentId')
+  @RequirePermissions('employee.manage')
+  deleteDocument(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @Param('documentId', new ParseUUIDPipe()) documentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.employeesService.deleteDocument(
+      employeeId,
+      documentId,
+      user.id,
+    );
+  }
+}

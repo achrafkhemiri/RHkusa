@@ -1,0 +1,69 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject, signal } from '@angular/core';
+import { Observable, catchError, finalize, map, shareReplay, tap, throwError } from 'rxjs';
+import { API_URL } from '../api';
+import { AuthResponse, AuthenticatedUser, LoginCredentials } from './auth.models';
+
+@Injectable({ providedIn: 'root' })
+export class AuthService {
+  private readonly http = inject(HttpClient);
+  private readonly userState = signal<AuthenticatedUser | null>(null);
+  private readonly accessTokenState = signal<string | null>(null);
+  private refreshRequest?: Observable<boolean>;
+
+  readonly user = this.userState.asReadonly();
+  readonly accessToken = this.accessTokenState.asReadonly();
+
+  hasPermission(permission: string): boolean {
+    return this.userState()?.permissions.includes(permission) ?? false;
+  }
+
+  login(credentials: LoginCredentials): Observable<AuthenticatedUser> {
+    return this.http
+      .post<AuthResponse>(`${API_URL}/auth/login`, credentials, {
+        withCredentials: true,
+      })
+      .pipe(
+        tap((response) => this.setSession(response)),
+        map((response) => response.user),
+      );
+  }
+
+  refresh(): Observable<boolean> {
+    if (!this.refreshRequest) {
+      this.refreshRequest = this.http
+        .post<AuthResponse>(`${API_URL}/auth/refresh`, {}, { withCredentials: true })
+        .pipe(
+          tap((response) => this.setSession(response)),
+          map(() => true),
+          catchError((error: unknown) => {
+            this.clearSession();
+            return throwError(() => error);
+          }),
+          finalize(() => {
+            this.refreshRequest = undefined;
+          }),
+          shareReplay({ bufferSize: 1, refCount: false }),
+        );
+    }
+
+    return this.refreshRequest;
+  }
+
+  logout(): Observable<void> {
+    return this.http.post(`${API_URL}/auth/logout`, {}, { withCredentials: true }).pipe(
+      map(() => undefined),
+      tap(() => this.clearSession()),
+    );
+  }
+
+  clearSession(): void {
+    this.userState.set(null);
+    this.accessTokenState.set(null);
+  }
+
+  private setSession(response: AuthResponse): void {
+    this.accessTokenState.set(response.accessToken);
+    this.userState.set(response.user);
+  }
+}

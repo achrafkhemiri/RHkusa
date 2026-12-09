@@ -1,0 +1,84 @@
+import { Component, inject, signal } from '@angular/core';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Router } from '@angular/router';
+import { AuthService } from '../../core/auth/auth.service';
+
+@Component({
+  selector: 'app-login',
+  imports: [ReactiveFormsModule],
+  template: `
+    <main class="login-page">
+      <section class="login-card">
+        <div class="brand-mark">RH</div>
+        <p class="eyebrow">ESPACE ENTREPRISE</p>
+        <h1>Connexion</h1>
+        <p class="intro">Connectez-vous pour accéder à votre espace RH.</p>
+
+        <form [formGroup]="form" (ngSubmit)="submit()">
+          <label for="email">Adresse e-mail</label>
+          <input
+            id="email"
+            type="email"
+            autocomplete="username"
+            formControlName="email"
+            placeholder="nom@entreprise.tn"
+          />
+
+          <label for="password">Mot de passe</label>
+          <input
+            id="password"
+            type="password"
+            autocomplete="current-password"
+            formControlName="password"
+            placeholder="Votre mot de passe"
+          />
+
+          @if (error()) {
+            <p class="error-message" role="alert">{{ error() }}</p>
+          }
+
+          <button type="submit" [disabled]="form.invalid || loading()">
+            {{ loading() ? 'Connexion...' : 'Se connecter' }}
+          </button>
+        </form>
+
+        <p class="security-note">Accès réservé aux utilisateurs autorisés.</p>
+      </section>
+    </main>
+  `,
+  styleUrl: './login.component.scss',
+})
+export class LoginComponent {
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+
+  readonly loading = signal(false);
+  readonly error = signal('');
+  readonly form = new FormGroup({
+    email: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.email],
+    }),
+    password: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required],
+    }),
+  });
+
+  submit(): void {
+    if (this.form.invalid || this.loading()) {
+      return;
+    }
+
+    this.error.set('');
+    this.loading.set(true);
+    this.auth.login(this.form.getRawValue()).subscribe({
+      next: () => void this.router.navigateByUrl('/'),
+      error: () => {
+        this.error.set('E-mail ou mot de passe incorrect.');
+        this.loading.set(false);
+      },
+      complete: () => this.loading.set(false),
+    });
+  }
+}
