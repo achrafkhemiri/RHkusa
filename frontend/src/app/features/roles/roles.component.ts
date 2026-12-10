@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
   ManagedRole,
@@ -7,90 +7,66 @@ import {
 } from '../../core/users/users-api.service';
 import { AuthService } from '../../core/auth/auth.service';
 
+interface PermissionGroup {
+  key: string;
+  label: string;
+  permissions: PermissionSummary[];
+}
+
 @Component({
   selector: 'app-roles',
   imports: [ReactiveFormsModule],
-  template: `
-    <section class="page-heading">
-      <p class="eyebrow">ADMINISTRATION</p>
-      <h1>Rôles et permissions</h1>
-      <p>Définissez les actions autorisées pour chaque rôle.</p>
-    </section>
-
-    @if (error()) {
-      <p class="notice error" role="alert">{{ error() }}</p>
-    }
-
-    @if (auth.hasPermission('role.create')) {
-      <section class="panel">
-        <h2>Créer un rôle</h2>
-        <form class="create-form" [formGroup]="createForm" (ngSubmit)="createRole()">
-          <label for="role-code">Code</label>
-          <input
-            id="role-code"
-            formControlName="code"
-            placeholder="COMPTABLE"
-            pattern="[A-Z][A-Z0-9_]*"
-          />
-          <label for="role-name">Nom affiché</label>
-          <input id="role-name" formControlName="name" placeholder="Comptable" />
-          <button type="submit" [disabled]="createForm.invalid || saving()">Créer</button>
-        </form>
-      </section>
-    }
-
-    <section class="panel">
-      <h2>Configurer les permissions</h2>
-      @if (roles().length === 0) {
-        <p class="empty-state">Aucun rôle disponible.</p>
-      } @else {
-        <label for="role-select">Rôle à modifier</label>
-        <select id="role-select" [value]="selectedRoleId()" (change)="selectRole($event)">
-          @for (role of roles(); track role.id) {
-            <option [value]="role.id">{{ role.name }} ({{ role.code }})</option>
-          }
-        </select>
-
-        @if (selectedRole(); as role) {
-          <div class="permission-list">
-            @for (permission of permissions(); track permission.id) {
-              <label class="permission-item">
-                <input
-                  type="checkbox"
-                  [checked]="selectedPermissionIds().includes(permission.id)"
-                  [disabled]="!auth.hasPermission('role.manage')"
-                  (change)="togglePermission(permission.id, $event)"
-                />
-                <span>
-                  <strong>{{ permission.code }}</strong>
-                  @if (permission.description) {
-                    <small>{{ permission.description }}</small>
-                  }
-                </span>
-              </label>
-            }
-          </div>
-          @if (auth.hasPermission('role.manage')) {
-            <button type="button" (click)="savePermissions()" [disabled]="saving()">
-              {{ saving() ? 'Enregistrement...' : 'Enregistrer les permissions' }}
-            </button>
-          }
-        }
-      }
-    </section>
-  `,
+  templateUrl: './roles.component.html',
   styleUrl: './roles.component.scss',
 })
 export class RolesComponent implements OnInit {
   private readonly api = inject(UsersApiService);
   readonly auth = inject(AuthService);
 
+  @ViewChild('createDialog') private createDialog?: ElementRef<HTMLDialogElement>;
+
   readonly roles = signal<ManagedRole[]>([]);
   readonly permissions = signal<PermissionSummary[]>([]);
   readonly selectedRoleId = signal('');
   readonly selectedPermissionIds = signal<string[]>([]);
+  readonly savedPermissionIds = signal<string[]>([]);
+  readonly permissionSearch = signal('');
+  readonly loading = signal(true);
   readonly saving = signal(false);
   readonly error = signal('');
+  readonly success = signal('');
+  readonly createDialogOpen = signal(false);
+  readonly selectedRole = computed(() =>
+    this.roles().find((role) => role.id === this.selectedRoleId()),
+  );
+  readonly hasPermissionChanges = computed(() => {
+    const current = [...this.selectedPermissionIds()].sort();
+    const saved = [...this.savedPermissionIds()].sort();
+    return current.length !== saved.length || current.some((id, index) => id !== saved[index]);
+  });
+  readonly permissionGroups = computed<PermissionGroup[]>(() => {
+    const query = this.permissionSearch().trim().toLocaleLowerCase();
+    const groups = new Map<string, PermissionSummary[]>();
+
+    for (const permission of this.permissions()) {
+      const searchableText = `${permission.code} ${permission.description ?? ''}`.toLocaleLowerCase();
+      if (query && !searchableText.includes(query)) continue;
+
+      const key = permission.code.split('.')[0] || 'other';
+      const group = groups.get(key) ?? [];
+      group.push(permission);
+      groups.set(key, group);
+    }
+
+    return [...groups.entries()]
+      .sort(([first], [second]) => first.localeCompare(second))
+      .map(([key, permissions]) => ({
+        key,
+        label: this.permissionCategoryLabel(key),
+        permissions: permissions.sort((first, second) => first.code.localeCompare(second.code)),
+      }));
+  });
+
   readonly createForm = new FormGroup({
     code: new FormControl('', {
       nonNullable: true,
@@ -106,11 +82,8 @@ export class RolesComponent implements OnInit {
     this.load();
   }
 
-  selectedRole(): ManagedRole | undefined {
-    return this.roles().find((role) => role.id === this.selectedRoleId());
-  }
-
   load(): void {
+    this.loading.set(true);
     this.error.set('');
     this.api.listRoles().subscribe({
       next: (roles) => {
@@ -118,71 +91,126 @@ export class RolesComponent implements OnInit {
         const selected = roles.find((role) => role.id === this.selectedRoleId()) ?? roles[0];
         this.selectRoleById(selected?.id ?? '');
       },
-      error: () => this.error.set('Impossible de charger les rôles.'),
+      error: () => {
+        this.error.set('Impossible de charger les rôles. Réessayez dans un instant.');
+        this.loading.set(false);
+      },
+      complete: () => this.loading.set(false),
     });
     this.api.listPermissions().subscribe({
       next: (permissions) => this.permissions.set(permissions),
-      error: () => this.error.set('Impossible de charger les permissions.'),
+      error: () => this.error.set('Impossible de charger le catalogue des permissions.'),
     });
   }
 
+  openCreateDialog(): void {
+    this.error.set('');
+    this.success.set('');
+    this.createForm.reset({ code: '', name: '' });
+    this.createDialogOpen.set(true);
+    const dialog = this.createDialog?.nativeElement;
+    if (dialog && !dialog.open) dialog.showModal();
+  }
+
+  closeCreateDialog(): void {
+    const dialog = this.createDialog?.nativeElement;
+    if (dialog?.open) dialog.close();
+    else this.onCreateDialogClosed();
+  }
+
+  onCreateDialogClosed(): void {
+    this.createDialogOpen.set(false);
+    this.createForm.reset({ code: '', name: '' });
+    this.error.set('');
+  }
+
+  onCreateDialogBackdropClick(event: MouseEvent): void {
+    if (event.target === this.createDialog?.nativeElement) this.closeCreateDialog();
+  }
+
   selectRole(event: Event): void {
-    const select = event.target as HTMLSelectElement;
-    this.selectRoleById(select.value);
+    this.selectRoleById((event.target as HTMLSelectElement).value);
+    this.success.set('');
+  }
+
+  onPermissionSearch(event: Event): void {
+    this.permissionSearch.set((event.target as HTMLInputElement).value);
   }
 
   togglePermission(permissionId: string, event: Event): void {
     const checked = (event.target as HTMLInputElement).checked;
     const current = new Set(this.selectedPermissionIds());
-    if (checked) {
-      current.add(permissionId);
-    } else {
-      current.delete(permissionId);
-    }
+    if (checked) current.add(permissionId);
+    else current.delete(permissionId);
     this.selectedPermissionIds.set([...current]);
+    this.success.set('');
   }
 
   createRole(): void {
     if (this.createForm.invalid || this.saving()) {
+      this.createForm.markAllAsTouched();
       return;
     }
 
     this.saving.set(true);
     this.error.set('');
+    this.success.set('');
     this.api.createRole({ ...this.createForm.getRawValue(), permissionIds: [] }).subscribe({
       next: (role) => {
-        this.createForm.reset({ code: '', name: '' });
+        this.closeCreateDialog();
+        this.success.set(`Le rôle « ${role.name} » a été créé. Configurez ses permissions ci-dessous.`);
         this.load();
         this.selectRoleById(role.id);
       },
-      error: () => this.error.set('La création du rôle a échoué.'),
+      error: () => this.error.set('La création du rôle a échoué. Vérifiez le code et réessayez.'),
       complete: () => this.saving.set(false),
     });
   }
 
   savePermissions(): void {
     const roleId = this.selectedRoleId();
-    if (!roleId || this.saving()) {
-      return;
-    }
+    if (!roleId || this.saving() || !this.hasPermissionChanges()) return;
 
     this.saving.set(true);
     this.error.set('');
+    this.success.set('');
     this.api.updateRolePermissions(roleId, this.selectedPermissionIds()).subscribe({
       next: (updatedRole) => {
         this.roles.update((roles) =>
           roles.map((role) => (role.id === updatedRole.id ? updatedRole : role)),
         );
         this.selectRoleById(updatedRole.id);
+        this.success.set(`Les permissions de « ${updatedRole.name} » ont été mises à jour.`);
       },
-      error: () => this.error.set('La mise à jour des permissions a échoué.'),
+      error: () => this.error.set('La mise à jour des permissions a échoué. Réessayez.'),
       complete: () => this.saving.set(false),
     });
+  }
+
+  permissionCategoryLabel(key: string): string {
+    const labels: Record<string, string> = {
+      accounting: 'Comptabilité',
+      certificate: 'Attestations',
+      certificates: 'Attestations',
+      employee: 'Employés',
+      employees: 'Employés',
+      leave: 'Congés',
+      leaves: 'Congés',
+      organization: 'Organisation',
+      payroll: 'Paie',
+      role: 'Rôles',
+      roles: 'Rôles',
+      user: 'Utilisateurs',
+      users: 'Utilisateurs',
+    };
+    return labels[key.toLocaleLowerCase()] ?? key.replace(/[_-]+/g, ' ');
   }
 
   private selectRoleById(id: string): void {
     this.selectedRoleId.set(id);
     const role = this.roles().find((candidate) => candidate.id === id);
-    this.selectedPermissionIds.set(role?.permissions.map(({ id }) => id) ?? []);
+    const permissionIds = role?.permissions.map(({ id }) => id) ?? [];
+    this.selectedPermissionIds.set(permissionIds);
+    this.savedPermissionIds.set(permissionIds);
   }
 }

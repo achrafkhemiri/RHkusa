@@ -1,0 +1,174 @@
+<section class="roles-page">
+  <header class="page-heading">
+    <div class="heading-copy">
+      <p class="eyebrow"><span></span> Espace RH <span class="eyebrow-divider">/</span> Administration</p>
+      <h1>Rôles et permissions</h1>
+      <p class="page-description">Définissez précisément les accès de chaque profil de votre espace de travail.</p>
+    </div>
+    <div class="heading-actions">
+      <button class="button button-secondary" type="button" (click)="load()" [disabled]="loading()" title="Actualiser les données">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.4-3" /></svg>
+        Actualiser
+      </button>
+      @if (auth.hasPermission('role.create')) {
+        <button class="button button-primary" type="button" (click)="openCreateDialog()" aria-controls="create-role-dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Créer un rôle
+        </button>
+      }
+    </div>
+  </header>
+
+  @if (error() && !createDialogOpen()) {
+    <div class="notice notice-error" role="alert">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v4m0 4h.01" /></svg>
+      <span>{{ error() }}</span>
+    </div>
+  }
+  @if (success()) {
+    <div class="notice notice-success" role="status">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16.5 9" /></svg>
+      <span>{{ success() }}</span>
+    </div>
+  }
+
+  <section class="summary-grid" aria-label="Résumé des rôles et permissions">
+    <article class="summary-card">
+      <span class="summary-icon icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 19 7v5c0 4.2-2.8 7-7 8.5C7.8 19 5 16.2 5 12V7l7-3.5Z" /><path d="M9 12h6" /></svg></span>
+      <div><span class="summary-label">Rôles disponibles</span><strong>{{ loading() ? '—' : roles().length }}</strong><small>Profils d’accès configurés</small></div>
+    </article>
+    <article class="summary-card">
+      <span class="summary-icon icon-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14v14H5zM9 9h6v6H9z" /><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3" /></svg></span>
+      <div><span class="summary-label">Permissions au catalogue</span><strong>{{ loading() ? '—' : permissions().length }}</strong><small>Actions pouvant être accordées</small></div>
+    </article>
+    <article class="summary-card">
+      <span class="summary-icon icon-green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 7" /><circle cx="12" cy="12" r="9" /></svg></span>
+      <div><span class="summary-label">Accès du rôle sélectionné</span><strong>{{ selectedPermissionIds().length }}</strong><small>{{ selectedRole()?.name ?? 'Sélectionnez un rôle' }}</small></div>
+    </article>
+  </section>
+
+  <section class="workspace-card" aria-labelledby="permissions-title">
+    <div class="workspace-heading">
+      <div class="workspace-title-group">
+        <span class="workspace-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 19 7v5c0 4.2-2.8 7-7 8.5C7.8 19 5 16.2 5 12V7l7-3.5Z" /><path d="m9 12 2 2 4-4" /></svg></span>
+        <div>
+          <p class="section-kicker">Gestion des accès</p>
+          <h2 id="permissions-title">Configurer les permissions</h2>
+          <p>Choisissez un rôle, puis activez les actions autorisées.</p>
+        </div>
+      </div>
+      @if (selectedRole()) {
+        <span class="role-code-badge">{{ selectedRole()?.code }}</span>
+      }
+    </div>
+
+    @if (loading() && roles().length === 0) {
+      <div class="loading-state" role="status"><span class="loading-spinner"></span> Chargement des rôles et permissions…</div>
+    } @else if (roles().length === 0) {
+      <div class="empty-state">
+        <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 19 7v5c0 4.2-2.8 7-7 8.5C7.8 19 5 16.2 5 12V7l7-3.5Z" /></svg></span>
+        <h3>Aucun rôle disponible</h3>
+        <p>Créez un rôle pour commencer à définir les accès de votre équipe.</p>
+        @if (auth.hasPermission('role.create')) {
+          <button class="button button-primary" type="button" (click)="openCreateDialog()">Créer un rôle</button>
+        }
+      </div>
+    } @else {
+      <div class="toolbar">
+        <div class="field role-field">
+          <label for="role-select">Rôle à configurer</label>
+          <select id="role-select" [value]="selectedRoleId()" (change)="selectRole($event)">
+            @for (role of roles(); track role.id) {
+              <option [value]="role.id">{{ role.name }} · {{ role.code }}</option>
+            }
+          </select>
+        </div>
+        <label class="search-field" for="permission-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg>
+          <input id="permission-search" type="search" [value]="permissionSearch()" (input)="onPermissionSearch($event)" placeholder="Rechercher une permission" />
+        </label>
+      </div>
+
+      @if (selectedRole(); as role) {
+        <div class="role-context">
+          <div class="role-avatar" aria-hidden="true">{{ role.name.slice(0, 1).toLocaleUpperCase() }}</div>
+          <div class="role-context-copy"><strong>{{ role.name }}</strong><span>Les changements s’appliquent aux utilisateurs associés à ce rôle.</span></div>
+          <span class="selection-count"><strong>{{ selectedPermissionIds().length }}</strong> / {{ permissions().length }} autorisations</span>
+        </div>
+      }
+
+      @if (permissionGroups().length === 0) {
+        <div class="no-results">Aucune permission ne correspond à votre recherche.</div>
+      } @else {
+        <div class="permission-groups">
+          @for (group of permissionGroups(); track group.key) {
+            <section class="permission-group" [attr.aria-labelledby]="'permission-group-' + group.key">
+              <header class="group-heading">
+                <div><h3 [id]="'permission-group-' + group.key">{{ group.label }}</h3><span>{{ group.permissions.length }} permission{{ group.permissions.length === 1 ? '' : 's' }}</span></div>
+              </header>
+              <div class="permission-list">
+                @for (permission of group.permissions; track permission.id) {
+                  <label class="permission-item" [class.permission-enabled]="selectedPermissionIds().includes(permission.id)">
+                    <input type="checkbox" [checked]="selectedPermissionIds().includes(permission.id)" [disabled]="!auth.hasPermission('role.manage') || saving()" (change)="togglePermission(permission.id, $event)" />
+                    <span class="permission-copy"><strong>{{ permission.code }}</strong>@if (permission.description) { <small>{{ permission.description }}</small> }</span>
+                    <span class="permission-state">{{ selectedPermissionIds().includes(permission.id) ? 'Activée' : 'Désactivée' }}</span>
+                  </label>
+                }
+              </div>
+            </section>
+          }
+        </div>
+      }
+
+      <footer class="workspace-footer">
+        <p>@if (auth.hasPermission('role.manage')) { Modifiez les sélections puis enregistrez vos changements. } @else { Vous avez un accès en lecture seule à cette configuration. }</p>
+        @if (auth.hasPermission('role.manage')) {
+          <button class="button button-primary" type="button" (click)="savePermissions()" [disabled]="saving() || !hasPermissionChanges()">
+            @if (saving()) { <span class="button-spinner"></span> Enregistrement… } @else { <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 9.2 17 19 7" /></svg> Enregistrer les modifications }
+          </button>
+        }
+      </footer>
+    }
+  </section>
+
+  @if (auth.hasPermission('role.create')) {
+    <dialog #createDialog class="create-dialog" id="create-role-dialog" aria-labelledby="create-role-title" (close)="onCreateDialogClosed()" (click)="onCreateDialogBackdropClick($event)">
+      <section class="dialog-card">
+        <header class="dialog-heading">
+          <div class="dialog-title-group">
+            <span class="dialog-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 19 7v5c0 4.2-2.8 7-7 8.5C7.8 19 5 16.2 5 12V7l7-3.5Z" /><path d="M12 8v8m-4-4h8" /></svg></span>
+            <div><p class="section-kicker">Nouvel accès</p><h2 id="create-role-title">Créer un rôle</h2><p>Définissez un nom et un code unique pour ce profil.</p></div>
+          </div>
+          <button class="icon-button" type="button" (click)="closeCreateDialog()" aria-label="Fermer la fenêtre" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+        </header>
+
+        @if (error() && createDialogOpen()) {
+          <div class="notice notice-error dialog-error" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v4m0 4h.01" /></svg><span>{{ error() }}</span></div>
+        }
+
+        <form [formGroup]="createForm" (ngSubmit)="createRole()">
+          <div class="form-fields">
+            <div class="field">
+              <label for="role-name">Nom affiché</label>
+              <input id="role-name" type="text" formControlName="name" placeholder="Ex. Responsable comptable" autocomplete="off" />
+              <small>Ce nom sera visible lors de l’attribution du rôle.</small>
+            </div>
+            <div class="field">
+              <label for="role-code">Code du rôle</label>
+              <input id="role-code" type="text" formControlName="code" placeholder="Ex. COMPTABLE" autocomplete="off" maxlength="40" />
+              <small>Majuscules, chiffres et soulignements, en commençant par une lettre.</small>
+              @if (createForm.controls.code.touched && createForm.controls.code.invalid) { <span class="field-error">Saisissez un code valide, par exemple COMPTABLE.</span> }
+            </div>
+          </div>
+          <div class="dialog-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></svg><span>Le rôle sera créé sans permission. Vous pourrez configurer ses accès juste après sa création.</span></div>
+          <footer class="dialog-actions">
+            <button class="button button-secondary" type="button" (click)="closeCreateDialog()">Annuler</button>
+            <button class="button button-primary" type="submit" [disabled]="createForm.invalid || saving()">
+              @if (saving()) { <span class="button-spinner"></span> Création… } @else { <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> Créer le rôle }
+            </button>
+          </footer>
+        </form>
+      </section>
+    </dialog>
+  }
+</section>
