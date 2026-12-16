@@ -14,6 +14,7 @@ import { PayrollModule } from './payroll/payroll.module';
 import { AccountingModule } from './accounting/accounting.module';
 import { LegalModule } from './legal/legal.module';
 import { ProjectsModule } from './projects/projects.module';
+import { TrainingModule } from './training/training.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { ProjectsModule } from './projects/projects.module';
     AccountingModule,
     LegalModule,
     ProjectsModule,
+    TrainingModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -41,6 +41,12 @@
             Projets
           </a>
         }
+        @if (hasPermission('training.read')) {
+          <a routerLink="/training" routerLinkActive="active">
+            <span class="nav-icon">✎</span>
+            Formation
+          </a>
+        }
         @if (hasPermission('payroll.read') || hasPermission('accounting.read') || hasPermission('legal.read')) {
           <a routerLink="/administration" routerLinkActive="active">
             <span class="nav-icon">€</span>

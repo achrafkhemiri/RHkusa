@@ -55,6 +55,8 @@ enum NotificationType {
   LEAVE_REQUEST_DECIDED
   LEAVE_REQUEST_CANCELLED
   LEGAL_DEADLINE_DUE
+  TRAINING_REQUEST_SUBMITTED
+  TRAINING_REQUEST_DECIDED
 }
 
 enum PayrollPeriodStatus {
@@ -143,6 +145,11 @@ model User {
   uploadedLegalDocuments LegalDocument[]     @relation("LegalDocumentUploader")
   createdLegalDeadlines  LegalDeadline[]     @relation("LegalDeadlineCreator")
   createdProjects        Project[]           @relation("ProjectCreator")
+  createdCourses         Course[]            @relation("CourseCreator")
+  courseAudiences        CourseAudience[]
+  courseEnrollments      CourseEnrollment[]
+  courseRequests         CourseRequest[]     @relation("CourseRequester")
+  reviewedCourseRequests CourseRequest[]     @relation("CourseRequestReviewer")
   createdAt              DateTime            @default(now())
   updatedAt              DateTime            @updatedAt
 }
@@ -270,17 +277,18 @@ model Branch {
 
 /// Entreprise -> (Branche facultative) -> Département -> Équipe -> Employés.
 model Department {
-  id        String     @id @default(uuid()) @map("_id")
-  name      String
-  companyId String
-  branchId  String?
-  company   Company    @relation(fields: [companyId], references: [id])
-  branch    Branch?    @relation(fields: [branchId], references: [id])
-  teams     Team[]
-  employees Employee[]
-  projects  Project[]
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  id              String           @id @default(uuid()) @map("_id")
+  name            String
+  companyId       String
+  branchId        String?
+  company         Company          @relation(fields: [companyId], references: [id])
+  branch          Branch?          @relation(fields: [branchId], references: [id])
+  teams           Team[]
+  employees       Employee[]
+  projects        Project[]
+  courseAudiences CourseAudience[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   @@index([companyId, branchId])
 }
@@ -382,14 +390,15 @@ model Qualification {
 }
 
 model Team {
-  id           String     @id @default(uuid()) @map("_id")
-  name         String
-  departmentId String
-  department   Department @relation(fields: [departmentId], references: [id])
-  employees    Employee[]
-  projects     Project[]
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  id              String           @id @default(uuid()) @map("_id")
+  name            String
+  departmentId    String
+  department      Department       @relation(fields: [departmentId], references: [id])
+  employees       Employee[]
+  projects        Project[]
+  courseAudiences CourseAudience[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   @@index([departmentId])
 }
@@ -788,4 +797,168 @@ model ProjectMember {
 
   @@unique([projectId, employeeId])
   @@index([employeeId])
+}
+
+// ── Formation (reprise de kusa-erp) ──
+enum CourseType {
+  INTERNAL
+  YOUTUBE
+  PLAYLIST
+}
+
+enum CourseVisibility {
+  PUBLIC
+  TARGETED
+}
+
+enum CourseAudienceScope {
+  DEPARTMENT
+  TEAM
+  USER
+}
+
+enum CourseEnrollmentStatus {
+  ENROLLED
+  COMPLETED
+  CANCELLED
+}
+
+enum CourseEnrollmentSource {
+  MANUAL
+  MANDATORY
+  REQUEST_APPROVED
+}
+
+enum CourseRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model CourseCategory {
+  id          String   @id @default(uuid()) @map("_id")
+  name        String   @unique
+  description String?
+  isActive    Boolean  @default(true)
+  courses     Course[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Course {
+  id             String             @id @default(uuid()) @map("_id")
+  title          String
+  // Code facultatif, unique quand il est renseigné (vérifié par le service)
+  code           String?
+  description    String?
+  courseType     CourseType         @default(INTERNAL)
+  youtubeVideoId String?
+  playlistId     String?
+  isMandatory    Boolean            @default(false)
+  isPublished    Boolean            @default(false)
+  isArchived     Boolean            @default(false)
+  archivedReason String?
+  archivedAt     DateTime?
+  visibility     CourseVisibility   @default(PUBLIC)
+  availableFrom  DateTime?
+  availableUntil DateTime?
+  // Nombre de places ; vide = illimité
+  seats          Int?
+  // ── Détails d'une formation interne ──
+  provider       String?
+  instructorName String?
+  location       String?
+  meetingLink    String?
+  materialUrl    String?
+  durationHours  Int?
+  budgetMillimes Int?
+  categoryId     String?
+  createdById    String
+  category       CourseCategory?    @relation(fields: [categoryId], references: [id])
+  createdBy      User               @relation("CourseCreator", fields: [createdById], references: [id])
+  audiences      CourseAudience[]
+  sessions       CourseSession[]
+  enrollments    CourseEnrollment[]
+  requests       CourseRequest[]
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([isArchived, isPublished])
+  @@index([categoryId])
+}
+
+// Public visé par une formation ciblée : un département, une équipe ou un utilisateur
+model CourseAudience {
+  id           String              @id @default(uuid()) @map("_id")
+  courseId     String
+  scope        CourseAudienceScope
+  departmentId String?
+  teamId       String?
+  userId       String?
+  course       Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  department   Department?         @relation(fields: [departmentId], references: [id])
+  team         Team?               @relation(fields: [teamId], references: [id])
+  user         User?               @relation(fields: [userId], references: [id])
+  createdAt    DateTime            @default(now())
+
+  @@index([courseId])
+}
+
+model CourseSession {
+  id          String   @id @default(uuid()) @map("_id")
+  courseId    String
+  title       String?
+  startAt     DateTime
+  endAt       DateTime
+  location    String?
+  isOnline    Boolean  @default(false)
+  meetingLink String?
+  capacity    Int?
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@index([courseId, startAt])
+}
+
+model CourseEnrollment {
+  id             String                 @id @default(uuid()) @map("_id")
+  courseId       String
+  userId         String
+  status         CourseEnrollmentStatus @default(ENROLLED)
+  source         CourseEnrollmentSource @default(MANUAL)
+  // Part de la vidéo regardée (0–100) ; terminé à partir de 80
+  watchedPercent Int                    @default(0)
+  enrolledAt     DateTime               @default(now())
+  completedAt    DateTime?
+  course         Course                 @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user           User                   @relation(fields: [userId], references: [id])
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  @@unique([courseId, userId])
+  @@index([userId, status])
+}
+
+// Demande de formation : pour une formation du catalogue ou une formation libre
+model CourseRequest {
+  id                      String              @id @default(uuid()) @map("_id")
+  courseId                String?
+  userId                  String
+  status                  CourseRequestStatus @default(PENDING)
+  justification           String?
+  isCustomRequest         Boolean             @default(false)
+  customCourseTitle       String?
+  customCourseDescription String?
+  reviewerId              String?
+  reviewComment           String?
+  reviewedAt              DateTime?
+  course                  Course?             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  requester               User                @relation("CourseRequester", fields: [userId], references: [id])
+  reviewer                User?               @relation("CourseRequestReviewer", fields: [reviewerId], references: [id])
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+
+  @@index([userId, status])
+  @@index([status, createdAt])
 }

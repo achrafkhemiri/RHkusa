@@ -1,0 +1,1216 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  CourseAudienceScope,
+  CourseEnrollmentSource,
+  CourseEnrollmentStatus,
+  CourseRequestStatus,
+  CourseType,
+  CourseVisibility,
+  NotificationType,
+  Prisma,
+  UserStatus,
+} from '@prisma/client';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import { tndToMillimes } from '../common/money';
+import { NotificationsService } from '../notifications/notifications.service';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  CategoryDto,
+  CourseAudienceDto,
+  CourseDto,
+  CourseSessionDto,
+  CreateCourseRequestDto,
+  DecideCourseRequestDto,
+} from './dto/training.dto';
+
+export const TRAINING_MANAGE = 'training.manage';
+/** Share of the video to watch before the course counts as completed. */
+export const COMPLETION_PERCENT = 80;
+
+const ACTIVE_ENROLLMENT = { not: CourseEnrollmentStatus.CANCELLED };
+
+const personSelect = {
+  id: true,
+  email: true,
+  employee: {
+    select: { firstName: true, lastName: true, employeeNumber: true },
+  },
+} satisfies Prisma.UserSelect;
+
+const courseInclude = {
+  category: { select: { id: true, name: true } },
+  createdBy: { select: { id: true, email: true } },
+  audiences: {
+    select: {
+      id: true,
+      scope: true,
+      departmentId: true,
+      teamId: true,
+      userId: true,
+      department: { select: { id: true, name: true } },
+      team: { select: { id: true, name: true } },
+      user: { select: personSelect },
+    },
+  },
+  sessions: { orderBy: { startAt: 'asc' } },
+} satisfies Prisma.CourseInclude;
+
+const requestInclude = {
+  course: { select: { id: true, title: true, courseType: true } },
+  requester: { select: personSelect },
+  reviewer: { select: personSelect },
+} satisfies Prisma.CourseRequestInclude;
+
+type CourseRecord = Prisma.CourseGetPayload<{ include: typeof courseInclude }>;
+
+/** Who the signed-in user is, for course targeting. */
+interface Viewer {
+  user: AuthenticatedUser;
+  manage: boolean;
+  departmentId: string | null;
+  teamId: string | null;
+}
+
+@Injectable()
+export class TrainingService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  // ── Overview ──
+
+  async overview(user: AuthenticatedUser, now = new Date()) {
+    const viewer = await this.viewer(user);
+    return viewer.manage
+      ? this.managerOverview(now)
+      : this.personalOverview(viewer, now);
+  }
+
+  private async managerOverview(now: Date) {
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+    const nextWeek = new Date(now.getTime() + 7 * 24 * 3600 * 1000);
+    const [courses, enrollments, pending, activeUsers, upcomingSessions] =
+      await Promise.all([
+        this.prisma.course.findMany({
+          where: { isArchived: false },
+          select: {
+            id: true,
+            title: true,
+            courseType: true,
+            isMandatory: true,
+            isPublished: true,
+            createdAt: true,
+            category: { select: { name: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+        this.prisma.courseEnrollment.findMany({
+          where: {
+            status: ACTIVE_ENROLLMENT,
+            course: { is: { isArchived: false } },
+          },
+          select: { courseId: true, userId: true, status: true },
+        }),
+        this.prisma.courseRequest.findMany({
+          where: { status: CourseRequestStatus.PENDING },
+          include: requestInclude,
+          orderBy: { createdAt: 'desc' },
+        }),
+        this.prisma.user.count({ where: { status: UserStatus.ACTIVE } }),
+        this.prisma.courseSession.findMany({
+          where: {
+            startAt: { gte: now, lte: nextWeek },
+            course: { is: { isArchived: false } },
+          },
+          include: { course: { select: { id: true, title: true } } },
+          orderBy: { startAt: 'asc' },
+          take: 5,
+        }),
+      ]);
+
+    const completed = enrollments.filter(
+      (item) => item.status === CourseEnrollmentStatus.COMPLETED,
+    ).length;
+    const perCourse = new Map<string, number>();
+    for (const enrollment of enrollments) {
+      perCourse.set(
+        enrollment.courseId,
+        (perCourse.get(enrollment.courseId) ?? 0) + 1,
+      );
+    }
+    const enrolledUsers = new Set(enrollments.map((item) => item.userId)).size;
+    const mandatoryWithoutEnrollment = courses.filter(
+      (course) =>
+        course.isMandatory && course.isPublished && !perCourse.has(course.id),
+    );
+
+    return {
+      mode: 'manage' as const,
+      stats: {
+        totalCourses: courses.length,
+        publishedCourses: courses.filter((course) => course.isPublished).length,
+        mandatoryCourses: courses.filter((course) => course.isMandatory).length,
+        totalEnrollments: enrollments.length,
+        completedEnrollments: completed,
+        completionRate: this.percent(completed, enrollments.length),
+        pendingRequests: pending.length,
+        enrollmentRate: this.percent(enrolledUsers, activeUsers),
+      },
+      pendingRequests: pending.slice(0, 5),
+      topCourses: courses
+        .filter((course) => perCourse.has(course.id))
+        .map((course) => ({
+          ...course,
+          enrolledCount: perCourse.get(course.id) ?? 0,
+        }))
+        .sort((a, b) => b.enrolledCount - a.enrolledCount)
+        .slice(0, 5),
+      recentCourses: courses.slice(0, 5),
+      upcomingSessions,
+      alerts: {
+        pendingRequests: pending.length,
+        mandatoryWithoutEnrollment: mandatoryWithoutEnrollment.map(
+          (course) => ({
+            id: course.id,
+            title: course.title,
+          }),
+        ),
+        publishedThisWeek: courses.filter(
+          (course) => course.isPublished && course.createdAt >= weekAgo,
+        ).length,
+      },
+    };
+  }
+
+  private async personalOverview(viewer: Viewer, now: Date) {
+    const userId = viewer.user.id;
+    const [catalog, enrollments, pendingRequests] = await Promise.all([
+      this.prisma.course.findMany({
+        where: this.catalogWhere(viewer),
+        select: { id: true, title: true, isMandatory: true },
+      }),
+      this.prisma.courseEnrollment.findMany({
+        where: {
+          userId,
+          status: ACTIVE_ENROLLMENT,
+          course: { is: { isArchived: false } },
+        },
+        include: {
+          course: {
+            select: {
+              id: true,
+              title: true,
+              courseType: true,
+              sessions: {
+                where: { startAt: { gte: now } },
+                orderBy: { startAt: 'asc' },
+              },
+            },
+          },
+        },
+        orderBy: { enrolledAt: 'desc' },
+      }),
+      this.prisma.courseRequest.count({
+        where: { userId, status: CourseRequestStatus.PENDING },
+      }),
+    ]);
+    const enrolledCourseIds = new Set(enrollments.map((item) => item.courseId));
+    const inProgress = enrollments.filter(
+      (item) => item.status === CourseEnrollmentStatus.ENROLLED,
+    );
+
+    return {
+      mode: 'personal' as const,
+      stats: {
+        availableCourses: catalog.length,
+        activeEnrollments: inProgress.length,
+        completedEnrollments: enrollments.length - inProgress.length,
+        pendingRequests,
+      },
+      inProgress: inProgress.slice(0, 5).map((item) => ({
+        id: item.id,
+        watchedPercent: item.watchedPercent,
+        course: {
+          id: item.course.id,
+          title: item.course.title,
+          courseType: item.course.courseType,
+        },
+      })),
+      mandatoryToFollow: catalog.filter(
+        (course) => course.isMandatory && !enrolledCourseIds.has(course.id),
+      ),
+      upcomingSessions: enrollments
+        .flatMap((item) =>
+          item.course.sessions.map((session) => ({
+            ...session,
+            course: { id: item.course.id, title: item.course.title },
+          })),
+        )
+        .sort((a, b) => a.startAt.getTime() - b.startAt.getTime())
+        .slice(0, 5),
+    };
+  }
+
+  // ── Categories ──
+
+  listCategories() {
+    return this.prisma.courseCategory.findMany({ orderBy: { name: 'asc' } });
+  }
+
+  async createCategory(dto: CategoryDto) {
+    try {
+      return await this.prisma.courseCategory.create({
+        data: {
+          name: this.requiredText(dto.name),
+          description: this.optionalText(dto.description),
+          isActive: dto.isActive ?? true,
+        },
+      });
+    } catch (error) {
+      throw this.uniqueConflict(
+        error,
+        'A category with this name already exists',
+      );
+    }
+  }
+
+  async updateCategory(id: string, dto: CategoryDto) {
+    await this.findOr404(
+      this.prisma.courseCategory.findUnique({ where: { id } }),
+      'Category',
+    );
+    try {
+      return await this.prisma.courseCategory.update({
+        where: { id },
+        data: {
+          name: this.requiredText(dto.name),
+          description: this.optionalText(dto.description),
+          isActive: dto.isActive,
+        },
+      });
+    } catch (error) {
+      throw this.uniqueConflict(
+        error,
+        'A category with this name already exists',
+      );
+    }
+  }
+
+  // ── Courses ──
+
+  /** Managers: every course (archived or not); others: the catalog they may follow. */
+  async listCourses(user: AuthenticatedUser, archived = false) {
+    const viewer = await this.viewer(user);
+    if (archived && !viewer.manage) {
+      throw new ForbiddenException(
+        'Only training managers see archived courses',
+      );
+    }
+    const courses = await this.prisma.course.findMany({
+      where: viewer.manage
+        ? { isArchived: archived }
+        : this.catalogWhere(viewer),
+      include: courseInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+    return this.presentCourses(courses, user.id);
+  }
+
+  async getCourse(id: string, user: AuthenticatedUser) {
+    const viewer = await this.viewer(user);
+    const where: Prisma.CourseWhereInput = viewer.manage
+      ? { id }
+      : {
+          id,
+          OR: [
+            this.catalogWhere(viewer),
+            {
+              enrollments: {
+                some: { userId: user.id, status: ACTIVE_ENROLLMENT },
+              },
+            },
+          ],
+        };
+    const course = await this.prisma.course.findFirst({
+      where,
+      include: courseInclude,
+    });
+    if (!course) {
+      throw new NotFoundException('Course not found');
+    }
+    const [presented] = await this.presentCourses([course], user.id);
+    return presented;
+  }
+
+  async createCourse(dto: CourseDto, user: AuthenticatedUser) {
+    const data = await this.courseData(dto, null);
+    const course = await this.prisma.course.create({
+      data: {
+        ...data,
+        createdById: user.id,
+        audiences: { create: this.audienceRows(dto) },
+        sessions: { create: this.sessionRows(dto.sessions) },
+      },
+      include: courseInclude,
+    });
+    return (await this.presentCourses([course], user.id))[0];
+  }
+
+  async updateCourse(id: string, dto: CourseDto, user: AuthenticatedUser) {
+    const existing = await this.findOr404(
+      this.prisma.course.findUnique({
+        where: { id },
+        select: { id: true, isArchived: true, categoryId: true },
+      }),
+      'Course',
+    );
+    if (existing.isArchived) {
+      throw new BadRequestException('Restore the course before editing it');
+    }
+    const data = await this.courseData(dto, existing);
+    if (dto.seats) {
+      const enrolled = await this.prisma.courseEnrollment.count({
+        where: { courseId: id, status: ACTIVE_ENROLLMENT },
+      });
+      if (dto.seats < enrolled) {
+        throw new BadRequestException(
+          `This course already has ${enrolled} enrollments; seats cannot be lower`,
+        );
+      }
+    }
+    const course = await this.prisma.$transaction(async (tx) => {
+      await tx.courseAudience.deleteMany({ where: { courseId: id } });
+      await tx.courseSession.deleteMany({ where: { courseId: id } });
+      return tx.course.update({
+        where: { id },
+        data: {
+          ...data,
+          audiences: { create: this.audienceRows(dto) },
+          sessions: { create: this.sessionRows(dto.sessions) },
+        },
+        include: courseInclude,
+      });
+    });
+    return (await this.presentCourses([course], user.id))[0];
+  }
+
+  async archiveCourse(id: string, reason: string, user: AuthenticatedUser) {
+    await this.findOr404(
+      this.prisma.course.findUnique({ where: { id } }),
+      'Course',
+    );
+    const course = await this.prisma.course.update({
+      where: { id },
+      data: {
+        isArchived: true,
+        archivedAt: new Date(),
+        archivedReason: this.requiredText(reason),
+      },
+      include: courseInclude,
+    });
+    return (await this.presentCourses([course], user.id))[0];
+  }
+
+  async restoreCourse(id: string, user: AuthenticatedUser) {
+    await this.findOr404(
+      this.prisma.course.findUnique({ where: { id } }),
+      'Course',
+    );
+    const course = await this.prisma.course.update({
+      where: { id },
+      data: { isArchived: false, archivedAt: null, archivedReason: null },
+      include: courseInclude,
+    });
+    return (await this.presentCourses([course], user.id))[0];
+  }
+
+  /** Choices for the course form and the enroll dialog. */
+  async options() {
+    const [users, departments, teams, categories] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { status: UserStatus.ACTIVE },
+        select: personSelect,
+        orderBy: { email: 'asc' },
+      }),
+      this.prisma.department.findMany({
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.team.findMany({
+        select: { id: true, name: true, departmentId: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.listCategories(),
+    ]);
+    return { users, departments, teams, categories };
+  }
+
+  // ── Enrollments ──
+
+  async enrollUsers(courseId: string, userIds: string[]) {
+    const course = await this.enrollableCourse(courseId);
+    const unique = [...new Set(userIds)];
+    const found = await this.prisma.user.count({
+      where: { id: { in: unique }, status: UserStatus.ACTIVE },
+    });
+    if (found !== unique.length) {
+      throw new BadRequestException('Every user must exist and be active');
+    }
+    return this.enroll(course, unique, CourseEnrollmentSource.MANUAL);
+  }
+
+  /** Enrolls every active user the mandatory course is meant for. */
+  async enrollAudience(courseId: string) {
+    const course = await this.enrollableCourse(courseId);
+    if (!course.isMandatory) {
+      throw new BadRequestException(
+        'Only mandatory courses enroll their whole audience',
+      );
+    }
+    const audiences = await this.prisma.courseAudience.findMany({
+      where: { courseId },
+    });
+    const where: Prisma.UserWhereInput =
+      course.visibility === CourseVisibility.PUBLIC
+        ? { status: UserStatus.ACTIVE }
+        : {
+            status: UserStatus.ACTIVE,
+            OR: this.audienceUserFilters(audiences),
+          };
+    const users = await this.prisma.user.findMany({
+      where,
+      select: { id: true },
+    });
+    return this.enroll(
+      course,
+      users.map((item) => item.id),
+      CourseEnrollmentSource.MANDATORY,
+    );
+  }
+
+  async listEnrollments(
+    user: AuthenticatedUser,
+    scope: 'mine' | 'all' = 'mine',
+  ) {
+    if (scope === 'all' && !this.canManage(user)) {
+      throw new ForbiddenException(
+        'Only training managers see every enrollment',
+      );
+    }
+    return this.prisma.courseEnrollment.findMany({
+      where: scope === 'all' ? {} : { userId: user.id },
+      include: {
+        user: { select: personSelect },
+        course: {
+          select: {
+            id: true,
+            title: true,
+            courseType: true,
+            youtubeVideoId: true,
+            playlistId: true,
+            isArchived: true,
+            location: true,
+            meetingLink: true,
+            materialUrl: true,
+            category: { select: { name: true } },
+            sessions: { orderBy: { startAt: 'asc' } },
+          },
+        },
+      },
+      orderBy: { enrolledAt: 'desc' },
+    });
+  }
+
+  async updateEnrollmentStatus(id: string, status: CourseEnrollmentStatus) {
+    const enrollment = await this.findOr404(
+      this.prisma.courseEnrollment.findUnique({
+        where: { id },
+        include: { course: { select: { seats: true } } },
+      }),
+      'Enrollment',
+    );
+    if (
+      enrollment.status === CourseEnrollmentStatus.CANCELLED &&
+      status !== CourseEnrollmentStatus.CANCELLED
+    ) {
+      await this.assertSeats(enrollment.courseId, enrollment.course.seats, 1);
+    }
+    return this.prisma.courseEnrollment.update({
+      where: { id },
+      data: {
+        status,
+        completedAt:
+          status === CourseEnrollmentStatus.COMPLETED ? new Date() : null,
+      },
+    });
+  }
+
+  /** Saves how much of the video the learner watched; completes the course at 80 %. */
+  async updateProgress(
+    id: string,
+    watchedPercent: number,
+    user: AuthenticatedUser,
+  ) {
+    const enrollment = await this.prisma.courseEnrollment.findFirst({
+      where: { id, userId: user.id },
+      include: { course: { select: { courseType: true, isArchived: true } } },
+    });
+    if (!enrollment) {
+      throw new NotFoundException('Enrollment not found');
+    }
+    if (
+      enrollment.status === CourseEnrollmentStatus.CANCELLED ||
+      enrollment.course.isArchived
+    ) {
+      throw new BadRequestException('This enrollment is no longer active');
+    }
+    if (enrollment.course.courseType === CourseType.INTERNAL) {
+      throw new BadRequestException(
+        'Progress is tracked for video courses only',
+      );
+    }
+    const percent = Math.max(enrollment.watchedPercent, watchedPercent);
+    const completes =
+      percent >= COMPLETION_PERCENT &&
+      enrollment.status !== CourseEnrollmentStatus.COMPLETED;
+    if (percent === enrollment.watchedPercent && !completes) {
+      return enrollment;
+    }
+    return this.prisma.courseEnrollment.update({
+      where: { id },
+      data: {
+        watchedPercent: percent,
+        ...(completes
+          ? {
+              status: CourseEnrollmentStatus.COMPLETED,
+              completedAt: new Date(),
+            }
+          : {}),
+      },
+    });
+  }
+
+  // ── Requests ──
+
+  async createRequest(dto: CreateCourseRequestDto, user: AuthenticatedUser) {
+    const customTitle = this.optionalText(dto.customCourseTitle);
+    if (!!dto.courseId === !!customTitle) {
+      throw new BadRequestException(
+        'Choose a course from the catalog or describe a new one',
+      );
+    }
+    if (dto.courseId) {
+      const viewer = await this.viewer(user);
+      const course = await this.prisma.course.findFirst({
+        where: { AND: [{ id: dto.courseId }, this.catalogWhere(viewer)] },
+        select: { id: true },
+      });
+      if (!course) {
+        throw new NotFoundException('Course not found in your catalog');
+      }
+      const [enrolled, pending] = await Promise.all([
+        this.prisma.courseEnrollment.count({
+          where: {
+            courseId: course.id,
+            userId: user.id,
+            status: ACTIVE_ENROLLMENT,
+          },
+        }),
+        this.prisma.courseRequest.count({
+          where: {
+            courseId: course.id,
+            userId: user.id,
+            status: CourseRequestStatus.PENDING,
+          },
+        }),
+      ]);
+      if (enrolled) {
+        throw new ConflictException('You are already enrolled in this course');
+      }
+      if (pending) {
+        throw new ConflictException(
+          'You already have a pending request for this course',
+        );
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const request = await tx.courseRequest.create({
+        data: {
+          userId: user.id,
+          courseId: dto.courseId ?? null,
+          justification: this.optionalText(dto.justification),
+          isCustomRequest: !dto.courseId,
+          customCourseTitle: customTitle,
+          customCourseDescription: dto.courseId
+            ? null
+            : this.optionalText(dto.customCourseDescription),
+        },
+        include: requestInclude,
+      });
+      await this.notifications.notifyRole(tx, 'HR_MANAGER', {
+        type: NotificationType.TRAINING_REQUEST_SUBMITTED,
+        title: 'Nouvelle demande de formation',
+        message: `${this.personName(request.requester)} demande la formation « ${
+          request.course?.title ?? request.customCourseTitle
+        } ».`,
+        entityId: request.id,
+      });
+      return request;
+    });
+  }
+
+  listRequests(user: AuthenticatedUser, scope: 'mine' | 'pending' = 'mine') {
+    if (scope === 'pending' && !this.canManage(user)) {
+      throw new ForbiddenException('Only training managers review requests');
+    }
+    return this.prisma.courseRequest.findMany({
+      where:
+        scope === 'pending'
+          ? { status: CourseRequestStatus.PENDING }
+          : { userId: user.id },
+      include: requestInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /** Decided requests, newest decision first. */
+  history() {
+    return this.prisma.courseRequest.findMany({
+      where: {
+        status: {
+          in: [CourseRequestStatus.APPROVED, CourseRequestStatus.REJECTED],
+        },
+      },
+      include: requestInclude,
+      orderBy: [{ reviewedAt: 'desc' }, { createdAt: 'desc' }],
+    });
+  }
+
+  async cancelRequest(id: string, user: AuthenticatedUser) {
+    const request = await this.prisma.courseRequest.findFirst({
+      where: { id, userId: user.id },
+    });
+    if (!request) {
+      throw new NotFoundException('Request not found');
+    }
+    if (request.status !== CourseRequestStatus.PENDING) {
+      throw new BadRequestException('Only pending requests can be cancelled');
+    }
+    return this.prisma.courseRequest.update({
+      where: { id },
+      data: { status: CourseRequestStatus.CANCELLED },
+      include: requestInclude,
+    });
+  }
+
+  /** Approving a catalog request enrolls the requester. */
+  async decideRequest(
+    id: string,
+    dto: DecideCourseRequestDto,
+    reviewer: AuthenticatedUser,
+  ) {
+    const request = await this.findOr404(
+      this.prisma.courseRequest.findUnique({
+        where: { id },
+        include: {
+          course: { select: { id: true, isArchived: true, seats: true } },
+        },
+      }),
+      'Request',
+    );
+    if (request.status !== CourseRequestStatus.PENDING) {
+      throw new BadRequestException('This request has already been handled');
+    }
+    if (request.userId === reviewer.id) {
+      throw new ForbiddenException('You cannot decide on your own request');
+    }
+    const approve = dto.action === 'APPROVE';
+    if (approve && request.course) {
+      if (request.course.isArchived) {
+        throw new BadRequestException('The course is archived');
+      }
+      const existing = await this.prisma.courseEnrollment.findUnique({
+        where: {
+          courseId_userId: {
+            courseId: request.course.id,
+            userId: request.userId,
+          },
+        },
+      });
+      if (!existing || existing.status === CourseEnrollmentStatus.CANCELLED) {
+        await this.assertSeats(request.course.id, request.course.seats, 1);
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.courseRequest.update({
+        where: { id },
+        data: {
+          status: approve
+            ? CourseRequestStatus.APPROVED
+            : CourseRequestStatus.REJECTED,
+          reviewerId: reviewer.id,
+          reviewComment: this.optionalText(dto.comment),
+          reviewedAt: new Date(),
+        },
+        include: requestInclude,
+      });
+      if (approve && request.course) {
+        await tx.courseEnrollment.upsert({
+          where: {
+            courseId_userId: {
+              courseId: request.course.id,
+              userId: request.userId,
+            },
+          },
+          create: {
+            courseId: request.course.id,
+            userId: request.userId,
+            source: CourseEnrollmentSource.REQUEST_APPROVED,
+          },
+          update: {
+            status: CourseEnrollmentStatus.ENROLLED,
+            source: CourseEnrollmentSource.REQUEST_APPROVED,
+            enrolledAt: new Date(),
+            completedAt: null,
+          },
+        });
+      }
+      const title =
+        updated.course?.title ?? updated.customCourseTitle ?? 'formation';
+      await this.notifications.notifyUser(tx, request.userId, {
+        type: NotificationType.TRAINING_REQUEST_DECIDED,
+        title: approve
+          ? 'Demande de formation approuvée'
+          : 'Demande de formation refusée',
+        message: approve
+          ? `Votre demande pour « ${title} » a été approuvée.`
+          : `Votre demande pour « ${title} » a été refusée.`,
+        entityId: request.id,
+      });
+      return updated;
+    });
+  }
+
+  // ── Helpers ──
+
+  private canManage(user: AuthenticatedUser): boolean {
+    return user.permissions.includes(TRAINING_MANAGE);
+  }
+
+  private async viewer(user: AuthenticatedUser): Promise<Viewer> {
+    const employee = await this.prisma.employee.findUnique({
+      where: { userId: user.id },
+      select: { departmentId: true, teamId: true },
+    });
+    return {
+      user,
+      manage: this.canManage(user),
+      departmentId: employee?.departmentId ?? null,
+      teamId: employee?.teamId ?? null,
+    };
+  }
+
+  /** Published, not archived, and public or aimed at the user, their team or department. */
+  private catalogWhere(viewer: Viewer): Prisma.CourseWhereInput {
+    const targets: Prisma.CourseAudienceWhereInput[] = [
+      { scope: CourseAudienceScope.USER, userId: viewer.user.id },
+    ];
+    if (viewer.teamId) {
+      targets.push({ scope: CourseAudienceScope.TEAM, teamId: viewer.teamId });
+    }
+    if (viewer.departmentId) {
+      targets.push({
+        scope: CourseAudienceScope.DEPARTMENT,
+        departmentId: viewer.departmentId,
+      });
+    }
+    return {
+      isArchived: false,
+      isPublished: true,
+      OR: [
+        { visibility: CourseVisibility.PUBLIC },
+        {
+          visibility: CourseVisibility.TARGETED,
+          audiences: { some: { OR: targets } },
+        },
+      ],
+    };
+  }
+
+  private audienceUserFilters(
+    audiences: {
+      scope: CourseAudienceScope;
+      departmentId: string | null;
+      teamId: string | null;
+      userId: string | null;
+    }[],
+  ): Prisma.UserWhereInput[] {
+    const filters: Prisma.UserWhereInput[] = [];
+    for (const audience of audiences) {
+      if (audience.scope === CourseAudienceScope.USER && audience.userId) {
+        filters.push({ id: audience.userId });
+      } else if (
+        audience.scope === CourseAudienceScope.TEAM &&
+        audience.teamId
+      ) {
+        filters.push({ employee: { is: { teamId: audience.teamId } } });
+      } else if (
+        audience.scope === CourseAudienceScope.DEPARTMENT &&
+        audience.departmentId
+      ) {
+        filters.push({
+          employee: { is: { departmentId: audience.departmentId } },
+        });
+      }
+    }
+    return filters.length ? filters : [{ id: { in: [] } }];
+  }
+
+  private async presentCourses(courses: CourseRecord[], userId: string) {
+    const ids = courses.map((course) => course.id);
+    const [counts, mine, pending] = await Promise.all([
+      this.prisma.courseEnrollment.groupBy({
+        by: ['courseId'],
+        where: { courseId: { in: ids }, status: ACTIVE_ENROLLMENT },
+        _count: { _all: true },
+      }),
+      this.prisma.courseEnrollment.findMany({
+        where: { courseId: { in: ids }, userId },
+        select: {
+          id: true,
+          courseId: true,
+          status: true,
+          watchedPercent: true,
+        },
+      }),
+      this.prisma.courseRequest.findMany({
+        where: {
+          courseId: { in: ids },
+          userId,
+          status: CourseRequestStatus.PENDING,
+        },
+        select: { courseId: true },
+      }),
+    ]);
+    const countOf = new Map(
+      counts.map((item) => [item.courseId, item._count._all]),
+    );
+    const pendingIds = new Set(pending.map((item) => item.courseId));
+    return courses.map(({ budgetMillimes, ...course }) => {
+      const enrolledCount = countOf.get(course.id) ?? 0;
+      return {
+        ...course,
+        budget: budgetMillimes === null ? null : budgetMillimes / 1000,
+        enrolledCount,
+        seatsLeft:
+          course.seats === null
+            ? null
+            : Math.max(course.seats - enrolledCount, 0),
+        myEnrollment: mine.find((item) => item.courseId === course.id) ?? null,
+        hasPendingRequest: pendingIds.has(course.id),
+      };
+    });
+  }
+
+  /** Checks the form and turns it into course columns. */
+  private async courseData(
+    dto: CourseDto,
+    existing: { id: string; categoryId: string | null } | null,
+  ): Promise<Omit<Prisma.CourseUncheckedCreateInput, 'createdById'>> {
+    if (dto.courseType === CourseType.YOUTUBE && !dto.youtubeVideoId) {
+      throw new BadRequestException('A YouTube course needs a video');
+    }
+    if (dto.courseType === CourseType.PLAYLIST && !dto.playlistId) {
+      throw new BadRequestException('A playlist course needs a playlist');
+    }
+    const availableFrom = dto.availableFrom
+      ? this.parseDate(dto.availableFrom)
+      : null;
+    const availableUntil = dto.availableUntil
+      ? this.parseDate(dto.availableUntil)
+      : null;
+    if (availableFrom && availableUntil && availableUntil < availableFrom) {
+      throw new BadRequestException(
+        'The availability end must follow its start',
+      );
+    }
+    if (
+      dto.visibility === CourseVisibility.TARGETED &&
+      dto.audiences.length === 0
+    ) {
+      throw new BadRequestException(
+        'A targeted course needs at least one audience',
+      );
+    }
+    this.assertSessions(dto.sessions);
+    if (dto.visibility === CourseVisibility.TARGETED) {
+      await this.assertAudiences(dto.audiences);
+    }
+    if (dto.categoryId && dto.categoryId !== existing?.categoryId) {
+      const category = await this.prisma.courseCategory.findUnique({
+        where: { id: dto.categoryId },
+      });
+      if (!category?.isActive) {
+        throw new BadRequestException('Category not found or inactive');
+      }
+    }
+    const code = this.optionalText(dto.code);
+    if (code) {
+      const clash = await this.prisma.course.findFirst({
+        where: { code, ...(existing ? { NOT: { id: existing.id } } : {}) },
+        select: { id: true },
+      });
+      if (clash) {
+        throw new ConflictException('A course with this code already exists');
+      }
+    }
+    const video = dto.courseType === CourseType.YOUTUBE;
+    const playlist = dto.courseType === CourseType.PLAYLIST;
+    return {
+      title: this.requiredText(dto.title),
+      code,
+      description: this.optionalText(dto.description),
+      courseType: dto.courseType,
+      youtubeVideoId: video ? dto.youtubeVideoId : null,
+      playlistId: playlist ? dto.playlistId : null,
+      isMandatory: dto.isMandatory,
+      isPublished: dto.isPublished,
+      visibility: dto.visibility,
+      availableFrom,
+      availableUntil,
+      seats: dto.seats ?? null,
+      categoryId: dto.categoryId ?? null,
+      provider: this.optionalText(dto.provider),
+      instructorName: this.optionalText(dto.instructorName),
+      location: this.optionalText(dto.location),
+      meetingLink: this.optionalText(dto.meetingLink),
+      materialUrl: this.optionalText(dto.materialUrl),
+      durationHours: dto.durationHours ?? null,
+      budgetMillimes:
+        dto.budget === undefined || dto.budget === null
+          ? null
+          : tndToMillimes(dto.budget, true),
+    };
+  }
+
+  private audienceRows(dto: CourseDto) {
+    if (dto.visibility !== CourseVisibility.TARGETED) {
+      return [];
+    }
+    return dto.audiences.map((audience) => ({
+      scope: audience.scope,
+      departmentId:
+        audience.scope === CourseAudienceScope.DEPARTMENT
+          ? audience.departmentId
+          : null,
+      teamId:
+        audience.scope === CourseAudienceScope.TEAM ? audience.teamId : null,
+      userId:
+        audience.scope === CourseAudienceScope.USER ? audience.userId : null,
+    }));
+  }
+
+  private sessionRows(sessions: CourseSessionDto[]) {
+    return sessions.map((session) => ({
+      title: this.optionalText(session.title),
+      startAt: new Date(session.startAt),
+      endAt: new Date(session.endAt),
+      location: this.optionalText(session.location),
+      isOnline: session.isOnline ?? false,
+      meetingLink: this.optionalText(session.meetingLink),
+      capacity: session.capacity ?? null,
+    }));
+  }
+
+  private assertSessions(sessions: CourseSessionDto[]): void {
+    for (const session of sessions) {
+      if (new Date(session.endAt) <= new Date(session.startAt)) {
+        throw new BadRequestException('A session must end after it starts');
+      }
+    }
+  }
+
+  private async assertAudiences(audiences: CourseAudienceDto[]): Promise<void> {
+    const ids = {
+      department: [] as string[],
+      team: [] as string[],
+      user: [] as string[],
+    };
+    for (const audience of audiences) {
+      const id =
+        audience.scope === CourseAudienceScope.DEPARTMENT
+          ? audience.departmentId
+          : audience.scope === CourseAudienceScope.TEAM
+            ? audience.teamId
+            : audience.userId;
+      if (!id) {
+        throw new BadRequestException(
+          'Each audience needs its department, team or user',
+        );
+      }
+      ids[
+        audience.scope === CourseAudienceScope.DEPARTMENT
+          ? 'department'
+          : audience.scope === CourseAudienceScope.TEAM
+            ? 'team'
+            : 'user'
+      ].push(id);
+    }
+    const [departments, teams, users] = await Promise.all([
+      this.prisma.department.count({ where: { id: { in: ids.department } } }),
+      this.prisma.team.count({ where: { id: { in: ids.team } } }),
+      this.prisma.user.count({ where: { id: { in: ids.user } } }),
+    ]);
+    if (
+      departments !== new Set(ids.department).size ||
+      teams !== new Set(ids.team).size ||
+      users !== new Set(ids.user).size
+    ) {
+      throw new BadRequestException(
+        'An audience refers to an unknown department, team or user',
+      );
+    }
+  }
+
+  private async enrollableCourse(courseId: string) {
+    const course = await this.findOr404(
+      this.prisma.course.findUnique({ where: { id: courseId } }),
+      'Course',
+    );
+    if (course.isArchived) {
+      throw new BadRequestException('The course is archived');
+    }
+    return course;
+  }
+
+  /** Enrolls the users not yet enrolled, re-enrolls cancelled ones, within the seats. */
+  private async enroll(
+    course: { id: string; seats: number | null },
+    userIds: string[],
+    source: CourseEnrollmentSource,
+  ) {
+    const existing = await this.prisma.courseEnrollment.findMany({
+      where: { courseId: course.id, userId: { in: userIds } },
+      select: { id: true, userId: true, status: true },
+    });
+    const byUser = new Map(existing.map((item) => [item.userId, item]));
+    const fresh = userIds.filter((id) => !byUser.has(id));
+    const revived = existing.filter(
+      (item) => item.status === CourseEnrollmentStatus.CANCELLED,
+    );
+    await this.assertSeats(
+      course.id,
+      course.seats,
+      fresh.length + revived.length,
+    );
+
+    await this.prisma.$transaction(async (tx) => {
+      if (fresh.length) {
+        await tx.courseEnrollment.createMany({
+          data: fresh.map((userId) => ({
+            courseId: course.id,
+            userId,
+            source,
+          })),
+        });
+      }
+      if (revived.length) {
+        await tx.courseEnrollment.updateMany({
+          where: { id: { in: revived.map((item) => item.id) } },
+          data: {
+            status: CourseEnrollmentStatus.ENROLLED,
+            source,
+            enrolledAt: new Date(),
+            completedAt: null,
+          },
+        });
+      }
+    });
+    return {
+      enrolled: fresh.length + revived.length,
+      alreadyEnrolled: userIds.length - fresh.length - revived.length,
+    };
+  }
+
+  private async assertSeats(
+    courseId: string,
+    seats: number | null,
+    adding: number,
+  ) {
+    if (seats === null || adding === 0) {
+      return;
+    }
+    const taken = await this.prisma.courseEnrollment.count({
+      where: { courseId, status: ACTIVE_ENROLLMENT },
+    });
+    if (taken + adding > seats) {
+      throw new BadRequestException(
+        `Not enough seats: ${Math.max(seats - taken, 0)} left for ${adding} enrollment(s)`,
+      );
+    }
+  }
+
+  private personName(person: {
+    email: string;
+    employee: { firstName: string; lastName: string } | null;
+  }): string {
+    return person.employee
+      ? `${person.employee.firstName} ${person.employee.lastName}`
+      : person.email;
+  }
+
+  private percent(part: number, total: number): number {
+    return total > 0 ? Math.round((part / total) * 100) : 0;
+  }
+
+  private async findOr404<T>(
+    query: Promise<T | null>,
+    label: string,
+  ): Promise<T> {
+    const found = await query;
+    if (!found) {
+      throw new NotFoundException(`${label} not found`);
+    }
+    return found;
+  }
+
+  private parseDate(value: string): Date {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    if (Number.isNaN(date.getTime())) {
+      throw new BadRequestException('Invalid date');
+    }
+    return date;
+  }
+
+  private requiredText(value: string): string {
+    const text = value.trim();
+    if (!text) {
+      throw new BadRequestException('A value is required');
+    }
+    return text;
+  }
+
+  private optionalText(value?: string | null): string | null {
+    const text = value?.trim();
+    return text ? text : null;
+  }
+
+  private uniqueConflict(error: unknown, message: string): unknown {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
+      return new ConflictException(message);
+    }
+    return error;
+  }
+}

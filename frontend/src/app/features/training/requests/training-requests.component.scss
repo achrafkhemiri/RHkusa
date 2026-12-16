@@ -1,0 +1,32 @@
+.text-cell {
+  max-width: 260px;
+}
+
+.request-PENDING {
+  background: #fff4e5;
+  color: #b06c10;
+}
+
+.request-APPROVED {
+  background: #eaf8f1;
+  color: #16895e;
+}
+
+.request-REJECTED {
+  background: #fff1f0;
+  color: #b42318;
+}
+
+.request-CANCELLED {
+  background: #f2f4f8;
+  color: #67748c;
+}
+
+.kind-switch {
+  margin-bottom: 1rem;
+}
+
+.stack {
+  display: grid;
+  gap: 0.8rem;
+}

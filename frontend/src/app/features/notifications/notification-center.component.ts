@@ -217,10 +217,24 @@ export class NotificationCenterComponent implements OnInit {
         );
         this.unreadCount.update((count) => Math.max(0, count - (item.readAt ? 0 : 1)));
         this.open.set(false);
-        void this.router.navigateByUrl(item.type === 'LEGAL_DEADLINE_DUE' ? '/administration/legal' : '/requests/leaves');
+        void this.router.navigateByUrl(this.targetUrl(item.type));
       },
       error: () => this.error.set('Cette notification n’a pas pu être marquée comme lue.'),
     });
+  }
+
+  /** Page a notification leads to, from its type. */
+  private targetUrl(type: string): string {
+    if (type === 'LEGAL_DEADLINE_DUE') {
+      return '/administration/legal';
+    }
+    if (type === 'TRAINING_REQUEST_SUBMITTED') {
+      return '/training/requests';
+    }
+    if (type === 'TRAINING_REQUEST_DECIDED') {
+      return '/training/enrollments';
+    }
+    return '/requests/leaves';
   }
 
   markAllRead(): void {

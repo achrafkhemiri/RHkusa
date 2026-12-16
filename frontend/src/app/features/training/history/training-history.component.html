@@ -1,0 +1,70 @@
+<section class="page-heading">
+  <div>
+    <p class="section-kicker">Formation</p>
+    <h1>Historique des demandes</h1>
+    <p>Les demandes de formation approuvées et refusées.</p>
+  </div>
+  <div class="heading-actions">
+    <button class="button button-secondary" type="button" (click)="load()" [disabled]="loading()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.7-2L20 12M4 12l2.7 5a7 7 0 0 0 11.7-2" /></svg>
+      Actualiser
+    </button>
+  </div>
+</section>
+
+@if (error()) {
+  <div class="notice notice-error" role="alert">{{ error() }}</div>
+}
+
+<div class="toolbar">
+  <div class="search-box">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+    <input type="search" placeholder="Rechercher un employé ou une formation…" aria-label="Rechercher" [value]="search()" (input)="search.set($any($event.target).value)" />
+  </div>
+  <div class="segmented" role="tablist" aria-label="Filtrer par décision">
+    <button type="button" role="tab" [attr.aria-selected]="statusFilter() === ''" [class.active]="statusFilter() === ''" (click)="statusFilter.set('')">Toutes ({{ requests().length }})</button>
+    <button type="button" role="tab" [attr.aria-selected]="statusFilter() === 'APPROVED'" [class.active]="statusFilter() === 'APPROVED'" (click)="statusFilter.set('APPROVED')">Approuvées ({{ approvedCount() }})</button>
+    <button type="button" role="tab" [attr.aria-selected]="statusFilter() === 'REJECTED'" [class.active]="statusFilter() === 'REJECTED'" (click)="statusFilter.set('REJECTED')">Refusées ({{ rejectedCount() }})</button>
+  </div>
+</div>
+
+@if (loading()) {
+  <div class="content-card loading-card"><span class="loading-dot"></span>Chargement de l’historique…</div>
+} @else {
+  <div class="content-card table-card">
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Employé</th>
+            <th scope="col">Formation</th>
+            <th scope="col">Envoyée le</th>
+            <th scope="col">Décision</th>
+            <th scope="col">Traitée par</th>
+            <th scope="col">Le</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (request of filtered(); track request.id) {
+            <tr>
+              <td><strong>{{ personName(request.requester) }}</strong><small class="muted">{{ request.requester.email }}</small></td>
+              <td>
+                {{ title(request) }}
+                @if (request.isCustomRequest) { <span class="tag tag-grey">Hors catalogue</span> }
+              </td>
+              <td>{{ request.createdAt | date: 'dd/MM/yyyy' }}</td>
+              <td>
+                <span class="status-pill" [class]="'request-' + request.status">{{ statusLabels[request.status] }}</span>
+                @if (request.reviewComment) { <small class="muted">« {{ request.reviewComment }} »</small> }
+              </td>
+              <td>{{ personName(request.reviewer) }}</td>
+              <td>{{ request.reviewedAt ? (request.reviewedAt | date: 'dd/MM/yyyy') : '—' }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="6" class="empty-state">Aucune demande traitée.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+}

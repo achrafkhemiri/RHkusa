@@ -64,7 +64,7 @@ function emptyForm(): ProjectForm {
   selector: 'app-project-list',
   imports: [DatePipe, FormsModule],
   templateUrl: './project-list.component.html',
-  styleUrls: ['../projects.shared.scss', './project-list.component.scss'],
+  styleUrls: ['../../../shared/page.scss', './project-list.component.scss'],
 })
 export class ProjectListComponent implements OnInit {
   private readonly api = inject(ProjectsApiService);

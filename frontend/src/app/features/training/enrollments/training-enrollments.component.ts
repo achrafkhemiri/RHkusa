@@ -1,0 +1,137 @@
+import { Component, computed, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { AuthService } from '../../../core/auth/auth.service';
+import {
+  COURSE_TYPE_LABELS,
+  Enrollment,
+  ENROLLMENT_SOURCE_LABELS,
+  ENROLLMENT_STATUS_LABELS,
+  EnrollmentStatus,
+  personName,
+  TrainingApiService,
+  trainingError,
+} from '../../../core/training/training-api.service';
+import { YoutubePlayerComponent } from '../youtube-player/youtube-player.component';
+
+/** « Inscriptions »: my courses (with the video player), and for HR every enrollment. */
+@Component({
+  selector: 'app-training-enrollments',
+  imports: [DatePipe, YoutubePlayerComponent],
+  templateUrl: './training-enrollments.component.html',
+  styleUrls: ['../../../shared/page.scss', '../training.scss', './training-enrollments.component.scss'],
+})
+export class TrainingEnrollmentsComponent implements OnInit {
+  private readonly api = inject(TrainingApiService);
+  private readonly auth = inject(AuthService);
+  private readonly playerDialog = viewChild<ElementRef<HTMLDialogElement>>('playerDialog');
+
+  readonly typeLabels = COURSE_TYPE_LABELS;
+  readonly statusLabels = ENROLLMENT_STATUS_LABELS;
+  readonly sourceLabels = ENROLLMENT_SOURCE_LABELS;
+  readonly statuses = Object.keys(ENROLLMENT_STATUS_LABELS) as EnrollmentStatus[];
+  readonly personName = personName;
+  readonly canManage = () => this.auth.hasPermission('training.manage');
+
+  readonly scope = signal<'mine' | 'all'>(this.auth.hasPermission('training.manage') ? 'all' : 'mine');
+  readonly loading = signal(true);
+  readonly error = signal('');
+  readonly success = signal('');
+  readonly enrollments = signal<Enrollment[]>([]);
+  readonly search = signal('');
+  readonly statusFilter = signal<EnrollmentStatus | ''>('');
+  readonly playing = signal<Enrollment | null>(null);
+
+  readonly filtered = computed(() => {
+    const term = this.search().trim().toLowerCase();
+    const status = this.statusFilter();
+    return this.enrollments().filter(
+      (item) =>
+        (!status || item.status === status) &&
+        (!term ||
+          item.course.title.toLowerCase().includes(term) ||
+          `${personName(item.user)} ${item.user.email}`.toLowerCase().includes(term)),
+    );
+  });
+
+  ngOnInit(): void {
+    this.load();
+  }
+
+  setScope(scope: 'mine' | 'all'): void {
+    this.scope.set(scope);
+    this.load();
+  }
+
+  load(): void {
+    this.loading.set(true);
+    this.error.set('');
+    this.api.enrollments(this.scope()).subscribe({
+      next: (enrollments) => {
+        this.enrollments.set(enrollments);
+        this.loading.set(false);
+      },
+      error: (error: unknown) => {
+        this.error.set(trainingError(error, 'Impossible de charger les inscriptions.'));
+        this.loading.set(false);
+      },
+    });
+  }
+
+  isVideo(enrollment: Enrollment): boolean {
+    return enrollment.course.courseType !== 'INTERNAL';
+  }
+
+  nextSession(enrollment: Enrollment) {
+    const now = new Date().toISOString();
+    return enrollment.course.sessions.find((session) => session.startAt >= now) ?? null;
+  }
+
+  setStatus(enrollment: Enrollment, status: EnrollmentStatus): void {
+    if (status === enrollment.status) {
+      return;
+    }
+    this.success.set('');
+    this.api.updateEnrollmentStatus(enrollment.id, status).subscribe({
+      next: () => {
+        this.success.set(`Inscription de ${personName(enrollment.user)} : ${this.statusLabels[status]}.`);
+        this.load();
+      },
+      error: (error: unknown) => {
+        this.error.set(trainingError(error, "Le statut n'a pas pu être modifié."));
+        this.load();
+      },
+    });
+  }
+
+  watch(enrollment: Enrollment): void {
+    this.playing.set(enrollment);
+    this.playerDialog()?.nativeElement.showModal();
+  }
+
+  closePlayer(): void {
+    this.playerDialog()?.nativeElement.close();
+  }
+
+  /** Destroys the player (which saves progress) and refreshes the list. */
+  onPlayerClosed(): void {
+    this.playing.set(null);
+    this.load();
+  }
+
+  onProgress(enrollment: Enrollment, progress: { watchedPercent: number; completed: boolean }): void {
+    this.enrollments.update((items) =>
+      items.map((item) =>
+        item.id === enrollment.id
+          ? {
+              ...item,
+              watchedPercent: progress.watchedPercent,
+              status: progress.completed ? 'COMPLETED' : item.status,
+            }
+          : item,
+      ),
+    );
+    if (progress.completed) {
+      this.success.set(`Bravo ! « ${enrollment.course.title} » est terminée.`);
+    }
+  }
+}

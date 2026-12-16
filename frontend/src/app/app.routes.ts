@@ -74,6 +74,53 @@ export const routes: Routes = [
         ),
     },
   ]),
+  sectionRoute('training', [
+    {
+      label: "Vue d'ensemble",
+      path: 'overview',
+      permission: 'training.read',
+      loadComponent: () =>
+        import('./features/training/overview/training-overview.component').then(
+          (module) => module.TrainingOverviewComponent,
+        ),
+    },
+    {
+      label: 'Formations',
+      path: 'courses',
+      permission: 'training.read',
+      loadComponent: () =>
+        import('./features/training/courses/training-courses.component').then(
+          (module) => module.TrainingCoursesComponent,
+        ),
+    },
+    {
+      label: 'Inscriptions',
+      path: 'enrollments',
+      permission: 'training.read',
+      loadComponent: () =>
+        import('./features/training/enrollments/training-enrollments.component').then(
+          (module) => module.TrainingEnrollmentsComponent,
+        ),
+    },
+    {
+      label: 'Demandes',
+      path: 'requests',
+      permission: 'training.read',
+      loadComponent: () =>
+        import('./features/training/requests/training-requests.component').then(
+          (module) => module.TrainingRequestsComponent,
+        ),
+    },
+    {
+      label: 'Historique',
+      path: 'history',
+      permission: 'training.manage',
+      loadComponent: () =>
+        import('./features/training/history/training-history.component').then(
+          (module) => module.TrainingHistoryComponent,
+        ),
+    },
+  ]),
   { path: 'leaves', redirectTo: 'requests/leaves', pathMatch: 'full' },
   { path: 'certificates', redirectTo: 'requests/certificates', pathMatch: 'full' },
   { path: 'payroll', redirectTo: 'administration/payroll', pathMatch: 'full' },

@@ -1,0 +1,212 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { AccessTokenGuard } from '../auth/access-token.guard';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import { CurrentUser } from '../auth/current-user.decorator';
+import { PermissionsGuard } from '../auth/permissions.guard';
+import { RequirePermissions } from '../auth/require-permissions.decorator';
+import {
+  ArchiveCourseDto,
+  CategoryDto,
+  CourseDto,
+  CreateCourseRequestDto,
+  DecideCourseRequestDto,
+  EnrollmentScopeQueryDto,
+  EnrollUsersDto,
+  ListCoursesQueryDto,
+  RequestScopeQueryDto,
+  UpdateEnrollmentStatusDto,
+  UpdateProgressDto,
+} from './dto/training.dto';
+import { TrainingService } from './training.service';
+
+const uuid = new ParseUUIDPipe();
+
+@Controller('training')
+@UseGuards(AccessTokenGuard, PermissionsGuard)
+export class TrainingController {
+  constructor(private readonly training: TrainingService) {}
+
+  @Get('overview')
+  @RequirePermissions('training.read')
+  overview(@CurrentUser() user: AuthenticatedUser) {
+    return this.training.overview(user);
+  }
+
+  @Get('options')
+  @RequirePermissions('training.manage')
+  options() {
+    return this.training.options();
+  }
+
+  // ── Categories ──
+
+  @Get('categories')
+  @RequirePermissions('training.read')
+  categories() {
+    return this.training.listCategories();
+  }
+
+  @Post('categories')
+  @RequirePermissions('training.manage')
+  createCategory(@Body() dto: CategoryDto) {
+    return this.training.createCategory(dto);
+  }
+
+  @Patch('categories/:id')
+  @RequirePermissions('training.manage')
+  updateCategory(@Param('id', uuid) id: string, @Body() dto: CategoryDto) {
+    return this.training.updateCategory(id, dto);
+  }
+
+  // ── Courses ──
+
+  @Get('courses')
+  @RequirePermissions('training.read')
+  courses(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListCoursesQueryDto,
+  ) {
+    return this.training.listCourses(user, query.archived === true);
+  }
+
+  @Get('courses/:id')
+  @RequirePermissions('training.read')
+  course(
+    @Param('id', uuid) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.training.getCourse(id, user);
+  }
+
+  @Post('courses')
+  @RequirePermissions('training.manage')
+  createCourse(@CurrentUser() user: AuthenticatedUser, @Body() dto: CourseDto) {
+    return this.training.createCourse(dto, user);
+  }
+
+  @Patch('courses/:id')
+  @RequirePermissions('training.manage')
+  updateCourse(
+    @Param('id', uuid) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CourseDto,
+  ) {
+    return this.training.updateCourse(id, dto, user);
+  }
+
+  @Post('courses/:id/archive')
+  @RequirePermissions('training.manage')
+  archiveCourse(
+    @Param('id', uuid) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ArchiveCourseDto,
+  ) {
+    return this.training.archiveCourse(id, dto.reason, user);
+  }
+
+  @Post('courses/:id/restore')
+  @RequirePermissions('training.manage')
+  restoreCourse(
+    @Param('id', uuid) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.training.restoreCourse(id, user);
+  }
+
+  @Post('courses/:id/enrollments')
+  @RequirePermissions('training.manage')
+  enrollUsers(@Param('id', uuid) id: string, @Body() dto: EnrollUsersDto) {
+    return this.training.enrollUsers(id, dto.userIds);
+  }
+
+  @Post('courses/:id/enroll-audience')
+  @RequirePermissions('training.manage')
+  enrollAudience(@Param('id', uuid) id: string) {
+    return this.training.enrollAudience(id);
+  }
+
+  // ── Enrollments ──
+
+  @Get('enrollments')
+  @RequirePermissions('training.read')
+  enrollments(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: EnrollmentScopeQueryDto,
+  ) {
+    return this.training.listEnrollments(user, query.scope);
+  }
+
+  @Patch('enrollments/:id/status')
+  @RequirePermissions('training.manage')
+  updateEnrollmentStatus(
+    @Param('id', uuid) id: string,
+    @Body() dto: UpdateEnrollmentStatusDto,
+  ) {
+    return this.training.updateEnrollmentStatus(id, dto.status);
+  }
+
+  @Patch('enrollments/:id/progress')
+  @RequirePermissions('training.read')
+  updateProgress(
+    @Param('id', uuid) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateProgressDto,
+  ) {
+    return this.training.updateProgress(id, dto.watchedPercent, user);
+  }
+
+  // ── Requests ──
+
+  @Get('requests')
+  @RequirePermissions('training.read')
+  requests(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: RequestScopeQueryDto,
+  ) {
+    return this.training.listRequests(user, query.scope);
+  }
+
+  @Get('requests/history')
+  @RequirePermissions('training.manage')
+  history() {
+    return this.training.history();
+  }
+
+  @Post('requests')
+  @RequirePermissions('training.read')
+  createRequest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateCourseRequestDto,
+  ) {
+    return this.training.createRequest(dto, user);
+  }
+
+  @Post('requests/:id/cancel')
+  @RequirePermissions('training.read')
+  cancelRequest(
+    @Param('id', uuid) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.training.cancelRequest(id, user);
+  }
+
+  @Patch('requests/:id/decision')
+  @RequirePermissions('training.manage')
+  decideRequest(
+    @Param('id', uuid) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: DecideCourseRequestDto,
+  ) {
+    return this.training.decideRequest(id, dto, user);
+  }
+}

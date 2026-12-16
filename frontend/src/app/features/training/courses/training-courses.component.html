@@ -1,0 +1,371 @@
+<section class="page-heading">
+  <div>
+    <p class="section-kicker">Formation</p>
+    <h1>{{ canManage() ? 'Formations' : 'Catalogue des formations' }}</h1>
+    <p>
+      @if (canManage()) {
+        Créez, publiez et suivez les formations proposées aux employés.
+      } @else {
+        Les formations ouvertes à vous. Demandez votre inscription, les RH valident.
+      }
+    </p>
+  </div>
+  @if (canManage()) {
+    <div class="heading-actions">
+      <button class="button button-secondary" type="button" (click)="openCategories()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>
+        Catégories
+      </button>
+      <button class="button button-secondary" type="button" (click)="toggleArchived()" [attr.aria-pressed]="showArchived()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4" /></svg>
+        {{ showArchived() ? 'Voir les formations actives' : 'Voir les archives' }}
+      </button>
+      @if (!showArchived()) {
+        <button class="button button-primary" type="button" (click)="openCreate()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Nouvelle formation
+        </button>
+      }
+    </div>
+  }
+</section>
+
+@if (error()) {
+  <div class="notice notice-error" role="alert">{{ error() }}</div>
+}
+@if (success()) {
+  <div class="notice notice-success" role="status">{{ success() }}</div>
+}
+
+<div class="toolbar">
+  <div class="search-box">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+    <input type="search" placeholder="Rechercher une formation…" aria-label="Rechercher une formation" [value]="search()" (input)="search.set($any($event.target).value)" />
+  </div>
+  <div class="search-box category-filter">
+    <select aria-label="Filtrer par catégorie" [value]="categoryFilter()" (change)="categoryFilter.set($any($event.target).value)">
+      <option value="">Toutes les catégories</option>
+      @for (category of categories(); track category.id) {
+        <option [value]="category.id">{{ category.name }}</option>
+      }
+    </select>
+  </div>
+</div>
+
+@if (loading()) {
+  <div class="content-card loading-card"><span class="loading-dot"></span>Chargement des formations…</div>
+} @else if (canManage()) {
+  <div class="content-card table-card">
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Formation</th>
+            <th scope="col">Catégorie</th>
+            <th scope="col">Type</th>
+            <th scope="col">Public</th>
+            <th scope="col">Inscrits</th>
+            <th scope="col">Statut</th>
+            <th scope="col" class="actions-col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (course of filtered(); track course.id) {
+            <tr>
+              <td>
+                <strong>{{ course.title }}</strong>
+                <small class="muted">
+                  {{ course.code || 'Sans code' }}
+                  @if (course.sessions.length) { · {{ course.sessions.length }} session(s) }
+                  @if (course.isArchived && course.archivedReason) { · Archivée : {{ course.archivedReason }} }
+                </small>
+              </td>
+              <td>{{ course.category?.name ?? 'Sans catégorie' }}</td>
+              <td>{{ typeLabels[course.courseType] }}</td>
+              <td class="audience-cell" [title]="audienceLabel(course)">{{ audienceLabel(course) }}</td>
+              <td>{{ seatsLabel(course) }}</td>
+              <td>
+                @if (course.isArchived) {
+                  <span class="status-pill status-CLOSED">Archivée</span>
+                } @else {
+                  <span class="status-pill" [class]="course.isPublished ? 'status-ACTIVE' : 'status-SCHEDULED'">{{ course.isPublished ? 'Publiée' : 'Brouillon' }}</span>
+                }
+                @if (course.isMandatory) {
+                  <span class="tag tag-red">Obligatoire</span>
+                }
+              </td>
+              <td class="actions-col">
+                <div class="row-actions">
+                  @if (course.isArchived) {
+                    <button class="icon-button" type="button" (click)="restore(course)" [attr.aria-label]="'Restaurer ' + course.title" title="Restaurer">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.7M4 4v4.7h4.7" /></svg>
+                    </button>
+                  } @else {
+                    <button class="icon-button" type="button" (click)="openEdit(course)" [attr.aria-label]="'Modifier ' + course.title" title="Modifier">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
+                    </button>
+                    <button class="icon-button" type="button" (click)="openEnroll(course)" [attr.aria-label]="'Inscrire des employés à ' + course.title" title="Inscrire des employés">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M8.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19 8v6M22 11h-6" /></svg>
+                    </button>
+                    @if (course.isMandatory) {
+                      <button class="icon-button" type="button" (click)="enrollAudience(course)" [attr.aria-label]="'Inscrire tout le public de ' + course.title" title="Inscrire tout le public">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+                      </button>
+                    }
+                    <button class="icon-button danger" type="button" (click)="openArchive(course)" [attr.aria-label]="'Archiver ' + course.title" title="Archiver">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4" /></svg>
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="7" class="empty-state">{{ showArchived() ? 'Aucune formation archivée.' : 'Aucune formation. Créez la première avec « Nouvelle formation ».' }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+} @else {
+  <section class="catalog-grid">
+    @for (course of filtered(); track course.id) {
+      <article class="catalog-card">
+        <div class="catalog-thumb" [class.video]="course.courseType !== 'INTERNAL'">
+          @if (course.youtubeVideoId) {
+            <img [src]="'https://img.youtube.com/vi/' + course.youtubeVideoId + '/mqdefault.jpg'" alt="" loading="lazy" />
+          } @else {
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              @if (course.courseType === 'INTERNAL') {
+                <path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2zM8 7h6M8 11h6" />
+              } @else {
+                <path d="M3 6h13M3 10h13M3 14h8M16 14l5 3-5 3z" />
+              }
+            </svg>
+          }
+          <span class="type-chip">{{ typeLabels[course.courseType] }}</span>
+        </div>
+        <div class="catalog-body">
+          <h2>{{ course.title }}</h2>
+          <p class="catalog-meta">
+            {{ course.category?.name ?? 'Sans catégorie' }}
+            @if (course.durationHours) { · {{ course.durationHours }} h }
+            @if (course.isMandatory) { <span class="tag tag-red">Obligatoire</span> }
+          </p>
+          @if (course.description) {
+            <p class="catalog-description">{{ course.description }}</p>
+          }
+          <footer>
+            @if (course.myEnrollment && course.myEnrollment.status !== 'CANCELLED') {
+              <span class="tag" [class]="course.myEnrollment.status === 'COMPLETED' ? 'tag tag-green' : 'tag tag-blue'">
+                {{ course.myEnrollment.status === 'COMPLETED' ? 'Terminée' : 'Inscrit' }}
+              </span>
+              <button class="button button-secondary small" type="button" (click)="goToEnrollments()">
+                {{ course.courseType === 'INTERNAL' ? 'Voir' : 'Regarder' }}
+              </button>
+            } @else if (course.hasPendingRequest) {
+              <span class="tag tag-grey">Demande en attente</span>
+            } @else if (course.seatsLeft === 0) {
+              <span class="tag tag-grey">Complet</span>
+            } @else if (isOutsideWindow(course)) {
+              <span class="tag tag-grey">Non disponible</span>
+            } @else {
+              <button class="button button-primary small" type="button" (click)="openRequest(course)">Demander l’inscription</button>
+            }
+            <button class="link-button" type="button" (click)="openDetails(course)">Détails</button>
+          </footer>
+        </div>
+      </article>
+    } @empty {
+      <div class="content-card empty-state span-all">Aucune formation disponible pour le moment.</div>
+    }
+  </section>
+}
+
+<app-course-form-dialog [options]="options() ?? noOptions" (saved)="onSaved($event)" />
+
+<dialog #detailDialog class="app-dialog" aria-labelledby="detail-dialog-title">
+  @if (selected(); as course) {
+    <div class="dialog-card">
+      <header class="dialog-heading">
+        <div>
+          <p class="section-kicker">{{ typeLabels[course.courseType] }}</p>
+          <h2 id="detail-dialog-title">{{ course.title }}</h2>
+        </div>
+        <button class="icon-button" type="button" (click)="closeDetails()" aria-label="Fermer la fenêtre" title="Fermer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+      @if (course.description) {
+        <p class="detail-text">{{ course.description }}</p>
+      }
+      <dl class="detail-list">
+        <div><dt>Catégorie</dt><dd>{{ course.category?.name ?? 'Sans catégorie' }}</dd></div>
+        @if (course.durationHours) { <div><dt>Durée</dt><dd>{{ course.durationHours }} h</dd></div> }
+        @if (course.instructorName) { <div><dt>Formateur</dt><dd>{{ course.instructorName }}</dd></div> }
+        @if (course.provider) { <div><dt>Organisme</dt><dd>{{ course.provider }}</dd></div> }
+        @if (course.location) { <div><dt>Lieu</dt><dd>{{ course.location }}</dd></div> }
+        @if (course.availableFrom || course.availableUntil) {
+          <div><dt>Disponibilité</dt><dd>{{ course.availableFrom ? (course.availableFrom | date: 'dd/MM/yyyy') : '…' }} → {{ course.availableUntil ? (course.availableUntil | date: 'dd/MM/yyyy') : '…' }}</dd></div>
+        }
+        @if (course.seats) { <div><dt>Places restantes</dt><dd>{{ course.seatsLeft }} / {{ course.seats }}</dd></div> }
+      </dl>
+      @if (course.sessions.length) {
+        <p class="form-section">Sessions</p>
+        @for (session of course.sessions; track session.id) {
+          <div class="panel-row">
+            <span class="date-chip">{{ session.startAt | date: 'dd' }}<small>{{ session.startAt | date: 'MMM' }}</small></span>
+            <div>
+              <strong>{{ session.title || 'Session' }}</strong>
+              <small>{{ session.startAt | date: 'dd/MM/yyyy HH:mm' }} – {{ session.endAt | date: 'HH:mm' }} · {{ session.isOnline ? 'En ligne' : (session.location || 'Lieu à préciser') }}</small>
+            </div>
+          </div>
+        }
+      }
+      <footer class="dialog-footer">
+        <button class="button button-secondary" type="button" (click)="closeDetails()">Fermer</button>
+        @if (!course.myEnrollment || course.myEnrollment.status === 'CANCELLED') {
+          @if (!course.hasPendingRequest && course.seatsLeft !== 0 && !isOutsideWindow(course)) {
+            <button class="button button-primary" type="button" (click)="openRequest(course)">Demander l’inscription</button>
+          }
+        }
+      </footer>
+    </div>
+  }
+</dialog>
+
+<dialog #requestDialog class="app-dialog archive-dialog" aria-labelledby="request-dialog-title">
+  <form class="dialog-card" (ngSubmit)="confirmRequest()">
+    <header class="dialog-heading">
+      <div>
+        <p class="section-kicker">Demande de formation</p>
+        <h2 id="request-dialog-title">{{ selected()?.title }}</h2>
+      </div>
+      <button class="icon-button" type="button" (click)="closeRequest()" aria-label="Fermer la fenêtre" title="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+    @if (dialogError()) {
+      <div class="notice notice-error" role="alert">{{ dialogError() }}</div>
+    }
+    <label class="field">
+      <span>Pourquoi souhaitez-vous suivre cette formation ?</span>
+      <textarea name="justification" [(ngModel)]="requestJustification" maxlength="1000" placeholder="Facultatif"></textarea>
+    </label>
+    <footer class="dialog-footer">
+      <button class="button button-secondary" type="button" (click)="closeRequest()">Annuler</button>
+      <button class="button button-primary" type="submit" [disabled]="saving()">Envoyer la demande</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog #enrollDialog class="app-dialog" aria-labelledby="enroll-dialog-title">
+  <form class="dialog-card" (ngSubmit)="confirmEnroll()">
+    <header class="dialog-heading">
+      <div>
+        <p class="section-kicker">Inscrire des employés</p>
+        <h2 id="enroll-dialog-title">{{ selected()?.title }}</h2>
+      </div>
+      <button class="icon-button" type="button" (click)="closeEnroll()" aria-label="Fermer la fenêtre" title="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+    @if (dialogError()) {
+      <div class="notice notice-error" role="alert">{{ dialogError() }}</div>
+    }
+    @if (selected()?.seats) {
+      <p class="muted">Places restantes : {{ selected()?.seatsLeft }} / {{ selected()?.seats }}</p>
+    }
+    <div class="search-box">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+      <input type="search" name="enrollSearch" [(ngModel)]="enrollSearch" placeholder="Rechercher un employé…" aria-label="Rechercher un employé" />
+    </div>
+    <div class="pick-list" role="group" aria-label="Employés">
+      @for (user of enrollCandidates(); track user.id) {
+        <label class="pick-row">
+          <input type="checkbox" [checked]="enrollUserIds.includes(user.id)" (change)="toggleEnrollUser(user.id, $any($event.target).checked)" />
+          <span><strong>{{ personName(user) }}</strong><small>{{ user.email }}</small></span>
+        </label>
+      } @empty {
+        <p class="panel-empty">Aucun employé trouvé.</p>
+      }
+    </div>
+    <footer class="dialog-footer">
+      <span class="muted">{{ enrollUserIds.length }} sélectionné(s)</span>
+      <button class="button button-secondary" type="button" (click)="closeEnroll()">Annuler</button>
+      <button class="button button-primary" type="submit" [disabled]="saving() || enrollUserIds.length === 0">Inscrire</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog #archiveDialog class="app-dialog archive-dialog" aria-labelledby="archive-course-title">
+  <form class="dialog-card" (ngSubmit)="confirmArchive()">
+    <header class="dialog-heading">
+      <div>
+        <p class="section-kicker">Archivage</p>
+        <h2 id="archive-course-title">Archiver « {{ selected()?.title }} » ?</h2>
+      </div>
+      <button class="icon-button" type="button" (click)="closeArchive()" aria-label="Fermer la fenêtre" title="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+    @if (dialogError()) {
+      <div class="notice notice-error" role="alert">{{ dialogError() }}</div>
+    }
+    <p class="muted">La formation disparaîtra du catalogue. Vous pourrez la restaurer depuis « Voir les archives ».</p>
+    <label class="field">
+      <span>Motif *</span>
+      <textarea name="reason" [(ngModel)]="archiveReason" required minlength="3" maxlength="500"></textarea>
+    </label>
+    <footer class="dialog-footer">
+      <button class="button button-secondary" type="button" (click)="closeArchive()">Annuler</button>
+      <button class="button button-danger" type="submit" [disabled]="saving()">Archiver</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog #categoriesDialog class="app-dialog archive-dialog" aria-labelledby="categories-dialog-title">
+  <div class="dialog-card">
+    <header class="dialog-heading">
+      <div>
+        <p class="section-kicker">Formation</p>
+        <h2 id="categories-dialog-title">Catégories</h2>
+      </div>
+      <button class="icon-button" type="button" (click)="closeCategories()" aria-label="Fermer la fenêtre" title="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+    @if (dialogError()) {
+      <div class="notice notice-error" role="alert">{{ dialogError() }}</div>
+    }
+    <div class="pick-list">
+      @for (category of options()?.categories ?? []; track category.id) {
+        <div class="pick-row">
+          <span><strong>{{ category.name }}</strong><small>{{ category.isActive ? 'Active' : 'Désactivée' }}{{ category.description ? ' · ' + category.description : '' }}</small></span>
+          <button class="icon-button" type="button" (click)="editCategory(category)" [attr.aria-label]="'Renommer ' + category.name" title="Modifier">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
+          </button>
+          <button class="button button-secondary small" type="button" (click)="toggleCategory(category)">{{ category.isActive ? 'Désactiver' : 'Activer' }}</button>
+        </div>
+      } @empty {
+        <p class="panel-empty">Aucune catégorie pour le moment.</p>
+      }
+    </div>
+    <form class="category-form" (ngSubmit)="saveCategory()">
+      <p class="form-section">{{ editingCategory ? 'Modifier « ' + editingCategory.name + ' »' : 'Nouvelle catégorie' }}</p>
+      <label class="field">
+        <span>Nom *</span>
+        <input name="categoryName" [(ngModel)]="categoryDraft.name" maxlength="80" required />
+      </label>
+      <label class="field">
+        <span>Description</span>
+        <input name="categoryDescription" [(ngModel)]="categoryDraft.description" maxlength="500" />
+      </label>
+      <footer class="dialog-footer">
+        @if (editingCategory) {
+          <button class="button button-secondary" type="button" (click)="resetCategoryDraft()">Annuler la modification</button>
+        }
+        <button class="button button-primary" type="submit" [disabled]="saving()">{{ editingCategory ? 'Enregistrer' : 'Ajouter' }}</button>
+      </footer>
+    </form>
+  </div>
+</dialog>

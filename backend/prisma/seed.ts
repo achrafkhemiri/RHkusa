@@ -38,6 +38,8 @@ const permissions = [
   ['legal.manage', 'Manage legal records, documents and deadlines'],
   ['project.read', 'View own projects and the project dashboard'],
   ['project.manage', 'Create, edit and archive all projects'],
+  ['training.read', 'View the training catalog, own enrollments and requests'],
+  ['training.manage', 'Manage courses, enrollments and training requests'],
 ] as const;
 
 const starterAccounts = [
@@ -174,7 +176,8 @@ async function seed() {
       code === 'leave.request' ||
       code === 'employee.read' ||
       code === 'notification.read' ||
-      code === 'project.read'
+      code === 'project.read' ||
+      code === 'training.read'
     ) {
       await prisma.rolePermission.upsert({
         where: {

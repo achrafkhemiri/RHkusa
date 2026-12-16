@@ -22,7 +22,7 @@ const PAGE_SIZE = 9;
   selector: 'app-project-dashboard',
   imports: [DatePipe, RouterLink],
   templateUrl: './project-dashboard.component.html',
-  styleUrls: ['../projects.shared.scss', './project-dashboard.component.scss'],
+  styleUrls: ['../../../shared/page.scss', './project-dashboard.component.scss'],
 })
 export class ProjectDashboardComponent implements OnInit {
   private readonly api = inject(ProjectsApiService);

@@ -1,0 +1,254 @@
+// Styles shared by the training tabs (panels, tags, small progress bars).
+.panel-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.panel {
+  margin: 0;
+}
+
+.span-all {
+  grid-column: 1 / -1;
+}
+
+.panel-heading {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 0.8rem;
+}
+
+.panel-heading h2 {
+  color: #1d2b49;
+  font-size: 1rem;
+  font-weight: 740;
+  margin: 0;
+}
+
+.panel-heading a,
+.panel-empty a {
+  color: #3156d3;
+  font-size: 0.8rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.panel-row {
+  align-items: center;
+  border-top: 1px solid #f0f2f7;
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.65rem 0;
+}
+
+.panel-row:first-of-type {
+  border-top: 0;
+}
+
+.panel-row > div {
+  display: grid;
+  flex: 1;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.panel-row strong {
+  color: #1d2b49;
+  font-size: 0.86rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-row small,
+.alert-row small {
+  color: #7a87a0;
+  font-size: 0.75rem;
+}
+
+.panel-empty {
+  color: #7a87a0;
+  font-size: 0.84rem;
+  margin: 0.3rem 0;
+}
+
+.avatar,
+.rank,
+.date-chip {
+  align-items: center;
+  background: #edf2ff;
+  border-radius: 0.7rem;
+  color: #3e5fd0;
+  display: inline-flex;
+  flex: 0 0 2.3rem;
+  flex-direction: column;
+  font-size: 0.85rem;
+  font-weight: 750;
+  height: 2.3rem;
+  justify-content: center;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.date-chip small {
+  font-size: 0.58rem;
+  margin-top: 0.1rem;
+}
+
+.count {
+  color: #5d6b85;
+  font-size: 0.76rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.alert-row {
+  background: #fff8ec;
+  border-left: 3px solid #e2a23b;
+  border-radius: 0.5rem;
+  display: grid;
+  gap: 0.15rem;
+  margin-bottom: 0.55rem;
+  padding: 0.6rem 0.8rem;
+}
+
+.alert-row strong {
+  color: #6b4a12;
+  font-size: 0.84rem;
+}
+
+.alert-row.danger {
+  background: #fff1f0;
+  border-left-color: #c2413c;
+}
+
+.alert-row.danger strong {
+  color: #8f2a25;
+}
+
+.alert-row.success {
+  background: #effaf4;
+  border-left-color: #2f9b68;
+}
+
+.alert-row.success strong {
+  color: #22694a;
+}
+
+.tag {
+  border-radius: 999px;
+  display: inline-block;
+  font-size: 0.66rem;
+  font-weight: 700;
+  margin-left: 0.4rem;
+  padding: 0.18rem 0.5rem;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.tag-red {
+  background: #fff1f0;
+  color: #b42318;
+}
+
+.tag-blue {
+  background: #edf2ff;
+  color: #3e5fd0;
+}
+
+.tag-grey {
+  background: #f2f4f8;
+  color: #67748c;
+}
+
+.grow {
+  flex: 1;
+}
+
+.mini-progress {
+  background: #eef1f7;
+  border-radius: 999px;
+  height: 0.35rem;
+  margin: 0.25rem 0 0.1rem;
+  overflow: hidden;
+}
+
+.mini-progress span {
+  background: #4262d3;
+  display: block;
+  height: 100%;
+}
+
+.button.small {
+  font-size: 0.76rem;
+  min-height: 2.1rem;
+  padding: 0.35rem 0.7rem;
+}
+
+.toolbar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.toolbar .search-box {
+  flex: 1;
+  max-width: 420px;
+}
+
+.search-box {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #e1e6ef;
+  border-radius: 0.8rem;
+  color: #7f8ba3;
+  display: flex;
+  gap: 0.6rem;
+  padding: 0 0.9rem;
+}
+
+.search-box input,
+.search-box select {
+  background: transparent;
+  border: 0;
+  color: #1d2b49;
+  flex: 1;
+  font-size: 0.86rem;
+  min-height: 2.6rem;
+  outline: none;
+}
+
+.segmented {
+  background: #eef1f7;
+  border-radius: 0.7rem;
+  display: inline-flex;
+  gap: 0.2rem;
+  padding: 0.2rem;
+}
+
+.segmented button {
+  background: transparent;
+  border: 0;
+  border-radius: 0.55rem;
+  color: #5d6b85;
+  font-size: 0.8rem;
+  font-weight: 650;
+  padding: 0.45rem 0.8rem;
+}
+
+.segmented button.active {
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(23 33 58 / 10%);
+  color: #1d2b49;
+}
+
+@media (max-width: 900px) {
+  .panel-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
