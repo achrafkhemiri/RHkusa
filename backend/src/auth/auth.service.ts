@@ -5,18 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import * as argon2 from 'argon2';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from './auth.types';
-
-const userAccessInclude = {
-  roles: {
-    include: {
-      role: {
-        include: {
-          permissions: { include: { permission: true } },
-        },
-      },
-    },
-  },
-} as const;
+import { toAuthenticatedUser, userAccessInclude } from './user-access';
 
 export interface AuthTokenPair {
   accessToken: string;
@@ -28,9 +17,13 @@ export interface AuthTokenPair {
 export class AuthService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async login(email: string, password: string): Promise<AuthTokenPair> {
+  /** Connexion par nom d'utilisateur ou par adresse e-mail. */
+  async login(identifier: string, password: string): Promise<AuthTokenPair> {
+    const normalized = identifier.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({
-      where: { email: email.trim().toLowerCase() },
+      where: normalized.includes('@')
+        ? { email: normalized }
+        : { username: normalized },
       include: userAccessInclude,
     });
 
@@ -39,7 +32,7 @@ export class AuthService {
       user.status !== 'ACTIVE' ||
       !(await argon2.verify(user.passwordHash, password))
     ) {
-      throw new UnauthorizedException('Invalid email or password');
+      throw new UnauthorizedException('Invalid username, email or password');
     }
 
     const pair = this.createTokenPair(user.id);
@@ -48,7 +41,7 @@ export class AuthService {
     return {
       accessToken: pair.accessToken,
       refreshToken: pair.refreshToken,
-      user: this.toAuthenticatedUser(user),
+      user: toAuthenticatedUser(user),
     };
   }
 
@@ -123,7 +116,7 @@ export class AuthService {
     return {
       accessToken: pair.accessToken,
       refreshToken: pair.refreshToken,
-      user: this.toAuthenticatedUser(storedToken.user),
+      user: toAuthenticatedUser(storedToken.user),
     };
   }
 
@@ -200,31 +193,5 @@ export class AuthService {
 
   private hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex');
-  }
-
-  private toAuthenticatedUser(user: {
-    id: string;
-    email: string;
-    roles: {
-      role: {
-        code: string;
-        permissions: { permission: { code: string } }[];
-      };
-    }[];
-  }): AuthenticatedUser {
-    const permissions = new Set<string>();
-    const roles = user.roles.map(({ role }) => {
-      role.permissions.forEach(({ permission }) =>
-        permissions.add(permission.code),
-      );
-      return role.code;
-    });
-
-    return {
-      id: user.id,
-      email: user.email,
-      roles,
-      permissions: [...permissions],
-    };
   }
 }

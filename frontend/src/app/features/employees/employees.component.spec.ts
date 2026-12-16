@@ -1,0 +1,433 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideZonelessChangeDetection } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { API_URL } from '../../core/api';
+import { AuthService } from '../../core/auth/auth.service';
+import { EmployeeReferenceData } from '../../core/employees/employees-api.service';
+import { EmployeesComponent } from './employees.component';
+
+const REFERENCE_DATA: EmployeeReferenceData = {
+  degreeLevels: [{ id: 'lvl-master', label: 'Master' }],
+  degreeNames: [{ id: 'deg-gl', label: 'Génie logiciel' }],
+  institutions: [{ id: 'inst-esprit', label: 'ESPRIT' }],
+  skillDomains: [
+    { id: 'dom-info', label: 'Informatique' },
+    { id: 'dom-gestion', label: 'Gestion' },
+  ],
+  skillCategories: [
+    { id: 'cat-dev', label: 'Développement', skillDomainId: 'dom-info' },
+    { id: 'cat-compta', label: 'Comptabilité', skillDomainId: 'dom-gestion' },
+  ],
+  experiences: [{ id: 'exp-junior', label: 'Junior (1-3 ans)' }],
+  contractTypes: [{ id: 'ct-cdi', label: 'CDI' }],
+  qualifications: [{ id: 'q-cadre', label: 'Cadre' }],
+  roles: [{ id: 'role-employee', code: 'EMPLOYEE', name: 'Employé' }],
+  branches: [
+    { id: 'br-tunis', name: 'Tunis' },
+    { id: 'br-sfax', name: 'Sfax' },
+  ],
+  departments: [
+    { id: 'dep-it', name: 'Informatique', branchId: 'br-tunis' },
+    { id: 'dep-rh', name: 'Ressources humaines', branchId: 'br-tunis' },
+    { id: 'dep-sfx', name: 'Opérations', branchId: 'br-sfax' },
+  ],
+  positions: [
+    {
+      id: 'pos-dev',
+     
+      title: 'Développeur',
+      departmentId: 'dep-it',
+      department: { id: 'dep-it', name: 'Informatique' },
+    },
+  ],
+};
+
+/** Date AAAA-MM-JJ située `years` années avant aujourd'hui. */
+function yearsAgo(years: number): string {
+  const date = new Date();
+  date.setFullYear(date.getFullYear() - years);
+  return date.toISOString().slice(0, 10);
+}
+
+describe('EmployeesComponent — formulaire employé', () => {
+  let fixture: ComponentFixture<EmployeesComponent>;
+  let component: EmployeesComponent;
+  let http: HttpTestingController;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [EmployeesComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: AuthService, useValue: { hasPermission: () => true } },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(EmployeesComponent);
+    component = fixture.componentInstance;
+    http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    http.expectOne(`${API_URL}/employees`).flush([]);
+    http.expectOne(`${API_URL}/employees/reference-data`).flush(REFERENCE_DATA);
+    await fixture.whenStable();
+    component.newEmployee();
+  });
+
+  afterEach(() => {
+    // Les suggestions de nom d'utilisateur différées peuvent rester en attente : on les ignore.
+    http.match(() => true);
+  });
+
+  function fillValidForm(): void {
+    component.employeeForm.patchValue({
+      lastName: 'Ben Salah',
+      firstName: 'Éloïse',
+      username: 'bensalah.eloise',
+      birthDate: yearsAgo(30),
+      cin: '12345678',
+      address: '10 rue de Carthage, Tunis',
+      email: 'Eloise.BenSalah@example.com',
+      phone: '+216 22 333 444',
+      roleId: 'role-employee',
+      hiredAt: yearsAgo(2),
+      experienceId: 'exp-junior',
+      contractTypeId: 'ct-cdi',
+      positionId: 'pos-dev',
+    });
+  }
+
+  async function render(): Promise<HTMLElement> {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return fixture.nativeElement.querySelector('form.employee-form') as HTMLElement;
+  }
+
+  function labelsOf(form: HTMLElement): string[] {
+    return Array.from(form.querySelectorAll('label[for], .label-text')).map((label) =>
+      (label.textContent ?? '').replace('*', '').trim(),
+    );
+  }
+
+  it('affiche les 4 étapes avec tous les champs demandés, dans l’ordre', async () => {
+    fillValidForm();
+    component.employeeForm.patchValue({ branchId: 'br-tunis', skillDomainId: 'dom-info' });
+    let form = await render();
+    const steps = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.step-title'),
+    ).map((step) => step.textContent?.trim());
+    expect(steps).toEqual(['Identité', 'Formation et compétences', 'Poste', 'Affectation']);
+
+    const labels: string[] = [...labelsOf(form)];
+    for (let step = 1; step < 4; step++) {
+      component.nextStep();
+      form = await render();
+      labels.push(...labelsOf(form));
+    }
+
+    expect(labels).toEqual([
+      'Nom',
+      'Prénom',
+      'Nom d’utilisateur',
+      'Date de naissance',
+      'CIN',
+      'Adresse',
+      'E-mail',
+      'Téléphone',
+      'Niveau d’études',
+      'Spécialité',
+      'Établissement',
+      'Rôle',
+      'Domaine',
+      'Spécialités',
+      'Date d’embauche',
+      'Expérience',
+      'Type de contrat',
+      'Poste',
+      'Qualification',
+      'Branche',
+      'Sélectionner les départements',
+    ]);
+    const departments = Array.from(form.querySelectorAll('.department-check span')).map(
+      (item) => item.textContent?.trim() ?? '',
+    );
+    expect(departments).toEqual(['Informatique', 'Ressources humaines']);
+    const submit = form.querySelector('.wizard-next') as HTMLButtonElement;
+    expect(submit.textContent?.trim()).toBe('Créer l’employé');
+  });
+
+  it('« Suivant » reste sur l’étape tant qu’elle contient une erreur', () => {
+    component.nextStep();
+    expect(component.currentStep()).toBe(0);
+    expect(component.formError()).toContain('Vérifiez les champs');
+    expect(component.fieldError('cin')).toBe('Ce champ est obligatoire');
+    // Les champs des étapes suivantes ne sont pas encore signalés.
+    expect(component.fieldError('positionId')).toBe('');
+  });
+
+  it('« Suivant » passe à l’étape suivante quand elle est valide, « Précédent » revient', () => {
+    fillValidForm();
+    component.nextStep();
+    expect(component.currentStep()).toBe(1);
+    expect(component.formError()).toBe('');
+    component.previousStep();
+    expect(component.currentStep()).toBe(0);
+  });
+
+  it('cliquer sur une étape plus loin s’arrête à la première étape incomplète', () => {
+    component.employeeForm.patchValue({
+      lastName: 'Ben Salah',
+      firstName: 'Éloïse',
+      username: 'bensalah.eloise',
+      birthDate: yearsAgo(30),
+      cin: '12345678',
+      address: 'Tunis',
+      email: 'eloise@example.com',
+      phone: '22333444',
+      roleId: 'role-employee',
+    });
+    component.goToStep(3);
+    expect(component.currentStep()).toBe(2);
+    expect(component.fieldError('experienceId')).toBe('Ce champ est obligatoire');
+  });
+
+  it('à l’enregistrement, revient à l’étape qui contient une erreur', () => {
+    fillValidForm();
+    component.employeeForm.controls.contractTypeId.setValue('');
+    component.goToStep(3);
+    expect(component.currentStep()).toBe(2);
+    component.currentStep.set(3);
+    component.saveEmployee();
+
+    expect(component.currentStep()).toBe(2);
+    expect(component.formError()).toContain('Vérifiez les champs');
+    http.expectNone((req) => req.method === 'POST');
+  });
+
+  it('refuse l’envoi tant que les champs obligatoires sont vides', () => {
+    component.currentStep.set(3);
+    component.saveEmployee();
+
+    expect(component.currentStep()).toBe(0);
+
+    expect(component.formError()).toContain('Vérifiez les champs');
+    http.expectNone(`${API_URL}/employees`);
+    expect(component.fieldError('lastName')).toBe('Ce champ est obligatoire');
+    // Seule l’étape affichée est signalée ; le rôle (étape 2) le sera en y arrivant.
+    expect(component.fieldError('roleId')).toBe('');
+    expect(component.fieldError('username')).toBe('Ce champ est obligatoire');
+  });
+
+  it('contrôle l’âge, le CIN, le téléphone et la date d’embauche', () => {
+    const controls = component.employeeForm.controls;
+    controls.birthDate.setValue(yearsAgo(17));
+    controls.cin.setValue('1234');
+    controls.phone.setValue('12-ab');
+    component.employeeForm.markAllAsTouched();
+
+    expect(component.fieldError('birthDate')).toBe('L’employé doit avoir entre 18 et 70 ans');
+    expect(component.fieldError('cin')).toBe('Le CIN doit contenir exactement 8 chiffres');
+    expect(component.fieldError('phone')).toBe('Le téléphone doit contenir 8 à 15 chiffres');
+
+    controls.birthDate.setValue(yearsAgo(30));
+    controls.hiredAt.setValue(yearsAgo(31));
+    expect(component.fieldError('hiredAt')).toBe(
+      'La date d’embauche doit être postérieure à la date de naissance',
+    );
+  });
+
+  it('propose le nom d’utilisateur à partir du nom et du prénom', () => {
+    component.employeeForm.patchValue({ lastName: 'Ben Salah', firstName: 'Éloïse' });
+    component.regenerateUsername();
+
+    const request = http.expectOne((req) => req.url === `${API_URL}/employees/username-suggestion`);
+    expect(request.request.params.get('lastName')).toBe('Ben Salah');
+    expect(request.request.params.get('firstName')).toBe('Éloïse');
+    request.flush({ username: 'bensalah.eloise' });
+
+    expect(component.employeeForm.controls.username.value).toBe('bensalah.eloise');
+    expect(component.usernameState()).toBe('available');
+  });
+
+  it('ne remplace plus un nom d’utilisateur saisi à la main', () => {
+    component.employeeForm.patchValue({ lastName: 'Ben Salah', firstName: 'Éloïse' });
+    component.regenerateUsername();
+    const request = http.expectOne((req) => req.url === `${API_URL}/employees/username-suggestion`);
+    component.employeeForm.controls.username.setValue('Eloise.B');
+    component.onUsernameTyped();
+    request.flush({ username: 'bensalah.eloise' });
+
+    expect(component.employeeForm.controls.username.value).toBe('eloise.b');
+  });
+
+  it('filtre les départements par branche et les spécialités par domaine', () => {
+    const controls = component.employeeForm.controls;
+    controls.branchId.setValue('br-tunis');
+    expect(component.branchDepartments().map((d) => d.id)).toEqual(['dep-it', 'dep-rh']);
+
+    controls.skillDomainId.setValue('dom-gestion');
+    expect(component.domainCategories().map((c) => c.id)).toEqual(['cat-compta']);
+  });
+
+  it('choisir un poste coche son département et sa branche', () => {
+    component.employeeForm.controls.positionId.setValue('pos-dev');
+    component.onPositionChange();
+
+    const value = component.employeeForm.getRawValue();
+    expect(value.branchId).toBe('br-tunis');
+    expect(value.departmentIds).toEqual(['dep-it']);
+    expect(value.primaryDepartmentId).toBe('dep-it');
+  });
+
+  it('changer de branche vide les départements sélectionnés', () => {
+    component.employeeForm.patchValue({
+      branchId: 'br-tunis',
+      departmentIds: ['dep-it', 'dep-rh'],
+      primaryDepartmentId: 'dep-rh',
+    });
+    component.employeeForm.controls.branchId.setValue('br-sfax');
+    component.onBranchChange();
+
+    expect(component.employeeForm.controls.departmentIds.value).toEqual([]);
+    expect(component.employeeForm.controls.primaryDepartmentId.value).toBe('');
+  });
+
+  it('signale un poste hors des départements choisis', () => {
+    component.employeeForm.patchValue({
+      branchId: 'br-tunis',
+      departmentIds: ['dep-rh'],
+      positionId: 'pos-dev',
+    });
+    expect(component.assignmentError()).toContain('Développeur');
+  });
+
+  it('envoie uniquement les champs attendus par l’API et affiche le compte créé', () => {
+    fillValidForm();
+    component.employeeForm.patchValue({
+      degreeLevelId: 'lvl-master',
+      skillDomainId: 'dom-info',
+      skillCategoryIds: ['cat-dev'],
+      branchId: 'br-tunis',
+      departmentIds: ['dep-it', 'dep-rh'],
+      primaryDepartmentId: 'dep-rh',
+    });
+
+    component.saveEmployee();
+
+    const request = http.expectOne(
+      (req) => req.method === 'POST' && req.url === `${API_URL}/employees`,
+    );
+    expect(request.request.body).toEqual({
+      lastName: 'Ben Salah',
+      firstName: 'Éloïse',
+      username: 'bensalah.eloise',
+      birthDate: yearsAgo(30),
+      cin: '12345678',
+      address: '10 rue de Carthage, Tunis',
+      email: 'eloise.bensalah@example.com',
+      phone: '+21622333444',
+      degreeLevelId: 'lvl-master',
+      degreeNameId: null,
+      institutionId: null,
+      roleId: 'role-employee',
+      skillDomainId: 'dom-info',
+      skillCategoryIds: ['cat-dev'],
+      hiredAt: yearsAgo(2),
+      experienceId: 'exp-junior',
+      contractTypeId: 'ct-cdi',
+      positionId: 'pos-dev',
+      qualificationId: null,
+      branchId: 'br-tunis',
+      departmentIds: ['dep-it', 'dep-rh'],
+      primaryDepartmentId: 'dep-rh',
+    });
+
+    request.flush({
+      id: 'emp-1',
+      employeeNumber: 'EMP-0001',
+      firstName: 'Éloïse',
+      lastName: 'Ben Salah',
+      status: 'ACTIVE',
+      account: { username: 'bensalah.eloise', temporaryPassword: 'Provisoire123' },
+    });
+
+    expect(component.createdAccount()).toEqual({
+      username: 'bensalah.eloise',
+      temporaryPassword: 'Provisoire123',
+      fullName: 'Éloïse Ben Salah',
+    });
+  });
+
+  it('affiche le message d’erreur renvoyé par l’API', () => {
+    fillValidForm();
+    component.saveEmployee();
+
+    http
+      .expectOne((req) => req.method === 'POST' && req.url === `${API_URL}/employees`)
+      .flush({ message: 'Ce CIN est déjà utilisé' }, { status: 409, statusText: 'Conflict' });
+
+    expect(component.formError()).toBe('Ce CIN est déjà utilisé');
+    expect(component.currentStep()).toBe(0);
+    expect(component.saving()).toBeFalse();
+  });
+
+  it('ajoute une valeur à une liste et la sélectionne', () => {
+    component.startAddingValue('institutions', 'institutionId');
+    component.newValueLabel.set('ISET Sousse');
+    component.saveNewValue();
+
+    const request = http.expectOne(`${API_URL}/employees/reference-data/institutions`);
+    expect(request.request.body).toEqual({ label: 'ISET Sousse' });
+    request.flush({ id: 'inst-iset', label: 'ISET Sousse' });
+
+    expect(component.referenceList('institutions').map((v) => v.label)).toContain('ISET Sousse');
+    expect(component.employeeForm.controls.institutionId.value).toBe('inst-iset');
+    expect(component.addingValue()).toBeNull();
+  });
+
+  it('modifier : n’envoie ni le rôle ni le nom d’utilisateur s’ils n’ont pas changé', () => {
+    component.editEmployee({
+      id: 'emp-1',
+      employeeNumber: 'EMP-0001',
+      firstName: 'Éloïse',
+      lastName: 'Ben Salah',
+      birthDate: `${yearsAgo(30)}T00:00:00.000Z`,
+      cin: '12345678',
+      email: 'eloise.bensalah@example.com',
+      phone: '+21622333444',
+      address: 'Tunis',
+      status: 'ACTIVE',
+      hiredAt: `${yearsAgo(2)}T00:00:00.000Z`,
+      positionId: 'pos-dev',
+      experienceId: 'exp-junior',
+      contractTypeId: 'ct-cdi',
+      branchId: 'br-tunis',
+      departments: [{ isPrimary: true, department: REFERENCE_DATA.departments[0] }],
+      user: {
+        id: 'user-1',
+        email: 'eloise.bensalah@example.com',
+        username: 'bensalah.eloise',
+        status: 'ACTIVE',
+        roles: [{ role: REFERENCE_DATA.roles[0] }],
+      },
+    });
+
+    expect(component.employeeForm.controls.username.value).toBe('bensalah.eloise');
+    expect(component.employeeForm.controls.departmentIds.value).toEqual(['dep-it']);
+
+    component.employeeForm.controls.address.setValue('Sousse');
+    component.saveEmployee();
+
+    const request = http.expectOne(
+      (req) => req.method === 'PATCH' && req.url === `${API_URL}/employees/emp-1`,
+    );
+    expect(request.request.body.address).toBe('Sousse');
+    expect(request.request.body.status).toBe('ACTIVE');
+    expect('roleId' in request.request.body).toBeFalse();
+    expect('username' in request.request.body).toBeFalse();
+  });
+});

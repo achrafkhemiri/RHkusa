@@ -12,6 +12,7 @@ export interface RoleSummary {
 export interface ManagedUser {
   id: string;
   email: string;
+  username: string;
   status: 'ACTIVE' | 'INACTIVE';
   roles: RoleSummary[];
   createdAt: string;
@@ -26,6 +27,27 @@ export interface PermissionSummary {
 
 export interface ManagedRole extends RoleSummary {
   permissions: PermissionSummary[];
+}
+
+/**
+ * Poste de l'organisation (Directeur technique, Développeur...) avec ses missions
+ * et les droits qu'il ajoute au rôle de ses occupants.
+ */
+export interface PositionAccess {
+  id: string;
+  title: string;
+  company: { id: string; name: string };
+  branch: { id: string; name: string } | null;
+  department: { id: string; name: string };
+  team: { id: string; name: string } | null;
+  responsibilities: string[];
+  permissions: PermissionSummary[];
+  employees: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    roles: { code: string; name: string }[];
+  }[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -69,6 +91,17 @@ export class UsersApiService {
     permissionIds: string[];
   }): Observable<ManagedRole> {
     return this.http.post<ManagedRole>(`${API_URL}/roles`, input);
+  }
+
+  listPositionAccess(): Observable<PositionAccess[]> {
+    return this.http.get<PositionAccess[]>(`${API_URL}/roles/positions`);
+  }
+
+  updatePositionAccess(
+    id: string,
+    input: { responsibilities: string[]; permissionIds: string[] },
+  ): Observable<PositionAccess> {
+    return this.http.put<PositionAccess>(`${API_URL}/roles/positions/${id}`, input);
   }
 
   updateRolePermissions(id: string, permissionIds: string[]): Observable<ManagedRole> {

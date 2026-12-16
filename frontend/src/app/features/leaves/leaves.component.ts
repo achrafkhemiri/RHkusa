@@ -14,6 +14,8 @@ import {
   LeaveRequest,
   LeaveType,
 } from '../../core/leaves/leaves-api.service';
+import { formatDays } from './leave-type-settings/leave-accrual-format';
+import { LeaveTypeSettingsComponent } from './leave-type-settings/leave-type-settings.component';
 
 interface CalendarCell {
   day: number | null;
@@ -22,7 +24,7 @@ interface CalendarCell {
 
 @Component({
   selector: 'app-leaves',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, LeaveTypeSettingsComponent],
   template: `
     <section class="leaves-page">
       <header class="page-heading">
@@ -36,7 +38,7 @@ interface CalendarCell {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.8-3L4 10m0-5v5h5m-5 3a8 8 0 0 0 14.8 3L20 14m0 5v-5h-5" /></svg>
             Actualiser
           </button>
-          @if (isManager()) {
+          @if (canConfigure()) {
             <button class="button button-outline" type="button" (click)="openAdminDialog()" [disabled]="loading()">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8.2 8.2 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8.2 8.2 0 0 1-1.5-.9l-1.7.6-1.4-2.4 1.4-1.1a7.6 7.6 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.6a8.2 8.2 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8.2 8.2 0 0 1 1.5.9l1.7-.6 1.4 2.4-1.4 1.1a7.6 7.6 0 0 1 0 1.8Z"/></svg>
               Administration
@@ -67,7 +69,7 @@ interface CalendarCell {
         </article>
         <article class="summary-card">
           <span class="summary-icon icon-green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 7"/><circle cx="12" cy="12" r="9"/></svg></span>
-          <div class="summary-content"><span class="summary-label">{{ isManager() ? 'Collaborateurs' : 'Jours disponibles' }}</span><strong>{{ isManager() ? employees().length : remainingDays() }}</strong><small>{{ isManager() ? 'Dans votre espace RH' : 'Sur les soldes de ' + selectedYear() }}</small></div>
+          <div class="summary-content"><span class="summary-label">{{ isManager() ? 'Collaborateurs' : 'Jours disponibles' }}</span><strong>{{ isManager() ? employees().length : formatDays(remainingDays()) }}</strong><small>{{ isManager() ? 'Dans votre espace RH' : 'Sur les soldes de ' + selectedYear() }}</small></div>
         </article>
       </section>
 
@@ -105,8 +107,8 @@ interface CalendarCell {
           <div class="empty-state balance-empty">
             <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8v8m-4-4h8"/><circle cx="12" cy="12" r="9"/></svg></span>
             <h3>Aucun solde configuré pour {{ selectedYear() }}</h3>
-            <p>{{ isManager() ? 'Ajoutez les droits annuels de vos collaborateurs pour commencer le suivi.' : 'Contactez votre responsable RH pour configurer vos droits de congé.' }}</p>
-            @if (isManager()) {
+            <p>{{ canConfigure() ? 'Configurez le calcul automatique d’un type (onglet Types) ou saisissez les droits de vos collaborateurs.' : 'Contactez votre responsable RH pour configurer vos droits de congé.' }}</p>
+            @if (canConfigure()) {
               <button class="button button-primary" type="button" (click)="openAdminDialog('balances')">Configurer les soldes</button>
             }
           </div>
@@ -115,9 +117,9 @@ interface CalendarCell {
             <table>
               <thead>
                 <tr>
-                  @if (isManager()) { <th>Employé</th> }
+                  @if (seesAllBalances()) { <th>Employé</th> }
                   <th>Type</th>
-                  <th>Droit annuel</th>
+                  <th>Droit acquis</th>
                   <th>Utilisé</th>
                   <th>Disponible</th>
                 </tr>
@@ -125,13 +127,13 @@ interface CalendarCell {
               <tbody>
                 @for (balance of balances(); track balance.id) {
                   <tr>
-                    @if (isManager()) {
+                    @if (seesAllBalances()) {
                       <td>{{ employeeName(balance.employee) }}</td>
                     }
-                    <td>{{ balance.leaveType.name }}</td>
-                    <td>{{ balance.entitledDays }} j</td>
-                    <td>{{ balance.usedDays }} j</td>
-                    <td><strong>{{ balance.entitledDays - balance.usedDays }} j</strong></td>
+                    <td>{{ balance.leaveType.name }}@if (ruleLabel(balance.leaveType); as rule) { <small class="balance-detail">{{ rule }}</small> }</td>
+                    <td>{{ formatDays(balance.entitledDays) }}@if (balanceDetail(balance); as detail) { <small class="balance-detail">{{ detail }}</small> }</td>
+                    <td>{{ formatDays(balance.usedDays) }}</td>
+                    <td><strong>{{ formatDays(balance.entitledDays - balance.usedDays) }}</strong></td>
                   </tr>
                 }
               </tbody>
@@ -251,11 +253,11 @@ interface CalendarCell {
           }
         </div>
       </section>
-      @if (isManager()) {
+      @if (canConfigure()) {
         <dialog #adminDialog class="leave-admin-dialog" aria-labelledby="admin-dialog-title" (click)="onAdminDialogBackdropClick($event)">
           <section class="panel admin-dialog-card">
             <header class="dialog-heading">
-              <div><span class="dialog-icon admin-dialog-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8.2 8.2 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8.2 8.2 0 0 1-1.5-.9l-1.7.6-1.4-2.4 1.4-1.1a7.6 7.6 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.6a8.2 8.2 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8.2 8.2 0 0 1 1.5.9l1.7-.6 1.4 2.4-1.4 1.1a7.6 7.6 0 0 1 0 1.8Z"/></svg></span><div><h2 id="admin-dialog-title">Administration des congés</h2><p>Gérez les droits annuels et les catégories proposées à l’équipe.</p></div></div>
+              <div><span class="dialog-icon admin-dialog-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8.2 8.2 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8.2 8.2 0 0 1-1.5-.9l-1.7.6-1.4-2.4 1.4-1.1a7.6 7.6 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.6a8.2 8.2 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8.2 8.2 0 0 1 1.5.9l1.7-.6 1.4 2.4-1.4 1.1a7.6 7.6 0 0 1 0 1.8Z"/></svg></span><div><h2 id="admin-dialog-title">Administration des congés</h2><p>Créez les types de congés, configurez le calcul automatique de leur solde et corrigez les soldes.</p></div></div>
               <button class="icon-button" type="button" (click)="closeAdminDialog()" aria-label="Fermer la fenêtre"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
             </header>
             @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
@@ -265,7 +267,7 @@ interface CalendarCell {
             </nav>
             @if (adminTab() === 'balances') {
             <section class="panel">
-              <header class="admin-panel-heading"><span class="admin-panel-icon icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3v3m8-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Z"/></svg></span><div><h2>Configurer un solde</h2><p>Saisissez le droit annuel initial ou corrigez le solde d’un employé.</p></div></header>
+              <header class="admin-panel-heading"><span class="admin-panel-icon icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3v3m8-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Z"/></svg></span><div><h2>Corriger un solde</h2><p>Saisissez le droit total d’un employé. Pour un type à calcul automatique, l’écart avec le calcul est conservé comme ajustement.</p></div></header>
               <form class="admin-form" [formGroup]="balanceForm" (ngSubmit)="saveBalance()">
                 <label for="balance-employee">Employé</label>
                 <select id="balance-employee" formControlName="employeeId">
@@ -278,35 +280,13 @@ interface CalendarCell {
                   @for (type of balanceTypes(); track type.id) { <option [value]="type.id">{{ type.name }}</option> }
                 </select>
                 <label for="balance-year">Année</label><input id="balance-year" type="number" formControlName="year" min="2000" max="2100" />
-                <label for="balance-entitlement">Jours accordés</label><input id="balance-entitlement" type="number" formControlName="entitledDays" min="0" max="366" />
+                <label for="balance-entitlement">Droit total (jours)</label><input id="balance-entitlement" type="number" formControlName="entitledDays" min="0" max="732" step="0.5" />
                 <button class="button button-primary" type="submit" [disabled]="balanceForm.invalid || saving()">Enregistrer le solde</button>
               </form>
             </section>
             }
             @if (adminTab() === 'types') {
-            <section class="panel">
-              <header class="admin-panel-heading"><span class="admin-panel-icon icon-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 19 7v5c0 4.2-2.8 7-7 8.5C7.8 19 5 16.2 5 12V7l7-3.5Z"/><path d="m9 12 2 2 4-4"/></svg></span><div><h2>{{ editingType() ? 'Modifier le type' : 'Types de congés' }}</h2><p>Définissez les catégories proposées lors d’une demande.</p></div></header>
-              <form class="admin-form" [formGroup]="typeForm" (ngSubmit)="saveType()">
-                <label for="type-code">Code</label><input id="type-code" formControlName="code" [readonly]="editingType() !== null" />
-                <label for="type-name">Nom</label><input id="type-name" formControlName="name" />
-                <label for="type-description">Description (facultative)</label><input id="type-description" formControlName="description" />
-                <label class="checkbox-label"><input type="checkbox" formControlName="isPaid" />Rémunéré</label>
-                <label class="checkbox-label"><input type="checkbox" formControlName="tracksBalance" [disabled]="editingType() !== null" />Déduit d’un solde</label>
-                <button class="button button-primary" type="submit" [disabled]="typeForm.invalid || saving()">{{ editingType() ? 'Enregistrer' : 'Créer le type' }}</button>
-                @if (editingType()) { <button class="button button-quiet" type="button" (click)="cancelTypeEdit()">Annuler</button> }
-              </form>
-              <div class="type-list">
-                @for (type of types(); track type.id) {
-                  <div class="managed-row">
-                    <span class="type-copy"><strong>{{ type.name }}</strong><small>{{ type.code }} · {{ type.tracksBalance ? 'Avec solde' : 'Sans solde' }} · {{ type.isPaid ? 'Rémunéré' : 'Non rémunéré' }}</small></span>
-                    <span class="type-status" [class.is-inactive]="!type.isActive">{{ type.isActive ? 'Actif' : 'Inactif' }}</span>
-                    <button class="secondary" type="button" (click)="editType(type)">Modifier</button>
-                    <button class="secondary" type="button" (click)="setTypeActive(type, !type.isActive)" [disabled]="saving()">{{ type.isActive ? 'Désactiver' : 'Réactiver' }}</button>
-                    <button class="danger" type="button" (click)="deleteType(type)">Supprimer</button>
-                  </div>
-                }
-              </div>
-            </section>
+              <app-leave-type-settings [types]="types()" (changed)="load()" />
             }
           </section>
         </dialog>
@@ -418,15 +398,6 @@ interface CalendarCell {
       color: #56617a;
       margin: 0.2rem 0;
     }
-    .checkbox-label {
-      align-items: center;
-      display: flex;
-      gap: 0.55rem;
-    }
-    .checkbox-label input {
-      min-height: 0;
-      width: auto;
-    }
     .table-wrap {
       overflow-x: auto;
     }
@@ -478,21 +449,6 @@ interface CalendarCell {
       display: flex;
       flex-wrap: wrap;
       gap: 0.35rem;
-    }
-    .managed-row {
-      align-items: center;
-      border-top: 1px solid #edf0f5;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.55rem;
-      justify-content: space-between;
-      padding: 0.7rem 0;
-    }
-    .managed-row > span {
-      flex: 1 1 260px;
-    }
-    .type-list {
-      margin-top: 1rem;
     }
     .calendar-controls {
       display: flex;
@@ -631,7 +587,7 @@ interface CalendarCell {
     .actions { align-items: center; }
     .leave-dialog { background: #fff; border: 0; border-radius: 1rem; box-shadow: 0 28px 90px rgb(17 28 50 / 28%); color: inherit; margin: auto; max-height: calc(100dvh - 2rem); max-width: none; overflow: auto; padding: 0; scrollbar-color: #c2cada #fff; scrollbar-width: thin; width: min(680px, calc(100vw - 2rem)); }
     .leave-dialog::backdrop { backdrop-filter: blur(3px); background: rgb(17 28 50 / 52%); }
-    .leave-admin-dialog { background: #fff; border: 0; border-radius: 1rem; box-shadow: 0 28px 90px rgb(17 28 50 / 28%); color: inherit; margin: auto; max-height: calc(100dvh - 2rem); max-width: none; overflow: auto; padding: 0; scrollbar-color: #c2cada #fff; scrollbar-width: thin; width: min(900px, calc(100vw - 2rem)); }
+    .leave-admin-dialog { background: #fff; border: 0; border-radius: 1rem; box-shadow: 0 28px 90px rgb(17 28 50 / 28%); color: inherit; margin: auto; max-height: calc(100dvh - 2rem); max-width: none; overflow: auto; padding: 0; scrollbar-color: #c2cada #fff; scrollbar-width: thin; width: min(1040px, calc(100vw - 2rem)); }
     .leave-admin-dialog::backdrop { backdrop-filter: blur(3px); background: rgb(17 28 50 / 52%); }
     .dialog-card { border-radius: inherit; box-shadow: none; padding: 1.5rem; }
     .admin-dialog-card { border-radius: inherit; box-shadow: none; display: grid; gap: 1.1rem; padding: 1.5rem; }
@@ -664,13 +620,7 @@ interface CalendarCell {
     .request-form .dialog-actions { grid-column: 2; }
     .admin-form button { border-radius: 0.65rem; font-size: 0.84rem; font-weight: 650; min-height: 2.55rem; padding: 0.58rem 0.85rem; }
     .admin-form .secondary { background: #fff; border-color: #dce1eb; color: #526078; }
-    .checkbox-label { background: #f8f9fc; border: 1px solid #edf0f5; border-radius: 0.65rem; min-height: 2.7rem; padding: 0.55rem 0.75rem; }
-    .managed-row { border-color: #edf0f5; padding: 0.8rem 0; }
-    .type-copy { display: grid; flex: 1 1 180px; gap: 0.2rem; min-width: 0; }
-    .type-copy strong { color: #26324b; font-size: 0.82rem; }
-    .type-copy small { color: #8390a4; font-size: 0.72rem; }
-    .type-status { background: #eaf8f1; border-radius: 999px; color: #21825a; font-size: 0.7rem; font-weight: 650; padding: 0.25rem 0.55rem; }
-    .type-status.is-inactive { background: #f1f3f7; color: #697386; }
+    .balance-detail { color: #8390a4; display: block; font-size: 0.72rem; margin-top: 0.15rem; }
     .calendar-controls button { border-radius: 0.6rem; color: #526078; font-size: 1.1rem; height: 2.35rem; min-width: 2.35rem; }
     .calendar-controls { align-items: center; flex-direction: row; flex: 0 0 auto; white-space: nowrap; }
     .calendar-grid { border: 1px solid #edf0f5; border-radius: 0.8rem; gap: 1px; overflow: auto; }
@@ -718,6 +668,10 @@ export class LeavesComponent implements OnInit {
   private readonly api = inject(LeavesApiService);
   readonly auth = inject(AuthService);
   readonly isManager = () => this.auth.hasPermission('leave.manage');
+  /** Types, règles de calcul et corrections de soldes (RH ou poste qui a cette responsabilité). */
+  readonly canConfigure = () => this.auth.hasPermission('leave.configure');
+  readonly seesAllBalances = () => this.isManager() || this.canConfigure();
+  readonly formatDays = formatDays;
   readonly weekdays = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 
   readonly types = signal<LeaveType[]>([]);
@@ -728,7 +682,6 @@ export class LeavesComponent implements OnInit {
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly error = signal('');
-  readonly editingType = signal<LeaveType | null>(null);
   readonly calendarYear = signal(new Date().getFullYear());
   readonly calendarMonth = signal(new Date().getMonth() + 1);
   readonly selectedYear = signal(new Date().getFullYear());
@@ -772,15 +725,8 @@ export class LeavesComponent implements OnInit {
     }),
     entitledDays: new FormControl(0, {
       nonNullable: true,
-      validators: [Validators.required, Validators.min(0), Validators.max(366)],
+      validators: [Validators.required, Validators.min(0), Validators.max(732)],
     }),
-  });
-  readonly typeForm = new FormGroup({
-    code: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-    name: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(2)] }),
-    description: new FormControl('', { nonNullable: true }),
-    isPaid: new FormControl(true, { nonNullable: true }),
-    tracksBalance: new FormControl(true, { nonNullable: true }),
   });
 
   ngOnInit(): void {
@@ -836,13 +782,14 @@ export class LeavesComponent implements OnInit {
     this.loading.set(true);
     this.error.set('');
     const manager = this.isManager();
+    const allBalances = this.seesAllBalances();
     forkJoin({
       types: this.api.listTypes(),
-      balances: manager
+      balances: allBalances
         ? this.api.listBalances(this.selectedYear())
         : this.api.myBalances(this.selectedYear()),
       requests: manager ? this.api.listRequests() : this.api.myRequests(),
-      employees: manager ? this.api.listEmployees() : of([] as LeaveEmployee[]),
+      employees: allBalances ? this.api.listEmployees() : of([] as LeaveEmployee[]),
       calendar: this.api.calendar(this.calendarYear(), this.calendarMonth()),
     }).subscribe({
       next: (result) => {
@@ -917,67 +864,6 @@ export class LeavesComponent implements OnInit {
     );
   }
 
-  saveType(): void {
-    if (this.typeForm.invalid || this.saving()) {
-      this.typeForm.markAllAsTouched();
-      return;
-    }
-    const editing = this.editingType();
-    const { code, ...values } = this.typeForm.getRawValue();
-    const request = editing
-      ? this.api.updateType(editing.id, {
-          name: values.name,
-          description: values.description,
-          isPaid: values.isPaid,
-        })
-      : this.api.createType({ code, ...values });
-    this.run(request, 'Le type de congé n’a pas pu être enregistré.', () => {
-      this.cancelTypeEdit();
-    });
-  }
-
-  editType(type: LeaveType): void {
-    this.editingType.set(type);
-    this.typeForm.reset({
-      code: type.code,
-      name: type.name,
-      description: type.description ?? '',
-      isPaid: type.isPaid,
-      tracksBalance: type.tracksBalance,
-    });
-  }
-
-  cancelTypeEdit(): void {
-    this.editingType.set(null);
-    this.typeForm.reset({
-      code: '',
-      name: '',
-      description: '',
-      isPaid: true,
-      tracksBalance: true,
-    });
-  }
-
-  setTypeActive(type: LeaveType, isActive: boolean): void {
-    this.run(
-      this.api.updateType(type.id, {
-        name: type.name,
-        description: type.description ?? '',
-        isPaid: type.isPaid,
-        isActive,
-      }),
-      'Impossible de modifier l’état du type de congé.',
-    );
-  }
-
-  deleteType(type: LeaveType): void {
-    if (!window.confirm(`Supprimer le type de congé « ${type.name} » ?`)) return;
-    this.run(
-      this.api.deleteType(type.id),
-      'Ce type ne peut pas être supprimé car il est déjà utilisé. Désactivez-le plutôt.',
-    );
-  }
-
   decide(request: LeaveRequest, decision: 'APPROVE' | 'REJECT'): void {
     const action = decision === 'APPROVE' ? 'approuver' : 'refuser';
     if (!window.confirm(`Confirmer : ${action} cette demande de congé ?`)) return;
@@ -1036,6 +922,24 @@ export class LeavesComponent implements OnInit {
     return this.calendarRequests().filter(
       (request) => request.startDate.slice(0, 10) <= date && request.endDate.slice(0, 10) >= date,
     );
+  }
+
+  /** Règle automatique du type (« 1,5 j / mois »), vide si saisie manuelle. */
+  ruleLabel(type: LeaveType): string {
+    if (!type.tracksBalance || !type.accrualMethod || type.accrualMethod === 'MANUAL') return '';
+    return `${formatDays(type.accrualDays)} / ${type.accrualMethod === 'MONTHLY' ? 'mois' : 'an'}`;
+  }
+
+  /** Détail d'un droit calculé : « 18 j acquis + 5 j reportés − 1 j ajustés » (vide s'il n'y a que l'acquis). */
+  balanceDetail(balance: LeaveBalance): string {
+    if (!this.ruleLabel(balance.leaveType)) return '';
+    const parts = [`${formatDays(balance.accruedDays)} acquis`];
+    if (balance.carriedOverDays) parts.push(`+ ${formatDays(balance.carriedOverDays)} reportés`);
+    if (balance.adjustmentDays) {
+      const sign = balance.adjustmentDays > 0 ? '+' : '−';
+      parts.push(`${sign} ${formatDays(Math.abs(balance.adjustmentDays))} ajustés`);
+    }
+    return parts.length > 1 ? parts.join(' ') : '';
   }
 
   employeeName(employee?: LeaveEmployee): string {

@@ -1,27 +1,31 @@
 import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import {
   ManagedRole,
   PermissionSummary,
   UsersApiService,
 } from '../../core/users/users-api.service';
 import { AuthService } from '../../core/auth/auth.service';
+import { PermissionGroup, groupPermissions, permissionCategoryLabel } from './permission-labels';
+import { PositionResponsibilitiesComponent } from './position-responsibilities/position-responsibilities.component';
 
-interface PermissionGroup {
-  key: string;
-  label: string;
-  permissions: PermissionSummary[];
-}
+export type RolesTab = 'roles' | 'positions';
 
 @Component({
   selector: 'app-roles',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, PositionResponsibilitiesComponent],
   templateUrl: './roles.component.html',
   styleUrl: './roles.component.scss',
 })
 export class RolesComponent implements OnInit {
   private readonly api = inject(UsersApiService);
   readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
+
+  /** ?poste=ID ouvre directement l'onglet des postes sur ce poste. */
+  readonly initialPositionId = this.route.snapshot.queryParamMap.get('poste') ?? '';
+  readonly tab = signal<RolesTab>(this.initialPositionId ? 'positions' : 'roles');
 
   @ViewChild('createDialog') private createDialog?: ElementRef<HTMLDialogElement>;
 
@@ -44,28 +48,9 @@ export class RolesComponent implements OnInit {
     const saved = [...this.savedPermissionIds()].sort();
     return current.length !== saved.length || current.some((id, index) => id !== saved[index]);
   });
-  readonly permissionGroups = computed<PermissionGroup[]>(() => {
-    const query = this.permissionSearch().trim().toLocaleLowerCase();
-    const groups = new Map<string, PermissionSummary[]>();
-
-    for (const permission of this.permissions()) {
-      const searchableText = `${permission.code} ${permission.description ?? ''}`.toLocaleLowerCase();
-      if (query && !searchableText.includes(query)) continue;
-
-      const key = permission.code.split('.')[0] || 'other';
-      const group = groups.get(key) ?? [];
-      group.push(permission);
-      groups.set(key, group);
-    }
-
-    return [...groups.entries()]
-      .sort(([first], [second]) => first.localeCompare(second))
-      .map(([key, permissions]) => ({
-        key,
-        label: this.permissionCategoryLabel(key),
-        permissions: permissions.sort((first, second) => first.code.localeCompare(second.code)),
-      }));
-  });
+  readonly permissionGroups = computed<PermissionGroup[]>(() =>
+    groupPermissions(this.permissions(), this.permissionSearch()),
+  );
 
   readonly createForm = new FormGroup({
     code: new FormControl('', {
@@ -188,22 +173,12 @@ export class RolesComponent implements OnInit {
   }
 
   permissionCategoryLabel(key: string): string {
-    const labels: Record<string, string> = {
-      accounting: 'Comptabilité',
-      certificate: 'Attestations',
-      certificates: 'Attestations',
-      employee: 'Employés',
-      employees: 'Employés',
-      leave: 'Congés',
-      leaves: 'Congés',
-      organization: 'Organisation',
-      payroll: 'Paie',
-      role: 'Rôles',
-      roles: 'Rôles',
-      user: 'Utilisateurs',
-      users: 'Utilisateurs',
-    };
-    return labels[key.toLocaleLowerCase()] ?? key.replace(/[_-]+/g, ' ');
+    return permissionCategoryLabel(key);
+  }
+
+  selectTab(tab: RolesTab): void {
+    this.tab.set(tab);
+    this.success.set('');
   }
 
   private selectRoleById(id: string): void {

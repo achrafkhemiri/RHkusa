@@ -1,6 +1,11 @@
 import 'dotenv/config';
 import { AccountCategory, PrismaClient, UserStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
+import {
+  firstAvailableUsername,
+  usernameBaseFromEmail,
+} from '../src/common/username';
+import { seedEmployeeReferenceData } from './employee-reference-data';
 
 const prisma = new PrismaClient();
 
@@ -21,7 +26,11 @@ const permissions = [
   ['employee.manage', 'Manage employee profiles, contracts and documents'],
   ['leave.read', 'View leave types, balances, requests and calendar'],
   ['leave.request', 'Submit and cancel own leave requests'],
-  ['leave.manage', 'Manage leave types, balances and request decisions'],
+  ['leave.manage', 'Review leave requests and view all balances'],
+  [
+    'leave.configure',
+    'Configure leave types, balance accrual rules and balances',
+  ],
   ['notification.read', 'View and manage own in-app notifications'],
   ['certificate.read', 'View and generate employee certificates'],
   ['certificate.manage', 'Manage certificate templates'],
@@ -89,13 +98,20 @@ const leaveTypes = [
     description: 'Congé payé déduit du solde disponible',
     isPaid: true,
     tracksBalance: true,
+    // 1,5 jour acquis à la fin de chaque mois travaillé (modifiable par les RH)
+    accrualMethod: 'MONTHLY',
+    accrualDays: 1.5,
+    accrueAtPeriodStart: false,
   },
   {
     code: 'SICK',
     name: 'Congé maladie',
-    description: 'Congé maladie suivi avec un solde manuel',
+    description: 'Congé maladie déduit du solde disponible',
     isPaid: true,
     tracksBalance: true,
+    // 3 jours par an (modifiable par les RH)
+    accrualMethod: 'ANNUAL',
+    accrualDays: 3,
   },
   {
     code: 'UNPAID',
@@ -209,11 +225,19 @@ async function seed() {
     });
   }
 
+  await seedEmployeeReferenceData(prisma);
+
   let admin = await prisma.user.findUnique({ where: { email } });
   if (!admin) {
+    const username = await firstAvailableUsername(
+      usernameBaseFromEmail(email),
+      async (candidate) =>
+        (await prisma.user.count({ where: { username: candidate } })) > 0,
+    );
     admin = await prisma.user.create({
       data: {
         email,
+        username,
         passwordHash: await argon2.hash(password),
         status: UserStatus.ACTIVE,
       },

@@ -3,7 +3,20 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
 
-export interface LeaveType {
+/** MANUAL : saisi par les RH ; MONTHLY : X jours par mois ; ANNUAL : X jours par an. */
+export type LeaveAccrualMethod = 'MANUAL' | 'MONTHLY' | 'ANNUAL';
+
+/** Règle de calcul automatique du solde d'un type de congé. */
+export interface LeaveAccrualRule {
+  accrualMethod: LeaveAccrualMethod;
+  accrualDays: number;
+  accrueAtPeriodStart: boolean;
+  prorateOnHire: boolean;
+  maxDaysPerYear: number | null;
+  carryOverMaxDays: number | null;
+}
+
+export interface LeaveType extends Partial<LeaveAccrualRule> {
   id: string;
   code: string;
   name: string;
@@ -12,6 +25,12 @@ export interface LeaveType {
   tracksBalance: boolean;
   isActive: boolean;
 }
+
+export type LeaveTypePayload = {
+  name: string;
+  description?: string;
+  isPaid: boolean;
+} & LeaveAccrualRule;
 
 export interface LeaveEmployee {
   id: string;
@@ -25,7 +44,11 @@ export interface LeaveBalance {
   employeeId: string;
   leaveTypeId: string;
   year: number;
+  /** Droit total = acquis + report + ajustement. */
   entitledDays: number;
+  accruedDays?: number;
+  carriedOverDays?: number;
+  adjustmentDays?: number;
   usedDays: number;
   employee?: LeaveEmployee;
   leaveType: LeaveType;
@@ -58,24 +81,15 @@ export class LeavesApiService {
     return this.http.get<LeaveType[]>(`${this.baseUrl}/types`);
   }
 
-  createType(payload: {
-    code: string;
-    name: string;
-    description?: string;
-    isPaid: boolean;
-    tracksBalance: boolean;
-  }): Observable<LeaveType> {
+  createType(
+    payload: LeaveTypePayload & { code: string; tracksBalance: boolean },
+  ): Observable<LeaveType> {
     return this.http.post<LeaveType>(`${this.baseUrl}/types`, payload);
   }
 
   updateType(
     id: string,
-    payload: {
-      name: string;
-      description?: string;
-      isPaid: boolean;
-      isActive?: boolean;
-    },
+    payload: Partial<LeaveTypePayload> & { isActive?: boolean },
   ): Observable<LeaveType> {
     return this.http.patch<LeaveType>(`${this.baseUrl}/types/${id}`, payload);
   }

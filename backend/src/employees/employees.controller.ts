@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Res,
   StreamableFile,
   UploadedFile,
@@ -25,8 +26,13 @@ import { RequirePermissions } from '../auth/require-permissions.decorator';
 import {
   CreateEmployeeDto,
   CreateEmploymentContractDto,
+  CreateReferenceValueDto,
+  REFERENCE_KINDS,
+  ReferenceKind,
   UpdateEmployeeDto,
   UpdateEmploymentContractDto,
+  UsernameAvailabilityQueryDto,
+  UsernameSuggestionQueryDto,
 } from './dto/employee.dto';
 import { EmployeeUpload, EmployeesService } from './employees.service';
 
@@ -64,6 +70,48 @@ export class EmployeesController {
     return this.employeesService.createEmployee(dto, user.id);
   }
 
+  /** Listes déroulantes du formulaire (niveaux, spécialités, rôles, branches...). */
+  @Get('reference-data')
+  @RequirePermissions('employee.manage')
+  referenceData() {
+    return this.employeesService.referenceData();
+  }
+
+  /** Ajoute une valeur à une liste du formulaire (ex. un nouvel établissement). */
+  @Post('reference-data/:kind')
+  @RequirePermissions('employee.manage')
+  createReferenceValue(
+    @Param('kind') kind: string,
+    @Body() dto: CreateReferenceValueDto,
+  ) {
+    if (!(REFERENCE_KINDS as readonly string[]).includes(kind)) {
+      throw new BadRequestException('Unknown reference list');
+    }
+    return this.employeesService.createReferenceValue(
+      kind as ReferenceKind,
+      dto,
+    );
+  }
+
+  /** Nom d'utilisateur proposé à partir du nom et du prénom (nom.prenom). */
+  @Get('username-suggestion')
+  @RequirePermissions('employee.manage')
+  suggestUsername(@Query() query: UsernameSuggestionQueryDto) {
+    return this.employeesService.suggestUsername(
+      query.firstName,
+      query.lastName,
+    );
+  }
+
+  @Get('username-availability')
+  @RequirePermissions('employee.manage')
+  usernameAvailability(@Query() query: UsernameAvailabilityQueryDto) {
+    return this.employeesService.usernameAvailability(
+      query.username,
+      query.employeeId,
+    );
+  }
+
   @Get(':employeeId')
   @RequirePermissions('employee.read')
   getProfile(
@@ -89,8 +137,11 @@ export class EmployeesController {
 
   @Delete(':employeeId')
   @RequirePermissions('employee.manage')
-  deleteEmployee(@Param('employeeId', new ParseUUIDPipe()) employeeId: string) {
-    return this.employeesService.deleteEmployee(employeeId);
+  deleteEmployee(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.employeesService.deleteEmployee(employeeId, user.id);
   }
 
   @Get(':employeeId/history')

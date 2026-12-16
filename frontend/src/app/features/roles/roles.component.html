@@ -32,6 +32,14 @@
     </div>
   }
 
+  <nav class="tabs" role="tablist" aria-label="Sections des accès">
+    <button type="button" role="tab" class="tab" [class.tab-active]="tab() === 'roles'" [attr.aria-selected]="tab() === 'roles'" (click)="selectTab('roles')">Rôles</button>
+    <button type="button" role="tab" class="tab" [class.tab-active]="tab() === 'positions'" [attr.aria-selected]="tab() === 'positions'" (click)="selectTab('positions')">Postes et responsabilités</button>
+  </nav>
+
+  @if (tab() === 'positions') {
+    <app-position-responsibilities [roles]="roles()" [permissions]="permissions()" [initialPositionId]="initialPositionId" />
+  } @else {
   <section class="summary-grid" aria-label="Résumé des rôles et permissions">
     <article class="summary-card">
       <span class="summary-icon icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 19 7v5c0 4.2-2.8 7-7 8.5C7.8 19 5 16.2 5 12V7l7-3.5Z" /><path d="M9 12h6" /></svg></span>
@@ -130,6 +138,7 @@
       </footer>
     }
   </section>
+  }
 
   @if (auth.hasPermission('role.create')) {
     <dialog #createDialog class="create-dialog" id="create-role-dialog" aria-labelledby="create-role-title" (close)="onCreateDialogClosed()" (click)="onCreateDialogBackdropClick($event)">

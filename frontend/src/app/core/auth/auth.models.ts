@@ -3,6 +3,8 @@ export interface AuthenticatedUser {
   email: string;
   roles: string[];
   permissions: string[];
+  /** Poste de l'employé lié : ses droits s'ajoutent à ceux des rôles. */
+  position?: { id: string; title: string } | null;
 }
 
 export interface AuthResponse {
@@ -11,6 +13,7 @@ export interface AuthResponse {
 }
 
 export interface LoginCredentials {
-  email: string;
+  /** Nom d'utilisateur ou adresse e-mail. */
+  identifier: string;
   password: string;
 }

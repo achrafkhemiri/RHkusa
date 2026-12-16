@@ -1,5 +1,7 @@
 import { EmploymentContractStatus, EmployeeStatus } from '@prisma/client';
 import {
+  ArrayUnique,
+  IsArray,
   IsDateString,
   IsEmail,
   IsEnum,
@@ -14,53 +16,140 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { USERNAME_MAX_LENGTH, USERNAME_PATTERN } from '../../common/username';
 
 const CONTRACT_TYPES = ['CDI', 'CDD', 'INTERNSHIP', 'FREELANCE', 'OTHER'];
 
+/** Code date « AAAA-MM-JJ ». */
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+/** CIN tunisienne : 8 chiffres (même règle que kusa-erp). */
+export const CIN_PATTERN = /^\d{8}$/;
+/** Téléphone : chiffres uniquement, 8 à 15, avec un « + » facultatif au début. */
+export const PHONE_PATTERN = /^\+?\d{8,15}$/;
+
+/**
+ * Création d'une fiche employé, sur le modèle du formulaire kusa-erp.
+ * Crée aussi le compte de connexion (nom d'utilisateur + rôle).
+ */
 export class CreateEmployeeDto {
+  // ── Informations personnelles ──
   @IsString()
-  @Matches(/^[A-Z0-9][A-Z0-9_-]*$/)
-  employeeNumber!: string;
+  @MinLength(1)
+  @MaxLength(100)
+  lastName!: string;
 
   @IsString()
   @MinLength(1)
   @MaxLength(100)
   firstName!: string;
 
+  /** Facultatif : généré à partir du nom et du prénom s'il n'est pas fourni. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(USERNAME_MAX_LENGTH)
+  @Matches(USERNAME_PATTERN, {
+    message:
+      'Le nom d’utilisateur ne peut contenir que des minuscules, des chiffres et les séparateurs . _ -',
+  })
+  username?: string;
+
+  @IsDateString()
+  @Matches(DATE_ONLY)
+  birthDate!: string;
+
+  @IsString()
+  @Matches(CIN_PATTERN, {
+    message: 'Le CIN doit contenir exactement 8 chiffres',
+  })
+  cin!: string;
+
   @IsString()
   @MinLength(1)
-  @MaxLength(100)
-  lastName!: string;
+  @MaxLength(500)
+  address!: string;
 
-  @IsOptional()
   @IsEmail()
   @MaxLength(254)
-  email?: string | null;
+  email!: string;
 
-  @IsOptional()
   @IsString()
-  @MaxLength(40)
-  phone?: string | null;
+  @Matches(PHONE_PATTERN, {
+    message: 'Le téléphone doit contenir 8 à 15 chiffres',
+  })
+  phone!: string;
+
+  // ── Formation ──
+  @IsOptional()
+  @IsUUID('4')
+  degreeLevelId?: string | null;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  address?: string | null;
+  @IsUUID('4')
+  degreeNameId?: string | null;
 
   @IsOptional()
+  @IsUUID('4')
+  institutionId?: string | null;
+
+  // ── Compte ──
+  @IsUUID('4')
+  roleId!: string;
+
+  // ── Compétences ──
+  @IsOptional()
+  @IsUUID('4')
+  skillDomainId?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  skillCategoryIds?: string[];
+
+  // ── Informations professionnelles ──
   @IsDateString()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  hiredAt?: string | null;
+  @Matches(DATE_ONLY)
+  hiredAt!: string;
+
+  @IsUUID('4')
+  experienceId!: string;
+
+  @IsUUID('4')
+  contractTypeId!: string;
+
+  @IsUUID('4')
+  positionId!: string;
 
   @IsOptional()
   @IsUUID('4')
-  userId?: string | null;
+  qualificationId?: string | null;
+
+  // ── Affectation ──
+  @IsOptional()
+  @IsUUID('4')
+  branchId?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  departmentIds?: string[];
 
   @IsOptional()
   @IsUUID('4')
-  positionId?: string | null;
+  primaryDepartmentId?: string | null;
+
+  /** Facultatif : généré automatiquement (EMP-0001, EMP-0002...). */
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Z0-9][A-Z0-9_-]*$/)
+  employeeNumber?: string;
 }
 
+/**
+ * Modification : tous les champs sont facultatifs.
+ * Les champs obligatoires à la création ne peuvent pas être vidés (null refusé par le service).
+ */
 export class UpdateEmployeeDto {
   @IsOptional()
   @IsString()
@@ -71,13 +160,40 @@ export class UpdateEmployeeDto {
   @IsString()
   @MinLength(1)
   @MaxLength(100)
-  firstName?: string;
+  lastName?: string;
 
   @IsOptional()
   @IsString()
   @MinLength(1)
   @MaxLength(100)
-  lastName?: string;
+  firstName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(USERNAME_MAX_LENGTH)
+  @Matches(USERNAME_PATTERN, {
+    message:
+      'Le nom d’utilisateur ne peut contenir que des minuscules, des chiffres et les séparateurs . _ -',
+  })
+  username?: string;
+
+  @IsOptional()
+  @IsDateString()
+  @Matches(DATE_ONLY)
+  birthDate?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(CIN_PATTERN, {
+    message: 'Le CIN doit contenir exactement 8 chiffres',
+  })
+  cin?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  address?: string | null;
 
   @IsOptional()
   @IsEmail()
@@ -86,30 +202,124 @@ export class UpdateEmployeeDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(40)
+  @Matches(PHONE_PATTERN, {
+    message: 'Le téléphone doit contenir 8 à 15 chiffres',
+  })
   phone?: string | null;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  address?: string | null;
+  @IsUUID('4')
+  degreeLevelId?: string | null;
+
+  @IsOptional()
+  @IsUUID('4')
+  degreeNameId?: string | null;
+
+  @IsOptional()
+  @IsUUID('4')
+  institutionId?: string | null;
+
+  @IsOptional()
+  @IsUUID('4')
+  roleId?: string;
+
+  @IsOptional()
+  @IsUUID('4')
+  skillDomainId?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  skillCategoryIds?: string[];
 
   @IsOptional()
   @IsDateString()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @Matches(DATE_ONLY)
   hiredAt?: string | null;
 
   @IsOptional()
   @IsUUID('4')
-  userId?: string | null;
+  experienceId?: string | null;
+
+  @IsOptional()
+  @IsUUID('4')
+  contractTypeId?: string | null;
 
   @IsOptional()
   @IsUUID('4')
   positionId?: string | null;
 
   @IsOptional()
+  @IsUUID('4')
+  qualificationId?: string | null;
+
+  @IsOptional()
+  @IsUUID('4')
+  branchId?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  departmentIds?: string[];
+
+  @IsOptional()
+  @IsUUID('4')
+  primaryDepartmentId?: string | null;
+
+  @IsOptional()
   @IsEnum(EmployeeStatus)
   status?: EmployeeStatus;
+}
+
+/** Listes déroulantes du formulaire que l'on peut compléter depuis l'application. */
+export const REFERENCE_KINDS = [
+  'degreeLevels',
+  'degreeNames',
+  'institutions',
+  'skillDomains',
+  'skillCategories',
+  'experiences',
+  'contractTypes',
+  'qualifications',
+] as const;
+export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
+
+export class CreateReferenceValueDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  label!: string;
+
+  /** Obligatoire pour une spécialité (skillCategories) : le domaine auquel elle appartient. */
+  @IsOptional()
+  @IsUUID('4')
+  skillDomainId?: string;
+}
+
+export class UsernameSuggestionQueryDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  firstName!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  lastName!: string;
+}
+
+export class UsernameAvailabilityQueryDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(USERNAME_MAX_LENGTH)
+  username!: string;
+
+  /** Fiche en cours de modification : son propre nom d'utilisateur reste « disponible ». */
+  @IsOptional()
+  @IsUUID('4')
+  employeeId?: string;
 }
 
 export class CreateEmploymentContractDto {

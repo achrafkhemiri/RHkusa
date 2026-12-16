@@ -9,6 +9,7 @@ import type { JwtPayload } from 'jsonwebtoken';
 import { Request } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from './auth.types';
+import { toAuthenticatedUser, userAccessInclude } from './user-access';
 
 type AuthenticatedRequest = Request & { user?: AuthenticatedUser };
 
@@ -54,37 +55,15 @@ export class AccessTokenGuard implements CanActivate {
 
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      include: {
-        roles: {
-          include: {
-            role: {
-              include: {
-                permissions: { include: { permission: true } },
-              },
-            },
-          },
-        },
-      },
+      include: userAccessInclude,
     });
 
     if (!user || user.status !== 'ACTIVE') {
       throw new UnauthorizedException('User is inactive or does not exist');
     }
 
-    const permissions = new Set<string>();
-    const roles = user.roles.map(({ role }) => {
-      role.permissions.forEach(({ permission }) =>
-        permissions.add(permission.code),
-      );
-      return role.code;
-    });
-
-    request.user = {
-      id: user.id,
-      email: user.email,
-      roles,
-      permissions: [...permissions],
-    };
+    // Droits du rôle + droits du poste occupé (voir user-access.ts).
+    request.user = toAuthenticatedUser(user);
 
     return true;
   }

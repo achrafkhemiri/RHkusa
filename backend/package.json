@@ -21,7 +21,11 @@
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:studio": "prisma studio",
-    "db:seed": "ts-node prisma/seed.ts"
+    "db:seed": "ts-node prisma/seed.ts",
+    "db:backfill-usernames": "ts-node prisma/backfill-usernames.ts",
+    "db:seed-employee-references": "ts-node prisma/employee-reference-data.ts",
+    "db:remove-organization-codes": "ts-node prisma/remove-organization-codes.ts",
+    "db:leave-accrual": "ts-node prisma/leave-accrual-setup.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

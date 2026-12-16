@@ -17,6 +17,13 @@ enum EmployeeStatus {
   INACTIVE
 }
 
+/// Calcul automatique du solde d'un type de congé.
+enum LeaveAccrualMethod {
+  MANUAL // solde saisi par les RH
+  MONTHLY // X jours acquis chaque mois (ex. 1,5 ou 2,2)
+  ANNUAL // X jours acquis par an (ex. maladie 3 jours)
+}
+
 enum LeaveRequestStatus {
   PENDING
   APPROVED
@@ -99,6 +106,8 @@ enum LegalDeadlineStatus {
 model User {
   id                     String              @id @default(uuid()) @map("_id")
   email                  String              @unique
+  // Nom d'utilisateur de connexion (généré à partir du nom et du prénom pour un employé)
+  username               String              @unique
   passwordHash           String
   status                 UserStatus          @default(ACTIVE)
   roles                  UserRole[]
@@ -133,12 +142,13 @@ model Role {
 }
 
 model Permission {
-  id          String           @id @default(uuid()) @map("_id")
-  code        String           @unique
+  id          String               @id @default(uuid()) @map("_id")
+  code        String               @unique
   description String?
   roles       RolePermission[]
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  positions   PositionPermission[]
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
 }
 
 model UserRole {
@@ -162,33 +172,57 @@ model RolePermission {
 }
 
 model Employee {
-  id             String               @id @default(uuid()) @map("_id")
-  employeeNumber String               @unique
-  firstName      String
-  lastName       String
-  email          String?
-  phone          String?
-  address        String?
-  status         EmployeeStatus       @default(ACTIVE)
-  hiredAt        DateTime?
-  userId         String?              @unique
-  positionId     String?
-  user           User?                @relation(fields: [userId], references: [id])
-  position       Position?            @relation(fields: [positionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  leaveRequests  LeaveRequest[]
-  leaveBalances  LeaveBalance[]
-  contracts      EmploymentContract[]
-  documents      EmployeeDocument[]
-  history        EmployeeHistory[]
-  salarySettings SalarySetting[]
-  payrollEntries PayrollEntry[]
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
+  id              String                  @id @default(uuid()) @map("_id")
+  employeeNumber  String                  @unique
+  // ── Informations personnelles ──
+  firstName       String
+  lastName        String
+  birthDate       DateTime?
+  cin             String?
+  email           String?
+  phone           String?
+  address         String?
+  status          EmployeeStatus          @default(ACTIVE)
+  // ── Formation ──
+  degreeLevelId   String?
+  degreeNameId    String?
+  institutionId   String?
+  // ── Compétences ──
+  skillDomainId   String?
+  // ── Informations professionnelles ──
+  hiredAt         DateTime?
+  experienceId    String?
+  contractTypeId  String?
+  qualificationId String?
+  userId          String?                 @unique
+  positionId      String?
+  // ── Affectation ──
+  branchId        String?
+  user            User?                   @relation(fields: [userId], references: [id])
+  position        Position?               @relation(fields: [positionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  degreeLevel     DegreeLevel?            @relation(fields: [degreeLevelId], references: [id])
+  degreeName      DegreeName?             @relation(fields: [degreeNameId], references: [id])
+  institution     Institution?            @relation(fields: [institutionId], references: [id])
+  skillDomain     SkillDomain?            @relation(fields: [skillDomainId], references: [id])
+  experience      Experience?             @relation(fields: [experienceId], references: [id])
+  contractType    ContractType?           @relation(fields: [contractTypeId], references: [id])
+  qualification   Qualification?          @relation(fields: [qualificationId], references: [id])
+  branch          Branch?                 @relation(fields: [branchId], references: [id])
+  departments     EmployeeDepartment[]
+  skillCategories EmployeeSkillCategory[]
+  leaveRequests   LeaveRequest[]
+  leaveBalances   LeaveBalance[]
+  contracts       EmploymentContract[]
+  documents       EmployeeDocument[]
+  history         EmployeeHistory[]
+  salarySettings  SalarySetting[]
+  payrollEntries  PayrollEntry[]
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
 }
 
 model Company {
   id          String       @id @default(uuid()) @map("_id")
-  code        String       @unique
   name        String
   address     String?
   phone       String?
@@ -198,39 +232,149 @@ model Company {
   updatedAt   DateTime     @updatedAt
 }
 
+/// Facultative : un département peut dépendre directement de l'entreprise.
 model Branch {
   id          String       @id @default(uuid()) @map("_id")
-  code        String
   name        String
   address     String?
   companyId   String
   company     Company      @relation(fields: [companyId], references: [id])
   departments Department[]
+  employees   Employee[]
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
-  @@unique([companyId, code])
+  @@index([companyId])
 }
 
+/// Entreprise -> (Branche facultative) -> Département -> Équipe -> Poste.
 model Department {
+  id                  String               @id @default(uuid()) @map("_id")
+  name                String
+  companyId           String
+  branchId            String?
+  company             Company              @relation(fields: [companyId], references: [id])
+  branch              Branch?              @relation(fields: [branchId], references: [id])
+  teams               Team[]
+  positions           Position[]
+  employeeAssignments EmployeeDepartment[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  @@index([companyId, branchId])
+}
+
+// ─── Affectations et référentiels du dossier employé ─────────────────────────
+
+model EmployeeDepartment {
+  id           String     @id @default(uuid()) @map("_id")
+  employeeId   String
+  departmentId String
+  isPrimary    Boolean    @default(false)
+  employee     Employee   @relation(fields: [employeeId], references: [id])
+  department   Department @relation(fields: [departmentId], references: [id])
+  assignedAt   DateTime   @default(now())
+
+  @@unique([employeeId, departmentId])
+  @@index([departmentId])
+}
+
+model EmployeeSkillCategory {
+  id              String        @id @default(uuid()) @map("_id")
+  employeeId      String
+  skillCategoryId String
+  employee        Employee      @relation(fields: [employeeId], references: [id])
+  skillCategory   SkillCategory @relation(fields: [skillCategoryId], references: [id])
+
+  @@unique([employeeId, skillCategoryId])
+  @@index([skillCategoryId])
+}
+
+// Niveau d'études (Bac, Licence, Master, Ingénieur, Doctorat...)
+model DegreeLevel {
   id        String     @id @default(uuid()) @map("_id")
-  code      String
-  name      String
-  companyId String
-  branchId  String?
-  company   Company    @relation(fields: [companyId], references: [id])
-  branch    Branch?    @relation(fields: [branchId], references: [id])
-  teams     Team[]
-  positions Position[]
+  label     String     @unique
+  isActive  Boolean    @default(true)
+  employees Employee[]
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
+}
 
-  @@unique([companyId, code])
+// Spécialité du diplôme (Génie logiciel, Gestion des ressources humaines...)
+model DegreeName {
+  id        String     @id @default(uuid()) @map("_id")
+  label     String     @unique
+  isActive  Boolean    @default(true)
+  employees Employee[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+// Établissement d'enseignement
+model Institution {
+  id        String     @id @default(uuid()) @map("_id")
+  label     String     @unique
+  isActive  Boolean    @default(true)
+  employees Employee[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+// Domaine de compétences (Informatique, Gestion...)
+model SkillDomain {
+  id              String          @id @default(uuid()) @map("_id")
+  label           String          @unique
+  isActive        Boolean         @default(true)
+  skillCategories SkillCategory[]
+  employees       Employee[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+}
+
+// Spécialité de compétences, rattachée à un domaine (Développement web, Paie...)
+model SkillCategory {
+  id            String                  @id @default(uuid()) @map("_id")
+  label         String                  @unique
+  isActive      Boolean                 @default(true)
+  skillDomainId String?
+  skillDomain   SkillDomain?            @relation(fields: [skillDomainId], references: [id])
+  employees     EmployeeSkillCategory[]
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+}
+
+// Niveau d'expérience (Débutant, Junior, Confirmé, Senior)
+model Experience {
+  id        String     @id @default(uuid()) @map("_id")
+  label     String     @unique
+  isActive  Boolean    @default(true)
+  employees Employee[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+// Type de contrat de l'employé (CDI, CDD, SIVP...)
+model ContractType {
+  id        String     @id @default(uuid()) @map("_id")
+  label     String     @unique
+  isActive  Boolean    @default(true)
+  employees Employee[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+// Qualification professionnelle (Technicien, Cadre...)
+model Qualification {
+  id        String     @id @default(uuid()) @map("_id")
+  label     String     @unique
+  isActive  Boolean    @default(true)
+  employees Employee[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
 }
 
 model Team {
   id           String     @id @default(uuid()) @map("_id")
-  code         String
   name         String
   departmentId String
   department   Department @relation(fields: [departmentId], references: [id])
@@ -238,25 +382,39 @@ model Team {
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
-  @@unique([departmentId, code])
+  @@index([departmentId])
 }
 
 model Position {
-  id               String     @id @default(uuid()) @map("_id")
-  code             String
+  id               String               @id @default(uuid()) @map("_id")
   title            String
   departmentId     String
   teamId           String?
   parentPositionId String?
-  department       Department @relation(fields: [departmentId], references: [id])
-  team             Team?      @relation(fields: [teamId], references: [id])
-  parentPosition   Position?  @relation("PositionHierarchy", fields: [parentPositionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  childPositions   Position[] @relation("PositionHierarchy")
+  department       Department           @relation(fields: [departmentId], references: [id])
+  team             Team?                @relation(fields: [teamId], references: [id])
+  parentPosition   Position?            @relation("PositionHierarchy", fields: [parentPositionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  childPositions   Position[]           @relation("PositionHierarchy")
   employees        Employee[]
-  createdAt        DateTime   @default(now())
-  updatedAt        DateTime   @updatedAt
+  /// Responsabilités (missions) du poste, affichées dans le dossier de l'employé.
+  responsibilities String[]
+  /// Droits accordés par le poste, en plus de ceux du rôle de l'utilisateur.
+  permissions      PositionPermission[]
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
 
-  @@unique([departmentId, code])
+  @@index([departmentId, teamId])
+}
+
+/// Droit accordé à tous les employés actifs qui occupent ce poste.
+model PositionPermission {
+  id           String     @id @default(uuid()) @map("_id")
+  positionId   String
+  permissionId String
+  position     Position   @relation(fields: [positionId], references: [id])
+  permission   Permission @relation(fields: [permissionId], references: [id])
+
+  @@unique([positionId, permissionId])
 }
 
 model RefreshToken {
@@ -270,30 +428,47 @@ model RefreshToken {
 }
 
 model LeaveType {
-  id            String         @id @default(uuid()) @map("_id")
-  code          String         @unique
-  name          String
-  description   String?
-  isPaid        Boolean        @default(true)
-  tracksBalance Boolean        @default(true)
-  isActive      Boolean        @default(true)
-  requests      LeaveRequest[]
-  balances      LeaveBalance[]
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  id                  String             @id @default(uuid()) @map("_id")
+  code                String             @unique
+  name                String
+  description         String?
+  isPaid              Boolean            @default(true)
+  tracksBalance       Boolean            @default(true)
+  isActive            Boolean            @default(true)
+  // ── Règle d'acquisition du solde ──
+  accrualMethod       LeaveAccrualMethod @default(MANUAL)
+  // Jours acquis par mois (MONTHLY) ou par an (ANNUAL)
+  accrualDays         Float              @default(0)
+  // Crédités au début (true) ou à la fin (false) de chaque mois / année
+  accrueAtPeriodStart Boolean            @default(true)
+  // ANNUAL : au prorata des mois restants l'année d'embauche
+  prorateOnHire       Boolean            @default(true)
+  // Plafond des jours acquis sur une année (null = sans plafond)
+  maxDaysPerYear      Float?
+  // Report maximal du reliquat de l'année précédente (null = pas de report)
+  carryOverMaxDays    Float?
+  requests            LeaveRequest[]
+  balances            LeaveBalance[]
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
 }
 
 model LeaveBalance {
-  id           String    @id @default(uuid()) @map("_id")
-  employeeId   String
-  leaveTypeId  String
-  year         Int
-  entitledDays Int
-  usedDays     Int       @default(0)
-  employee     Employee  @relation(fields: [employeeId], references: [id])
-  leaveType    LeaveType @relation(fields: [leaveTypeId], references: [id])
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id              String    @id @default(uuid()) @map("_id")
+  employeeId      String
+  leaveTypeId     String
+  year            Int
+  // Droit total = acquis + report + ajustement
+  entitledDays    Float
+  accruedDays     Float     @default(0)
+  carriedOverDays Float     @default(0)
+  // Correction manuelle des RH (peut être négative)
+  adjustmentDays  Float     @default(0)
+  usedDays        Int       @default(0)
+  employee        Employee  @relation(fields: [employeeId], references: [id])
+  leaveType       LeaveType @relation(fields: [leaveTypeId], references: [id])
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@unique([employeeId, leaveTypeId, year])
 }

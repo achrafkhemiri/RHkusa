@@ -9,10 +9,16 @@ import * as argon2 from 'argon2';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import {
+  firstAvailableUsername,
+  normalizeUsername,
+  usernameBaseFromEmail,
+} from '../common/username';
 
 const userListSelect = {
   id: true,
   email: true,
+  username: true,
   status: true,
   createdAt: true,
   updatedAt: true,
@@ -36,6 +42,7 @@ export class UsersService {
     return users.map((user) => ({
       id: user.id,
       email: user.email,
+      username: user.username,
       status: user.status,
       roles: user.roles.map(({ role }) => role),
       createdAt: user.createdAt,
@@ -47,11 +54,18 @@ export class UsersService {
     const email = dto.email.trim().toLowerCase();
     const roleIds = dto.roleIds ?? [];
     await this.ensureRolesExist(roleIds);
+    const username = dto.username
+      ? normalizeUsername(dto.username)
+      : await firstAvailableUsername(
+          usernameBaseFromEmail(email),
+          (candidate) => this.usernameTaken(candidate),
+        );
 
     try {
       const user = await this.prisma.user.create({
         data: {
           email,
+          username,
           passwordHash: await argon2.hash(dto.password),
           roles: {
             create: roleIds.map((roleId) => ({
@@ -68,7 +82,9 @@ export class UsersService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException('A user with this email already exists');
+        throw new ConflictException(
+          'A user with this email or username already exists',
+        );
       }
       throw error;
     }
@@ -138,6 +154,9 @@ export class UsersService {
           where: { id },
           data: {
             ...(dto.email ? { email: dto.email.trim().toLowerCase() } : {}),
+            ...(dto.username
+              ? { username: normalizeUsername(dto.username) }
+              : {}),
             ...(passwordHash ? { passwordHash } : {}),
             ...(dto.status ? { status: dto.status } : {}),
             ...(roleIds
@@ -179,7 +198,9 @@ export class UsersService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException('A user with this email already exists');
+        throw new ConflictException(
+          'A user with this email or username already exists',
+        );
       }
       throw error;
     }
@@ -191,6 +212,10 @@ export class UsersService {
     }
 
     return this.update(id, { status: UserStatus.INACTIVE }, actorId);
+  }
+
+  private async usernameTaken(username: string): Promise<boolean> {
+    return (await this.prisma.user.count({ where: { username } })) > 0;
   }
 
   private async ensureRolesExist(roleIds: string[]): Promise<void> {
@@ -214,6 +239,7 @@ export class UsersService {
     return {
       id: user.id,
       email: user.email,
+      username: user.username,
       status: user.status,
       roles: user.roles.map(({ role }) => role),
       createdAt: user.createdAt,

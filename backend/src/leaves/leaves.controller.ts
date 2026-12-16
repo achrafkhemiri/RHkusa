@@ -17,7 +17,10 @@ import { AccessTokenGuard } from '../auth/access-token.guard';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
-import { RequirePermissions } from '../auth/require-permissions.decorator';
+import {
+  RequireAnyPermission,
+  RequirePermissions,
+} from '../auth/require-permissions.decorator';
 import {
   CreateLeaveRequestDto,
   CreateLeaveTypeDto,
@@ -36,18 +39,19 @@ export class LeavesController {
   @RequirePermissions('leave.read')
   types(@CurrentUser() user: AuthenticatedUser) {
     return this.leavesService.listTypes(
-      user.permissions.includes('leave.manage'),
+      user.permissions.includes('leave.manage') ||
+        user.permissions.includes('leave.configure'),
     );
   }
 
   @Post('types')
-  @RequirePermissions('leave.manage')
+  @RequirePermissions('leave.configure')
   createType(@Body() dto: CreateLeaveTypeDto) {
     return this.leavesService.createType(dto);
   }
 
   @Patch('types/:id')
-  @RequirePermissions('leave.manage')
+  @RequirePermissions('leave.configure')
   updateType(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateLeaveTypeDto,
@@ -56,13 +60,13 @@ export class LeavesController {
   }
 
   @Delete('types/:id')
-  @RequirePermissions('leave.manage')
+  @RequirePermissions('leave.configure')
   deleteType(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.leavesService.deleteType(id);
   }
 
   @Get('employees')
-  @RequirePermissions('leave.manage')
+  @RequireAnyPermission('leave.manage', 'leave.configure')
   employees() {
     return this.leavesService.listEmployees();
   }
@@ -82,7 +86,7 @@ export class LeavesController {
   }
 
   @Get('balances')
-  @RequirePermissions('leave.manage')
+  @RequireAnyPermission('leave.manage', 'leave.configure')
   balances(
     @Query(
       'year',
@@ -95,7 +99,7 @@ export class LeavesController {
   }
 
   @Put('balances')
-  @RequirePermissions('leave.manage')
+  @RequirePermissions('leave.configure')
   setBalance(@Body() dto: SetLeaveBalanceDto) {
     return this.leavesService.setBalance(dto);
   }

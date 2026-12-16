@@ -3,9 +3,9 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
 
+/** Hiérarchie : Entreprise -> (Branche facultative) -> Département -> Équipe -> Poste. */
 export interface Company {
   id: string;
-  code: string;
   name: string;
   address?: string | null;
   phone?: string | null;
@@ -13,7 +13,6 @@ export interface Company {
 
 export interface Branch {
   id: string;
-  code: string;
   name: string;
   address?: string | null;
   companyId: string;
@@ -22,7 +21,6 @@ export interface Branch {
 
 export interface Department {
   id: string;
-  code: string;
   name: string;
   companyId: string;
   branchId?: string | null;
@@ -32,7 +30,6 @@ export interface Department {
 
 export interface Team {
   id: string;
-  code: string;
   name: string;
   departmentId: string;
   department: { id: string; name: string };
@@ -40,7 +37,6 @@ export interface Team {
 
 export interface Position {
   id: string;
-  code: string;
   title: string;
   departmentId: string;
   teamId?: string | null;
@@ -49,6 +45,9 @@ export interface Position {
   team?: { id: string; name: string } | null;
   parentPosition?: { id: string; title: string } | null;
   employees: { id: string; firstName: string; lastName: string }[];
+  /** Missions du poste (gérées dans Rôles et permissions). */
+  responsibilities?: string[];
+  _count?: { permissions: number };
 }
 
 export interface Employee {
@@ -57,10 +56,17 @@ export interface Employee {
   firstName: string;
   lastName: string;
   status: 'ACTIVE' | 'INACTIVE';
-  hiredAt?: string | null;
-  userId?: string | null;
+  branchId?: string | null;
   positionId?: string | null;
-  position?: { id: string; code: string; title: string } | null;
+  position?: {
+    id: string;
+    title: string;
+    departmentId: string;
+    teamId?: string | null;
+    department: { id: string; name: string };
+    team?: { id: string; name: string } | null;
+  } | null;
+  departments?: { isPrimary: boolean; department: { id: string; name: string } }[];
 }
 
 export interface OrganizationChart {
@@ -72,6 +78,36 @@ export interface OrganizationChart {
   employees: Employee[];
 }
 
+export interface CompanyPayload {
+  name: string;
+  address?: string | null;
+  phone?: string | null;
+}
+
+export interface BranchPayload {
+  companyId: string;
+  name: string;
+  address?: string | null;
+}
+
+export interface DepartmentPayload {
+  companyId: string;
+  branchId?: string | null;
+  name: string;
+}
+
+export interface TeamPayload {
+  departmentId: string;
+  name: string;
+}
+
+export interface PositionPayload {
+  departmentId: string;
+  teamId?: string | null;
+  parentPositionId?: string | null;
+  title: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class OrganizationApiService {
   private readonly http = inject(HttpClient);
@@ -81,89 +117,54 @@ export class OrganizationApiService {
     return this.http.get<OrganizationChart>(`${this.baseUrl}/org-chart`);
   }
 
-  createCompany(payload: {
-    code: string;
-    name: string;
-    address?: string;
-    phone?: string;
-  }): Observable<Company> {
+  createCompany(payload: CompanyPayload): Observable<Company> {
     return this.http.post<Company>(`${this.baseUrl}/companies`, payload);
   }
 
-  createBranch(payload: {
-    companyId: string;
-    code: string;
-    name: string;
-    address?: string;
-  }): Observable<Branch> {
+  createBranch(payload: BranchPayload): Observable<Branch> {
     return this.http.post<Branch>(`${this.baseUrl}/branches`, payload);
   }
 
-  createDepartment(payload: {
-    companyId: string;
-    branchId?: string;
-    code: string;
-    name: string;
-  }): Observable<Department> {
+  createDepartment(payload: DepartmentPayload): Observable<Department> {
     return this.http.post<Department>(`${this.baseUrl}/departments`, payload);
   }
 
-  createTeam(payload: {
-    departmentId: string;
-    code: string;
-    name: string;
-  }): Observable<Team> {
+  createTeam(payload: TeamPayload): Observable<Team> {
     return this.http.post<Team>(`${this.baseUrl}/teams`, payload);
   }
 
-  createPosition(payload: {
-    departmentId: string;
-    teamId?: string;
-    parentPositionId?: string;
-    code: string;
-    title: string;
-  }): Observable<Position> {
+  createPosition(payload: PositionPayload): Observable<Position> {
     return this.http.post<Position>(`${this.baseUrl}/positions`, payload);
   }
 
-  createEmployee(payload: {
-    employeeNumber: string;
-    firstName: string;
-    lastName: string;
-    hiredAt?: string;
-    positionId?: string;
-  }): Observable<Employee> {
-    return this.http.post<Employee>(`${this.baseUrl}/employees`, payload);
-  }
-
-  assignEmployeePosition(
-    employeeId: string,
-    positionId: string | null,
-  ): Observable<Employee> {
-    return this.http.patch<Employee>(
-      `${this.baseUrl}/employees/${employeeId}/position`,
-      { positionId },
-    );
-  }
-
-  updateCompany(id: string, payload: { code: string; name: string; address?: string; phone?: string }) {
+  updateCompany(id: string, payload: Partial<CompanyPayload>): Observable<Company> {
     return this.http.patch<Company>(`${this.baseUrl}/companies/${id}`, payload);
   }
 
-  updateBranch(id: string, payload: { code: string; name: string; address?: string }) {
+  updateBranch(id: string, payload: { name?: string; address?: string | null }): Observable<Branch> {
     return this.http.patch<Branch>(`${this.baseUrl}/branches/${id}`, payload);
   }
 
-  updateDepartment(id: string, payload: { code: string; name: string }) {
+  updateDepartment(id: string, payload: { name: string }): Observable<Department> {
     return this.http.patch<Department>(`${this.baseUrl}/departments/${id}`, payload);
   }
 
-  updateTeam(id: string, payload: { code: string; name: string }) {
+  updateTeam(id: string, payload: { name: string }): Observable<Team> {
     return this.http.patch<Team>(`${this.baseUrl}/teams/${id}`, payload);
   }
 
-  updatePosition(id: string, payload: { code: string; title: string }) {
+  updatePosition(
+    id: string,
+    payload: { title?: string; teamId?: string | null; parentPositionId?: string | null },
+  ): Observable<Position> {
     return this.http.patch<Position>(`${this.baseUrl}/positions/${id}`, payload);
+  }
+
+  /** Affecte un poste : le département (et la branche) du poste sont repris dans le dossier employé. */
+  assignEmployeePosition(employeeId: string, positionId: string): Observable<Employee> {
+    return this.http.patch<Employee>(`${this.baseUrl}/employees/${employeeId}/position`, {
+      positionId,
+    });
   }
 
   deleteCompany(id: string): Observable<unknown> {

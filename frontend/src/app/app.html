@@ -59,7 +59,7 @@
       <header class="topbar">
         <div>
           <span class="topbar-label">Connecté en tant que</span>
-          <strong>{{ user.email }}</strong>
+          <strong>{{ user.email }}</strong>@if (user.position) { <span class="topbar-position"> · {{ user.position.title }}</span> }
         </div>
         @if (hasPermission('notification.read')) {
           <app-notification-center />

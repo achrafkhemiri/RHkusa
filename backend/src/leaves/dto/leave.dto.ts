@@ -1,5 +1,8 @@
+import { LeaveAccrualMethod } from '@prisma/client';
 import {
   IsBoolean,
+  IsNumber,
+  ValidateIf,
   IsDateString,
   IsEnum,
   IsInt,
@@ -18,7 +21,47 @@ export enum LeaveDecision {
   REJECT = 'REJECT',
 }
 
-export class CreateLeaveTypeDto {
+const DAYS = { maxDecimalPlaces: 2 } as const;
+
+/** Règle d'acquisition automatique du solde (commune à la création et à la modification). */
+class LeaveAccrualRuleDto {
+  @IsOptional()
+  @IsEnum(LeaveAccrualMethod)
+  accrualMethod?: LeaveAccrualMethod;
+
+  /** Jours acquis par mois (MONTHLY) ou par an (ANNUAL). */
+  @IsOptional()
+  @IsNumber(DAYS)
+  @Min(0)
+  @Max(366)
+  accrualDays?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  accrueAtPeriodStart?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  prorateOnHire?: boolean;
+
+  /** Plafond annuel des jours acquis ; null = sans plafond. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber(DAYS)
+  @Min(0)
+  @Max(366)
+  maxDaysPerYear?: number | null;
+
+  /** Report maximal du reliquat de l'année précédente ; null = pas de report. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber(DAYS)
+  @Min(0)
+  @Max(366)
+  carryOverMaxDays?: number | null;
+}
+
+export class CreateLeaveTypeDto extends LeaveAccrualRuleDto {
   @IsString()
   @Matches(/^[A-Z][A-Z0-9_-]*$/)
   code!: string;
@@ -38,7 +81,7 @@ export class CreateLeaveTypeDto {
   tracksBalance!: boolean;
 }
 
-export class UpdateLeaveTypeDto {
+export class UpdateLeaveTypeDto extends LeaveAccrualRuleDto {
   @IsOptional()
   @IsString()
   @MinLength(2)
@@ -96,8 +139,9 @@ export class SetLeaveBalanceDto {
   @Max(2100)
   year!: number;
 
-  @IsInt()
+  /** Droit total souhaité : pour un type automatique, l'écart avec le calcul devient un ajustement. */
+  @IsNumber(DAYS)
   @Min(0)
-  @Max(366)
+  @Max(732)
   entitledDays!: number;
 }

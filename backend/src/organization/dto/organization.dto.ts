@@ -1,63 +1,80 @@
+import { Transform } from 'class-transformer';
 import {
-  IsDateString,
   IsDefined,
   IsOptional,
   IsString,
   IsUUID,
-  Matches,
+  MaxLength,
   MinLength,
   ValidateIf,
 } from 'class-validator';
 
-export class CreateCompanyDto {
-  @IsString()
-  @Matches(/^[A-Z][A-Z0-9_-]*$/)
-  code!: string;
+/**
+ * Hiérarchie : Entreprise -> (Branche facultative) -> Département -> Équipe -> Poste.
+ * Les entités sont identifiées par leur nom (plus de « code ») ; l'unicité du nom
+ * est contrôlée dans son parent par le service (sans tenir compte de la casse).
+ */
+const trim = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
 
+/** Chaîne vide → null : permet d'effacer un champ facultatif. */
+const trimOrNull = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim().replace(/\s+/g, ' ');
+  return trimmed === '' ? null : trimmed;
+};
+
+export class CreateCompanyDto {
+  @Transform(trim)
   @IsString()
   @MinLength(2)
+  @MaxLength(120)
   name!: string;
 
   @IsOptional()
+  @Transform(trimOrNull)
   @IsString()
-  address?: string;
+  @MaxLength(300)
+  address?: string | null;
 
   @IsOptional()
+  @Transform(trimOrNull)
   @IsString()
-  phone?: string;
+  @MaxLength(30)
+  phone?: string | null;
 }
 
 export class CreateBranchDto {
   @IsUUID('4')
   companyId!: string;
 
-  @IsString()
-  @Matches(/^[A-Z][A-Z0-9_-]*$/)
-  code!: string;
-
+  @Transform(trim)
   @IsString()
   @MinLength(2)
+  @MaxLength(120)
   name!: string;
 
   @IsOptional()
+  @Transform(trimOrNull)
   @IsString()
-  address?: string;
+  @MaxLength(300)
+  address?: string | null;
 }
 
 export class CreateDepartmentDto {
   @IsUUID('4')
   companyId!: string;
 
+  /** Facultative : sans branche, le département dépend directement de l'entreprise. */
   @IsOptional()
+  @ValidateIf((_object, value: unknown) => value !== null)
   @IsUUID('4')
-  branchId?: string;
+  branchId?: string | null;
 
-  @IsString()
-  @Matches(/^[A-Z][A-Z0-9_-]*$/)
-  code!: string;
-
+  @Transform(trim)
   @IsString()
   @MinLength(2)
+  @MaxLength(120)
   name!: string;
 }
 
@@ -65,12 +82,10 @@ export class CreateTeamDto {
   @IsUUID('4')
   departmentId!: string;
 
-  @IsString()
-  @Matches(/^[A-Z][A-Z0-9_-]*$/)
-  code!: string;
-
+  @Transform(trim)
   @IsString()
   @MinLength(2)
+  @MaxLength(120)
   name!: string;
 }
 
@@ -79,118 +94,102 @@ export class CreatePositionDto {
   departmentId!: string;
 
   @IsOptional()
+  @ValidateIf((_object, value: unknown) => value !== null)
   @IsUUID('4')
-  teamId?: string;
+  teamId?: string | null;
 
   @IsOptional()
+  @ValidateIf((_object, value: unknown) => value !== null)
   @IsUUID('4')
-  parentPositionId?: string;
+  parentPositionId?: string | null;
 
-  @IsString()
-  @Matches(/^[A-Z][A-Z0-9_-]*$/)
-  code!: string;
-
+  @Transform(trim)
   @IsString()
   @MinLength(2)
+  @MaxLength(120)
   title!: string;
 }
 
 export class UpdateCompanyDto {
   @IsOptional()
-  @Matches(/^[A-Z][A-Z0-9_-]*$/)
-  code?: string;
-
-  @IsOptional()
+  @Transform(trim)
   @IsString()
   @MinLength(2)
+  @MaxLength(120)
   name?: string;
 
   @IsOptional()
+  @Transform(trimOrNull)
+  @ValidateIf((_object, value: unknown) => value !== null)
   @IsString()
-  address?: string;
+  @MaxLength(300)
+  address?: string | null;
 
   @IsOptional()
+  @Transform(trimOrNull)
+  @ValidateIf((_object, value: unknown) => value !== null)
   @IsString()
-  phone?: string;
+  @MaxLength(30)
+  phone?: string | null;
 }
 
 export class UpdateBranchDto {
   @IsOptional()
-  @Matches(/^[A-Z][A-Z0-9_-]*$/)
-  code?: string;
-
-  @IsOptional()
+  @Transform(trim)
   @IsString()
   @MinLength(2)
+  @MaxLength(120)
   name?: string;
 
   @IsOptional()
+  @Transform(trimOrNull)
+  @ValidateIf((_object, value: unknown) => value !== null)
   @IsString()
-  address?: string;
+  @MaxLength(300)
+  address?: string | null;
 }
 
 export class UpdateDepartmentDto {
   @IsOptional()
-  @Matches(/^[A-Z][A-Z0-9_-]*$/)
-  code?: string;
-
-  @IsOptional()
+  @Transform(trim)
   @IsString()
   @MinLength(2)
+  @MaxLength(120)
   name?: string;
 }
 
 export class UpdateTeamDto {
   @IsOptional()
-  @Matches(/^[A-Z][A-Z0-9_-]*$/)
-  code?: string;
-
-  @IsOptional()
+  @Transform(trim)
   @IsString()
   @MinLength(2)
+  @MaxLength(120)
   name?: string;
 }
 
 export class UpdatePositionDto {
   @IsOptional()
-  @Matches(/^[A-Z][A-Z0-9_-]*$/)
-  code?: string;
-
-  @IsOptional()
+  @Transform(trim)
   @IsString()
   @MinLength(2)
+  @MaxLength(120)
   title?: string;
-}
 
-export class CreateEmployeeDto {
-  @IsString()
-  @Matches(/^[A-Z0-9][A-Z0-9_-]*$/)
-  employeeNumber!: string;
-
-  @IsString()
-  @MinLength(1)
-  firstName!: string;
-
-  @IsString()
-  @MinLength(1)
-  lastName!: string;
-
+  /** Changer d'équipe au sein du même département (null : directement dans le département). */
   @IsOptional()
-  @IsDateString()
-  hiredAt?: string;
-
-  @IsOptional()
-  @IsUUID('4')
-  userId?: string;
-
-  @IsOptional()
-  @IsUUID('4')
-  positionId?: string;
-}
-
-export class UpdateEmployeePositionDto {
-  @IsDefined()
   @ValidateIf((_object, value: unknown) => value !== null)
   @IsUUID('4')
-  positionId!: string | null;
+  teamId?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_object, value: unknown) => value !== null)
+  @IsUUID('4')
+  parentPositionId?: string | null;
+}
+
+/** Le poste est obligatoire dans le dossier employé : on affecte toujours un poste. */
+export class UpdateEmployeePositionDto {
+  @IsDefined()
+  @IsUUID('4')
+  positionId!: string;
 }

@@ -1,0 +1,168 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideZonelessChangeDetection } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { API_URL } from '../../../core/api';
+import { LeaveType } from '../../../core/leaves/leaves-api.service';
+import { accrualRuleLabel, formatDays, fullYearDays } from './leave-accrual-format';
+import { LeaveTypeSettingsComponent } from './leave-type-settings.component';
+
+const TYPES_URL = `${API_URL}/leaves/types`;
+
+const ANNUAL: LeaveType = {
+  id: 'type-annual',
+  code: 'ANNUAL',
+  name: 'Congé annuel',
+  isPaid: true,
+  tracksBalance: true,
+  isActive: true,
+  accrualMethod: 'MANUAL',
+  accrualDays: 0,
+  accrueAtPeriodStart: true,
+  prorateOnHire: true,
+  maxDaysPerYear: null,
+  carryOverMaxDays: null,
+};
+
+describe('LeaveTypeSettingsComponent', () => {
+  let fixture: ComponentFixture<LeaveTypeSettingsComponent>;
+  let component: LeaveTypeSettingsComponent;
+  let http: HttpTestingController;
+  let changed: number;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [LeaveTypeSettingsComponent],
+      providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(LeaveTypeSettingsComponent);
+    component = fixture.componentInstance;
+    http = TestBed.inject(HttpTestingController);
+    fixture.componentRef.setInput('types', [ANNUAL]);
+    changed = 0;
+    component.changed.subscribe(() => (changed += 1));
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  afterEach(() => http.verify());
+
+  const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+  it('crée un type maladie à 3 jours par an', async () => {
+    component.form.patchValue({
+      code: 'SICK',
+      name: 'Congé maladie',
+      accrualMethod: 'ANNUAL',
+      accrualDays: 3,
+      accrueAtPeriodStart: true,
+    });
+    await fixture.whenStable();
+    expect(component.preview()).toContain('3 j au début de chaque année');
+
+    component.save();
+    const request = http.expectOne(TYPES_URL);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({
+      code: 'SICK',
+      name: 'Congé maladie',
+      description: '',
+      isPaid: true,
+      tracksBalance: true,
+      accrualMethod: 'ANNUAL',
+      accrualDays: 3,
+      accrueAtPeriodStart: true,
+      prorateOnHire: true,
+      maxDaysPerYear: null,
+      carryOverMaxDays: null,
+    });
+    request.flush({ ...ANNUAL, id: 'type-sick' });
+
+    expect(changed).toBe(1);
+    expect(component.success()).toContain('Congé maladie');
+  });
+
+  it('passe le congé annuel à 2,2 jours par mois avec report de 5 jours', async () => {
+    component.edit(ANNUAL);
+    expect(component.form.controls.code.disabled).toBeTrue();
+    component.form.patchValue({
+      accrualMethod: 'MONTHLY',
+      accrualDays: 2.2,
+      accrueAtPeriodStart: false,
+      carryOver: true,
+      carryOverMaxDays: 5,
+    });
+    await fixture.whenStable();
+
+    expect(component.method()).toBe('MONTHLY');
+    expect(component.preview()).toContain('26,4 j sur une année complète');
+    expect(text()).toContain('Jours acquis par mois');
+
+    component.save();
+    const request = http.expectOne(`${TYPES_URL}/type-annual`);
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual(
+      jasmine.objectContaining({
+        accrualMethod: 'MONTHLY',
+        accrualDays: 2.2,
+        accrueAtPeriodStart: false,
+        carryOverMaxDays: 5,
+        maxDaysPerYear: null,
+      }),
+    );
+    request.flush(ANNUAL);
+    expect(component.editing()).toBeNull();
+  });
+
+  it('bloque une règle automatique sans jours', async () => {
+    component.form.patchValue({ code: 'X', name: 'Test', accrualMethod: 'MONTHLY', accrualDays: 0 });
+    await fixture.whenStable();
+
+    component.save();
+
+    http.expectNone(TYPES_URL);
+    expect(component.error()).toContain('supérieur à 0');
+  });
+
+  it('un type sans solde est envoyé en manuel', async () => {
+    component.form.patchValue({ code: 'UNPAID2', name: 'Sans solde', tracksBalance: false, isPaid: false });
+    await fixture.whenStable();
+    expect(component.isAutomatic()).toBeFalse();
+
+    component.save();
+    const request = http.expectOne(TYPES_URL);
+    expect(request.request.body).toEqual(
+      jasmine.objectContaining({ tracksBalance: false, accrualMethod: 'MANUAL', accrualDays: 0 }),
+    );
+    request.flush({ ...ANNUAL, id: 'type-unpaid' });
+  });
+
+  it('affiche le message de l’API en cas d’erreur', () => {
+    component.form.patchValue({ code: 'ANNUAL', name: 'Doublon', accrualMethod: 'MONTHLY', accrualDays: 1.5 });
+    component.save();
+    http
+      .expectOne(TYPES_URL)
+      .flush({ message: 'A leave type with this code already exists' }, { status: 409, statusText: 'Conflict' });
+
+    expect(component.error()).toContain('already exists');
+    expect(component.saving()).toBeFalse();
+    expect(changed).toBe(0);
+  });
+});
+
+describe('leave-accrual-format', () => {
+  it('formate les jours et résume la règle', () => {
+    expect(formatDays(1.5)).toBe('1,5 j');
+    expect(accrualRuleLabel({ ...ANNUAL, accrualMethod: 'MONTHLY', accrualDays: 2.2 })).toBe('2,2 j / mois');
+    expect(accrualRuleLabel({ ...ANNUAL, accrualMethod: 'ANNUAL', accrualDays: 3 })).toBe('3 j / an');
+    expect(accrualRuleLabel(ANNUAL)).toBe('Saisie manuelle');
+    expect(accrualRuleLabel({ ...ANNUAL, tracksBalance: false })).toBe('Sans solde');
+  });
+
+  it('calcule une année complète avec plafond', () => {
+    const rule = { ...ANNUAL, accrualMethod: 'MONTHLY' as const, accrualDays: 1.5, maxDaysPerYear: null, carryOverMaxDays: null };
+    expect(fullYearDays(rule as Required<LeaveType>)).toBe(18);
+    expect(fullYearDays({ ...rule, maxDaysPerYear: 15 } as Required<LeaveType>)).toBe(15);
+  });
+});

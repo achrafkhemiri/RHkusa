@@ -31,6 +31,7 @@ describe('LeavesService', () => {
     },
     leaveRequest: {
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
       create: createRequestMock,
     },
     leaveBalance: {

@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../prisma/prisma.service';
+import { PayrollLineType } from './dto/payroll.dto';
 import { PayrollService } from './payroll.service';
 
 describe('PayrollService', () => {
@@ -194,7 +195,7 @@ describe('PayrollService', () => {
 
     await expect(
       service.addItem('entry-id', 'hr-user-id', {
-        type: 'DEDUCTION',
+        type: PayrollLineType.DEDUCTION,
         label: 'Retenue',
         amount: 1000.001,
       }),

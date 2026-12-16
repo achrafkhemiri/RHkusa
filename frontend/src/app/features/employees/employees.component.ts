@@ -1,21 +1,193 @@
-import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { forkJoin, Observable, of } from 'rxjs';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  OnInit,
+  ViewChild,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import {
+  AbstractControl,
+  FormControl,
+  FormGroup,
+  ReactiveFormsModule,
+  ValidationErrors,
+  ValidatorFn,
+  Validators,
+} from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
+import {
+  catchError,
+  debounceTime,
+  distinctUntilChanged,
+  forkJoin,
+  map,
+  merge,
+  Observable,
+  of,
+  Subject,
+  switchMap,
+} from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
+import { apiErrorMessage } from '../../core/http-error';
 import {
   ContractPayload,
+  CreatedAccount,
+  EmployeePayload,
   EmployeeRecord,
+  EmployeeReferenceData,
   EmployeeStatus,
   EmployeesApiService,
+  EmployeeUpdatePayload,
   EmploymentContract,
   EmploymentContractStatus,
+  ReferenceKind,
+  ReferenceValue,
+  SavedEmployee,
 } from '../../core/employees/employees-api.service';
-import { OrganizationApiService, Position } from '../../core/organization/organization-api.service';
-import { ManagedUser, UsersApiService } from '../../core/users/users-api.service';
+
+/** Âge accepté à l'embauche (mêmes bornes que kusa-erp et que le backend). */
+const MIN_AGE = 18;
+const MAX_AGE = 70;
+/** Même règle que le backend (src/common/username.ts). */
+const USERNAME_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
+
+type ReferenceControl =
+  | 'degreeLevelId'
+  | 'degreeNameId'
+  | 'institutionId'
+  | 'skillDomainId'
+  | 'skillCategoryIds'
+  | 'experienceId'
+  | 'contractTypeId'
+  | 'qualificationId';
+
+interface ReferenceField {
+  control: Exclude<ReferenceControl, 'skillCategoryIds' | 'skillDomainId'>;
+  kind: ReferenceKind;
+  label: string;
+  placeholder: string;
+  required?: boolean;
+}
+
+type EmployeeFormControlName =
+  | 'lastName' | 'firstName' | 'username' | 'birthDate' | 'cin' | 'address' | 'email' | 'phone'
+  | 'degreeLevelId' | 'degreeNameId' | 'institutionId' | 'roleId' | 'skillDomainId' | 'skillCategoryIds'
+  | 'hiredAt' | 'experienceId' | 'contractTypeId' | 'positionId' | 'qualificationId'
+  | 'branchId' | 'departmentIds' | 'primaryDepartmentId' | 'status';
+
+interface FormStep {
+  title: string;
+  controls: readonly EmployeeFormControlName[];
+}
+
+const REFERENCE_KIND_LABELS: Record<ReferenceKind, string> = {
+  degreeLevels: 'Niveau d’études',
+  degreeNames: 'Spécialité (diplôme)',
+  institutions: 'Établissement',
+  skillDomains: 'Domaine',
+  skillCategories: 'Spécialité du domaine',
+  experiences: 'Expérience',
+  contractTypes: 'Type de contrat',
+  qualifications: 'Qualification',
+};
+
+const EMPTY_REFERENCE_DATA: EmployeeReferenceData = {
+  degreeLevels: [],
+  degreeNames: [],
+  institutions: [],
+  skillDomains: [],
+  skillCategories: [],
+  experiences: [],
+  contractTypes: [],
+  qualifications: [],
+  roles: [],
+  branches: [],
+  departments: [],
+  positions: [],
+};
+
+const EMPTY_EMPLOYEE_FORM = {
+  lastName: '',
+  firstName: '',
+  username: '',
+  birthDate: '',
+  cin: '',
+  address: '',
+  email: '',
+  phone: '',
+  degreeLevelId: '',
+  degreeNameId: '',
+  institutionId: '',
+  roleId: '',
+  skillDomainId: '',
+  skillCategoryIds: [] as string[],
+  hiredAt: '',
+  experienceId: '',
+  contractTypeId: '',
+  positionId: '',
+  qualificationId: '',
+  branchId: '',
+  departmentIds: [] as string[],
+  primaryDepartmentId: '',
+  status: 'ACTIVE' as EmployeeStatus,
+};
+
+/** Date du jour moins N années, au format AAAA-MM-JJ (bornes du champ date). */
+function isoDateYearsAgo(years: number): string {
+  const date = new Date();
+  date.setFullYear(date.getFullYear() - years);
+  return date.toISOString().slice(0, 10);
+}
+
+/** Âge révolu à la date du jour, à partir d'une date AAAA-MM-JJ. */
+function ageFrom(isoDate: string): number {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const today = new Date();
+  let age = today.getFullYear() - year;
+  const beforeBirthday =
+    today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day);
+  if (beforeBirthday) age -= 1;
+  return age;
+}
+
+function ageValidator(min: number, max: number): ValidatorFn {
+  return (control: AbstractControl): ValidationErrors | null => {
+    const value = control.value as string;
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+    const age = ageFrom(value);
+    return age < min || age > max ? { age: { min, max, actual: age } } : null;
+  };
+}
+
+/** Garde le « + » initial et les chiffres : « +216 22 333 444 » devient « +21622333444 ». */
+function normalizePhone(value: string): string {
+  const trimmed = value.trim();
+  return (trimmed.startsWith('+') ? '+' : '') + trimmed.replace(/\D/g, '');
+}
+
+function phoneValidator(control: AbstractControl): ValidationErrors | null {
+  const value = control.value as string;
+  if (!value) return null;
+  return /^\+?\d{8,15}$/.test(normalizePhone(value)) && /^[+\d\s.\-()]+$/.test(value.trim())
+    ? null
+    : { phone: true };
+}
+
+function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | null {
+  const birthDate = group.get('birthDate')?.value as string | undefined;
+  const hiredAt = group.get('hiredAt')?.value as string | undefined;
+  return birthDate && hiredAt && hiredAt <= birthDate ? { hiredBeforeBirth: true } : null;
+}
+
 
 @Component({
   selector: 'app-employees',
   imports: [ReactiveFormsModule],
+  styleUrls: ['./employee-form.css'],
   template: `
     <section class="employees-page">
       <header class="page-heading">
@@ -61,87 +233,319 @@ import { ManagedUser, UsersApiService } from '../../core/users/users-api.service
     @if (success()) {
       <p class="notice success" role="status">{{ success() }}</p>
     }
+    @if (createdAccount(); as account) {
+      <section class="account-notice" role="status" aria-labelledby="account-notice-title">
+        <div>
+          <h2 id="account-notice-title">Compte créé pour {{ account.fullName }}</h2>
+          <p>Transmettez ces identifiants à l’employé. Le mot de passe provisoire ne sera plus affiché.</p>
+          <dl>
+            <div><dt>Nom d’utilisateur</dt><dd><code>{{ account.username }}</code></dd></div>
+            <div><dt>Mot de passe provisoire</dt><dd><code>{{ account.temporaryPassword }}</code></dd></div>
+          </dl>
+        </div>
+        <div class="account-notice-actions">
+          <button class="button button-outline" type="button" (click)="copyTemporaryPassword()">
+            {{ passwordCopied() ? 'Copié' : 'Copier les identifiants' }}
+          </button>
+          <button class="button button-quiet" type="button" (click)="dismissCreatedAccount()">Fermer</button>
+        </div>
+      </section>
+    }
 
     @if (loading() && (!isManager() || !selectedEmployee())) {
       <p class="empty-state">Chargement des dossiers employés...</p>
     } @else {
       @if (isManager()) {
         <dialog #employeeDialog class="employee-dialog" aria-labelledby="employee-dialog-title" (click)="onEmployeeDialogBackdropClick($event)">
-        <section class="panel editor-card dialog-card" id="employee-editor">
-          <div class="section-title">
+        <section class="dialog-card wizard-card" id="employee-editor">
+          <header class="wizard-header">
             <div>
-              <h2 id="employee-dialog-title">{{ editingEmployeeId() ? 'Modifier le profil' : 'Créer une fiche employé' }}</h2>
+              <h2 id="employee-dialog-title">{{ editingEmployeeId() ? 'Modifier l’employé' : 'Ajouter un employé' }}</h2>
               <p class="helper-text">
-                La suppression définitive est réservée aux fiches sans documents, contrats ni
-                congés. Les autres fiches peuvent être désactivées.
+                {{ editingEmployeeId() ? 'Modifiez les informations, étape par étape.' : 'Complétez les étapes pour créer l’employé et son compte.' }}
               </p>
             </div>
-            <button class="modal-close" type="button" (click)="closeEmployeeDialog()" aria-label="Fermer la fenêtre">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
-            </button>
-          </div>
-
-          <form class="employee-form" [formGroup]="employeeForm" (ngSubmit)="saveEmployee()">
-            <label for="employee-number">Matricule</label>
-            <input id="employee-number" formControlName="employeeNumber" />
-            <label for="employee-first-name">Prénom</label>
-            <input id="employee-first-name" formControlName="firstName" />
-            <label for="employee-last-name">Nom</label>
-            <input id="employee-last-name" formControlName="lastName" />
-            <label for="employee-email">Email professionnel</label>
-            <input id="employee-email" type="email" formControlName="email" />
-            <label for="employee-phone">Téléphone</label>
-            <input id="employee-phone" type="tel" formControlName="phone" />
-            <label for="employee-address">Adresse</label>
-            <input id="employee-address" formControlName="address" />
-            <label for="employee-hired-at">Date d’embauche</label>
-            <input id="employee-hired-at" type="date" formControlName="hiredAt" />
-            <label for="employee-user">Compte utilisateur</label>
-            <select id="employee-user" formControlName="userId">
-              <option value="">Aucun compte associé</option>
-              @for (user of availableUsers(); track user.id) {
-                <option [value]="user.id">{{ user.email }}</option>
-              }
-            </select>
-            <label for="employee-position">Poste</label>
-            <select id="employee-position" formControlName="positionId">
-              <option value="">Aucun poste</option>
-              @for (position of positions(); track position.id) {
-                <option [value]="position.id">
-                  {{ position.title }} — {{ position.department.name }}
-                </option>
-              }
-            </select>
-            @if (editingEmployeeId()) {
-              <label for="employee-status">Statut</label>
-              <select id="employee-status" formControlName="status">
-                <option value="ACTIVE">Actif</option>
-                <option value="INACTIVE">Inactif</option>
-              </select>
-            }
-            <div class="form-actions">
-              <button type="submit" [disabled]="employeeForm.invalid || saving()">
-                {{
-                  saving()
-                    ? 'Enregistrement...'
-                    : editingEmployeeId()
-                      ? 'Enregistrer'
-                      : 'Créer la fiche'
-                }}
-              </button>
-              <button class="secondary" type="button" (click)="closeEmployeeDialog()">
-                Annuler
-              </button>
+            <div class="wizard-header-actions">
               @if (editingEmployeeId()) {
-                <button
-                  class="danger"
-                  type="button"
-                  (click)="deleteEmployee()"
-                  [disabled]="saving()"
-                >
-                  Supprimer la fiche
-                </button>
+                <button class="danger" type="button" (click)="deleteEmployee()" [disabled]="saving()">Supprimer la fiche</button>
               }
+              <button class="modal-close" type="button" (click)="closeEmployeeDialog()" aria-label="Fermer la fenêtre">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+              </button>
+            </div>
+          </header>
+
+          <ol class="stepper" aria-label="Étapes du formulaire">
+            @for (step of formSteps; track step.title; let index = $index; let last = $last) {
+              <li class="stepper-item" [class.is-active]="currentStep() === index" [class.is-done]="index < currentStep()">
+                <button type="button" class="step-pill" (click)="goToStep(index)" [attr.aria-current]="currentStep() === index ? 'step' : null">
+                  <span class="step-number">
+                    @if (index < currentStep()) {
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" /></svg>
+                    } @else {
+                      {{ index + 1 }}
+                    }
+                  </span>
+                  <span class="step-title">{{ step.title }}</span>
+                </button>
+                @if (!last) { <span class="step-line" aria-hidden="true"></span> }
+              </li>
+            }
+          </ol>
+
+          <form class="employee-form" [formGroup]="employeeForm" (ngSubmit)="submitStep()" novalidate>
+            <div class="step-body">
+              @switch (currentStep()) {
+                @case (0) {
+                  <div class="form-grid">
+                    <div class="field">
+                      <label for="employee-last-name">Nom <span class="required">*</span></label>
+                      <input id="employee-last-name" formControlName="lastName" autocomplete="family-name" placeholder="Saisir le nom" />
+                      @if (fieldError('lastName'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-first-name">Prénom <span class="required">*</span></label>
+                      <input id="employee-first-name" formControlName="firstName" autocomplete="given-name" placeholder="Saisir le prénom" />
+                      @if (fieldError('firstName'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-username">Nom d’utilisateur @if (usernameRequired()) { <span class="required">*</span> }</label>
+                      <div class="input-with-action">
+                        <input id="employee-username" formControlName="username" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="nom.prenom" (input)="onUsernameTyped()" />
+                        <button class="secondary icon-button" type="button" (click)="regenerateUsername()" [disabled]="!canSuggestUsername()" title="Proposer à partir du nom et du prénom" aria-label="Proposer un nom d’utilisateur">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.8-3L4 10m0-5v5h5m-5 3a8 8 0 0 0 14.8 3L20 14m0 5v-5h-5" /></svg>
+                        </button>
+                      </div>
+                      @if (fieldError('username'); as message) {
+                        <small class="field-error">{{ message }}</small>
+                      } @else {
+                        @switch (usernameState()) {
+                          @case ('checking') { <small class="field-hint">Vérification…</small> }
+                          @case ('available') { <small class="field-ok">Disponible</small> }
+                          @case ('taken') { <small class="field-error">Déjà utilisé</small> }
+                          @case ('invalid') { <small class="field-error">Minuscules, chiffres et . _ - uniquement</small> }
+                          @default { <small class="field-hint">Généré à partir du nom et du prénom</small> }
+                        }
+                      }
+                    </div>
+                    <div class="field">
+                      <label for="employee-birth-date">Date de naissance <span class="required">*</span></label>
+                      <input id="employee-birth-date" type="date" formControlName="birthDate" [max]="maxBirthDate" [min]="minBirthDate" />
+                      @if (fieldError('birthDate'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-cin">CIN <span class="required">*</span></label>
+                      <input id="employee-cin" formControlName="cin" inputmode="numeric" maxlength="8" placeholder="00000000" />
+                      @if (fieldError('cin'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-address">Adresse <span class="required">*</span></label>
+                      <input id="employee-address" formControlName="address" autocomplete="street-address" placeholder="Saisir l’adresse" />
+                      @if (fieldError('address'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-email">E-mail <span class="required">*</span></label>
+                      <input id="employee-email" type="email" formControlName="email" autocomplete="email" placeholder="exemple@domaine.com" />
+                      @if (fieldError('email'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-phone">Téléphone <span class="required">*</span></label>
+                      <input id="employee-phone" type="tel" formControlName="phone" autocomplete="tel" placeholder="+216 XX XXX XXX" />
+                      @if (fieldError('phone'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                  </div>
+                }
+
+                @case (1) {
+                  <div class="form-grid">
+                    @for (item of educationFields; track item.control) {
+                      <div class="field">
+                        <label [for]="'employee-' + item.control">{{ item.label }}</label>
+                        <div class="input-with-action">
+                          <select [id]="'employee-' + item.control" [formControlName]="item.control">
+                            <option value="">{{ item.placeholder }}</option>
+                            @for (option of referenceList(item.kind); track option.id) {
+                              <option [value]="option.id">{{ option.label }}</option>
+                            }
+                          </select>
+                          <button class="secondary icon-button" type="button" (click)="startAddingValue(item.kind, item.control)" [attr.aria-label]="'Ajouter une valeur à la liste ' + item.label" title="Ajouter une valeur">+</button>
+                        </div>
+                      </div>
+                    }
+                    <div class="field">
+                      <label for="employee-role">Rôle @if (roleRequired()) { <span class="required">*</span> }</label>
+                      <select id="employee-role" formControlName="roleId">
+                        <option value="">{{ roleRequired() ? 'Sélectionner un rôle…' : 'Pas de compte de connexion' }}</option>
+                        @for (role of referenceData().roles; track role.id) {
+                          <option [value]="role.id">{{ role.name }}</option>
+                        }
+                      </select>
+                      @if (fieldError('roleId'); as message) {
+                        <small class="field-error">{{ message }}</small>
+                      } @else if (!roleRequired()) {
+                        <small class="field-hint">Choisir un rôle crée le compte de connexion.</small>
+                      }
+                    </div>
+                    <div class="field">
+                      <label for="employee-skillDomainId">Domaine</label>
+                      <div class="input-with-action">
+                        <select id="employee-skillDomainId" formControlName="skillDomainId" (change)="onDomainChange()">
+                          <option value="">Sélectionner un domaine…</option>
+                          @for (domain of referenceData().skillDomains; track domain.id) {
+                            <option [value]="domain.id">{{ domain.label }}</option>
+                          }
+                        </select>
+                        <button class="secondary icon-button" type="button" (click)="startAddingValue('skillDomains', 'skillDomainId')" aria-label="Ajouter un domaine" title="Ajouter une valeur">+</button>
+                      </div>
+                    </div>
+                    <div class="field field-wide">
+                      <span class="label-text" id="employee-specialities-label">Spécialités</span>
+                      @if (!selectedDomainId()) {
+                        <p class="field-hint">Choisissez d’abord un domaine.</p>
+                      } @else {
+                        <div class="chip-list" role="group" aria-labelledby="employee-specialities-label">
+                          @for (category of domainCategories(); track category.id) {
+                            <label class="chip">
+                              <input type="checkbox" [checked]="selectedCategoryIds().includes(category.id)" (change)="toggleCategory(category.id, $event)" />
+                              <span>{{ category.label }}</span>
+                            </label>
+                          } @empty {
+                            <p class="field-hint">Aucune spécialité pour ce domaine.</p>
+                          }
+                          <button class="secondary chip-add" type="button" (click)="startAddingValue('skillCategories', 'skillCategoryIds')">+ Ajouter</button>
+                        </div>
+                      }
+                    </div>
+                  </div>
+                }
+
+                @case (2) {
+                  <div class="form-grid">
+                    <div class="field">
+                      <label for="employee-hired-at">Date d’embauche <span class="required">*</span></label>
+                      <input id="employee-hired-at" type="date" formControlName="hiredAt" />
+                      @if (fieldError('hiredAt'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    @for (item of professionalFields; track item.control) {
+                      <div class="field">
+                        <label [for]="'employee-' + item.control">{{ item.label }} @if (item.required) { <span class="required">*</span> }</label>
+                        <div class="input-with-action">
+                          <select [id]="'employee-' + item.control" [formControlName]="item.control">
+                            <option value="">{{ item.placeholder }}</option>
+                            @for (option of referenceList(item.kind); track option.id) {
+                              <option [value]="option.id">{{ option.label }}</option>
+                            }
+                          </select>
+                          <button class="secondary icon-button" type="button" (click)="startAddingValue(item.kind, item.control)" [attr.aria-label]="'Ajouter une valeur à la liste ' + item.label" title="Ajouter une valeur">+</button>
+                        </div>
+                        @if (fieldError(item.control); as message) { <small class="field-error">{{ message }}</small> }
+                      </div>
+                    }
+                    <div class="field">
+                      <label for="employee-position">Poste <span class="required">*</span></label>
+                      <select id="employee-position" formControlName="positionId" (change)="onPositionChange()">
+                        <option value="">Sélectionner un poste…</option>
+                        @for (position of availablePositions(); track position.id) {
+                          <option [value]="position.id">{{ position.title }} — {{ position.department.name }}</option>
+                        }
+                      </select>
+                      @if (fieldError('positionId'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    @for (item of qualificationFields; track item.control) {
+                      <div class="field">
+                        <label [for]="'employee-' + item.control">{{ item.label }}</label>
+                        <div class="input-with-action">
+                          <select [id]="'employee-' + item.control" [formControlName]="item.control">
+                            <option value="">{{ item.placeholder }}</option>
+                            @for (option of referenceList(item.kind); track option.id) {
+                              <option [value]="option.id">{{ option.label }}</option>
+                            }
+                          </select>
+                          <button class="secondary icon-button" type="button" (click)="startAddingValue(item.kind, item.control)" [attr.aria-label]="'Ajouter une valeur à la liste ' + item.label" title="Ajouter une valeur">+</button>
+                        </div>
+                      </div>
+                    }
+                  </div>
+                }
+
+                @case (3) {
+                  <div class="form-grid">
+                    <div class="field">
+                      <label for="employee-branch">Branche</label>
+                      <select id="employee-branch" formControlName="branchId" (change)="onBranchChange()">
+                        <option value="">Sans branche</option>
+                        @for (branch of referenceData().branches; track branch.id) {
+                          <option [value]="branch.id">{{ branch.name }}</option>
+                        }
+                      </select>
+                    </div>
+                    @if (editingEmployeeId()) {
+                      <div class="field">
+                        <label for="employee-status">Statut de la fiche</label>
+                        <select id="employee-status" formControlName="status">
+                          <option value="ACTIVE">Actif</option>
+                          <option value="INACTIVE">Inactif</option>
+                        </select>
+                      </div>
+                    }
+                    <div class="field field-wide">
+                      <span class="label-text" id="employee-departments-label">Sélectionner les départements</span>
+                      <div class="department-list" role="group" aria-labelledby="employee-departments-label">
+                        @for (department of branchDepartments(); track department.id) {
+                          <div class="department-row" [class.is-selected]="selectedDepartmentIds().includes(department.id)">
+                            <label class="department-check">
+                              <input type="checkbox" [checked]="selectedDepartmentIds().includes(department.id)" (change)="toggleDepartment(department.id, $event)" />
+                              <span>{{ department.name }}</span>
+                            </label>
+                            @if (selectedDepartmentIds().includes(department.id)) {
+                              <label class="primary-choice">
+                                <input type="radio" name="primaryDepartment" [checked]="primaryDepartmentId() === department.id" (change)="setPrimaryDepartment(department.id)" />
+                                Principal
+                              </label>
+                            }
+                          </div>
+                        } @empty {
+                          <p class="field-hint">Aucun département {{ selectedBranchId() ? 'dans cette branche' : 'sans branche' }}.</p>
+                        }
+                      </div>
+                      @if (assignmentError(); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                  </div>
+                }
+              }
+
+              @if (addingValue(); as adding) {
+                <div class="add-value-panel" role="group" aria-labelledby="add-value-title">
+                  <h3 id="add-value-title">Nouvelle valeur · {{ referenceKindLabel(adding.kind) }}</h3>
+                  @if (adding.kind === 'skillCategories') {
+                    <p class="field-hint">Elle sera ajoutée au domaine sélectionné.</p>
+                  }
+                  <div class="input-with-action">
+                    <input id="add-value-input" [value]="newValueLabel()" (input)="newValueLabel.set($any($event.target).value)" (keydown.enter)="$event.preventDefault(); saveNewValue()" placeholder="Ex : Nouvelle valeur…" />
+                    <button type="button" class="primary-small" (click)="saveNewValue()" [disabled]="newValueLabel().trim().length < 2 || savingValue()">Ajouter</button>
+                    <button type="button" class="secondary" (click)="cancelAddingValue()">Annuler</button>
+                  </div>
+                  @if (addValueError()) { <small class="field-error">{{ addValueError() }}</small> }
+                </div>
+              }
+            </div>
+
+            @if (formError()) {
+              <p class="notice error wizard-error" role="alert">{{ formError() }}</p>
+            }
+
+            <div class="wizard-actions">
+              <button class="wizard-button wizard-cancel" type="button" (click)="closeEmployeeDialog()">Annuler</button>
+              <button class="wizard-button wizard-previous" type="button" (click)="previousStep()" [disabled]="currentStep() === 0 || saving()">Précédent</button>
+              <button class="wizard-button wizard-next" type="submit" [disabled]="saving()">
+                @if (!isLastStep()) {
+                  Suivant
+                } @else if (saving()) {
+                  Enregistrement…
+                } @else {
+                  {{ editingEmployeeId() ? 'Enregistrer' : 'Créer l’employé' }}
+                }
+              </button>
             </div>
           </form>
         </section>
@@ -154,7 +558,7 @@ import { ManagedUser, UsersApiService } from '../../core/users/users-api.service
           <div class="directory-toolbar">
             <label class="search-field">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
-              <input type="search" [value]="search()" (input)="onSearch($event)" placeholder="Rechercher par nom, matricule, poste ou e-mail" aria-label="Rechercher les employés" />
+              <input type="search" [value]="search()" (input)="onSearch($event)" placeholder="Rechercher par nom, matricule, poste, e-mail, CIN ou nom d’utilisateur" aria-label="Rechercher les employés" />
             </label>
             <div class="filter-tabs" role="group" aria-label="Filtrer par statut">
               <button type="button" class="filter-tab" [class.is-selected]="statusFilter() === 'ALL'" [attr.aria-pressed]="statusFilter() === 'ALL'" (click)="setStatusFilter('ALL')">Tous <span>{{ employees().length }}</span></button>
@@ -174,7 +578,8 @@ import { ManagedUser, UsersApiService } from '../../core/users/users-api.service
                     <th>Nom</th>
                     <th>Matricule</th>
                     <th>Poste</th>
-                    <th>Compte</th>
+                    <th>Nom d’utilisateur</th>
+                    <th>Rôle</th>
                     <th>Statut</th>
                     <th>Action</th>
                   </tr>
@@ -185,7 +590,8 @@ import { ManagedUser, UsersApiService } from '../../core/users/users-api.service
                       <td><div class="employee-identity"><span class="avatar" aria-hidden="true">{{ initials(employee.firstName, employee.lastName) }}</span><span class="employee-copy"><strong>{{ employee.firstName }} {{ employee.lastName }}</strong><small>{{ employee.email || 'E-mail non renseigné' }}</small></span></div></td>
                       <td>{{ employee.employeeNumber }}</td>
                       <td>{{ employee.position?.title ?? 'Non affecté' }}</td>
-                      <td>{{ employee.user?.email ?? 'Non associé' }}</td>
+                      <td>{{ employee.user?.username ?? 'Aucun compte' }}</td>
+                      <td>{{ roleName(employee) }}</td>
                       <td>
                         <span [class]="statusClass(employee.status)">{{
                           statusLabel(employee.status)
@@ -251,29 +657,56 @@ import { ManagedUser, UsersApiService } from '../../core/users/users-api.service
 
           @if (profileTab() === 'overview') {
         <section class="panel profile-panel" role="tabpanel">
+          <h3 class="profile-section-title">Informations personnelles</h3>
           <dl class="profile-grid">
-            <div>
-              <dt>Email professionnel</dt>
-              <dd>{{ employee.email || '—' }}</dd>
-            </div>
-            <div>
-              <dt>Téléphone</dt>
-              <dd>{{ employee.phone || '—' }}</dd>
-            </div>
-            <div>
-              <dt>Adresse</dt>
-              <dd>{{ employee.address || '—' }}</dd>
-            </div>
-            <div>
-              <dt>Date d’embauche</dt>
-              <dd>{{ displayDate(employee.hiredAt) }}</dd>
-            </div>
-            @if (isManager()) {
-              <div>
-                <dt>Compte associé</dt>
-                <dd>{{ employee.user?.email || 'Aucun' }}</dd>
-              </div>
+            <div><dt>Nom</dt><dd>{{ employee.lastName }}</dd></div>
+            <div><dt>Prénom</dt><dd>{{ employee.firstName }}</dd></div>
+            <div><dt>Nom d’utilisateur</dt><dd>{{ employee.user?.username || 'Aucun compte' }}</dd></div>
+            <div><dt>Date de naissance</dt><dd>{{ displayDate(employee.birthDate) }}</dd></div>
+            <div><dt>CIN</dt><dd>{{ employee.cin || '—' }}</dd></div>
+            <div><dt>Adresse</dt><dd>{{ employee.address || '—' }}</dd></div>
+            <div><dt>E-mail</dt><dd>{{ employee.email || '—' }}</dd></div>
+            <div><dt>Téléphone</dt><dd>{{ employee.phone || '—' }}</dd></div>
+          </dl>
+          <h3 class="profile-section-title">Formation</h3>
+          <dl class="profile-grid">
+            <div><dt>Niveau d’études</dt><dd>{{ employee.degreeLevel?.label || '—' }}</dd></div>
+            <div><dt>Spécialité</dt><dd>{{ employee.degreeName?.label || '—' }}</dd></div>
+            <div><dt>Établissement</dt><dd>{{ employee.institution?.label || '—' }}</dd></div>
+          </dl>
+          <h3 class="profile-section-title">Compte et compétences</h3>
+          <dl class="profile-grid">
+            <div><dt>Rôle</dt><dd>{{ roleName(employee) }}</dd></div>
+            <div><dt>Domaine</dt><dd>{{ employee.skillDomain?.label || '—' }}</dd></div>
+            <div><dt>Spécialités</dt><dd>{{ categoryNames(employee) }}</dd></div>
+          </dl>
+          <h3 class="profile-section-title">Informations professionnelles</h3>
+          <dl class="profile-grid">
+            <div><dt>Date d’embauche</dt><dd>{{ displayDate(employee.hiredAt) }}</dd></div>
+            <div><dt>Expérience</dt><dd>{{ employee.experience?.label || '—' }}</dd></div>
+            <div><dt>Type de contrat</dt><dd>{{ employee.contractType?.label || '—' }}</dd></div>
+            <div><dt>Poste</dt><dd>{{ employee.position?.title || '—' }}</dd></div>
+            <div><dt>Qualification</dt><dd>{{ employee.qualification?.label || '—' }}</dd></div>
+          </dl>
+          @if (employee.position; as position) {
+            <h3 class="profile-section-title">Responsabilités du poste · {{ position.title }}</h3>
+            @if (position.responsibilities?.length) {
+              <ul class="duty-list">
+                @for (item of position.responsibilities; track item) { <li>{{ item }}</li> }
+              </ul>
+            } @else {
+              <p class="helper-text">Aucune responsabilité définie pour ce poste.</p>
             }
+            @if (position.permissions?.length) {
+              <p class="duty-rights"><strong>Droits du poste</strong> (en plus du rôle) :
+                @for (item of position.permissions; track item.permission.id; let last = $last) { <code>{{ item.permission.code }}</code>{{ last ? '' : ' ' }} }
+              </p>
+            }
+          }
+          <h3 class="profile-section-title">Affectation</h3>
+          <dl class="profile-grid">
+            <div><dt>Branche</dt><dd>{{ employee.branch?.name || '—' }}</dd></div>
+            <div><dt>Départements</dt><dd>{{ departmentNames(employee) }}</dd></div>
           </dl>
         </section>
           }
@@ -479,33 +912,11 @@ import { ManagedUser, UsersApiService } from '../../core/users/users-api.service
     .page-heading {
       margin-bottom: 1.5rem;
     }
-    .page-heading h1 {
-      color: #17213a;
-      font-size: 2rem;
-      margin: 0.35rem 0;
-    }
     .page-heading p:last-child,
     .helper-text,
     .empty-state {
       color: #6b7488;
     }
-    .eyebrow {
-      color: #64708a;
-      font-size: 0.72rem;
-      font-weight: 700;
-      letter-spacing: 0.12em;
-    }
-    .panel {
-      background: #fff;
-      border: 1px solid #e8ebf2;
-      border-radius: 0.9rem;
-      margin-bottom: 1.25rem;
-      padding: 1.25rem;
-    }
-    .panel h2 {
-      margin-top: 0;
-    }
-    .employee-form,
     .contract-form {
       align-items: center;
       display: grid;
@@ -664,7 +1075,6 @@ import { ManagedUser, UsersApiService } from '../../core/users/users-api.service
       padding: 0.75rem 0;
     }
     @media (max-width: 650px) {
-      .employee-form,
       .contract-form {
         grid-template-columns: 1fr;
       }
@@ -777,7 +1187,7 @@ import { ManagedUser, UsersApiService } from '../../core/users/users-api.service
       padding: 0;
       scrollbar-color: #c2cada #fff;
       scrollbar-width: thin;
-      width: min(760px, calc(100vw - 2rem));
+      width: min(1000px, calc(100vw - 2rem));
     }
     .employee-dialog::-webkit-scrollbar { width: 0.65rem; }
     .employee-dialog::-webkit-scrollbar-track { background: #fff; border-radius: 999px; }
@@ -822,7 +1232,7 @@ import { ManagedUser, UsersApiService } from '../../core/users/users-api.service
     .section-title { align-items: flex-start; margin-bottom: 1.25rem; }
     .section-title > div { display: grid; gap: 0.35rem; }
     .helper-text { font-size: 0.85rem; line-height: 1.5; margin: 0; max-width: 760px; }
-    .employee-form, .contract-form { align-items: center; gap: 0.7rem 1rem; grid-template-columns: minmax(135px, 190px) minmax(180px, 1fr); max-width: 900px; }
+    .contract-form { align-items: center; gap: 0.7rem 1rem; grid-template-columns: minmax(135px, 190px) minmax(180px, 1fr); max-width: 900px; }
     input, select, textarea { border-color: #dce3ed; border-radius: 0.65rem; min-height: 2.7rem; padding: 0.62rem 0.75rem; transition: border-color 150ms ease, box-shadow 150ms ease; }
     input:focus, select:focus, textarea:focus { border-color: #8299ef; box-shadow: 0 0 0 3px rgb(71 105 231 / 10%); outline: 0; }
     label { color: #526078; font-size: 0.82rem; font-weight: 620; }
@@ -913,14 +1323,13 @@ export class EmployeesComponent implements OnInit {
   @ViewChild('profileDialog') private profileDialog?: ElementRef<HTMLDialogElement>;
 
   private readonly api = inject(EmployeesApiService);
-  private readonly organizationApi = inject(OrganizationApiService);
-  private readonly usersApi = inject(UsersApiService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
   readonly auth = inject(AuthService);
   readonly isManager = () => this.auth.hasPermission('employee.manage');
 
   readonly employees = signal<EmployeeRecord[]>([]);
-  readonly positions = signal<Position[]>([]);
-  readonly users = signal<ManagedUser[]>([]);
   readonly selectedEmployee = signal<EmployeeRecord | null>(null);
   readonly profileTab = signal<'overview' | 'contracts' | 'documents' | 'history'>('overview');
   readonly editingEmployeeId = signal<string | null>(null);
@@ -947,6 +1356,8 @@ export class EmployeesComponent implements OnInit {
         employee.lastName,
         employee.email ?? '',
         employee.user?.email ?? '',
+        employee.user?.username ?? '',
+        employee.cin ?? '',
         employee.position?.title ?? '',
         employee.position?.department.name ?? '',
       ]
@@ -956,18 +1367,149 @@ export class EmployeesComponent implements OnInit {
     });
   });
 
-  readonly employeeForm = new FormGroup({
-    employeeNumber: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-    firstName: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-    lastName: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-    email: new FormControl('', { nonNullable: true, validators: [Validators.email] }),
-    phone: new FormControl('', { nonNullable: true }),
-    address: new FormControl('', { nonNullable: true }),
-    hiredAt: new FormControl('', { nonNullable: true }),
-    userId: new FormControl('', { nonNullable: true }),
-    positionId: new FormControl('', { nonNullable: true }),
-    status: new FormControl<EmployeeStatus>('ACTIVE', { nonNullable: true }),
+  readonly employeeForm = new FormGroup(
+    {
+      lastName: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(100)] }),
+      firstName: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(100)] }),
+      username: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(40), Validators.pattern(USERNAME_PATTERN)] }),
+      birthDate: new FormControl('', { nonNullable: true, validators: [Validators.required, ageValidator(MIN_AGE, MAX_AGE)] }),
+      cin: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(/^\d{8}$/)] }),
+      address: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(500)] }),
+      email: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.email, Validators.maxLength(254)] }),
+      phone: new FormControl('', { nonNullable: true, validators: [Validators.required, phoneValidator] }),
+      degreeLevelId: new FormControl('', { nonNullable: true }),
+      degreeNameId: new FormControl('', { nonNullable: true }),
+      institutionId: new FormControl('', { nonNullable: true }),
+      roleId: new FormControl('', { nonNullable: true }),
+      skillDomainId: new FormControl('', { nonNullable: true }),
+      skillCategoryIds: new FormControl<string[]>([], { nonNullable: true }),
+      hiredAt: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      experienceId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      contractTypeId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      positionId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      qualificationId: new FormControl('', { nonNullable: true }),
+      branchId: new FormControl('', { nonNullable: true }),
+      departmentIds: new FormControl<string[]>([], { nonNullable: true }),
+      primaryDepartmentId: new FormControl('', { nonNullable: true }),
+      status: new FormControl<EmployeeStatus>('ACTIVE', { nonNullable: true }),
+    },
+    { validators: hiredAfterBirthValidator },
+  );
+
+  /** Listes « simples » de la section Formation (select + bouton d'ajout). */
+  readonly educationFields: ReferenceField[] = [
+    { control: 'degreeLevelId', kind: 'degreeLevels', label: 'Niveau d’études', placeholder: 'Sélectionner le niveau…' },
+    { control: 'degreeNameId', kind: 'degreeNames', label: 'Spécialité', placeholder: 'Sélectionner la spécialité…' },
+    { control: 'institutionId', kind: 'institutions', label: 'Établissement', placeholder: 'Sélectionner l’établissement…' },
+  ];
+
+  /** Listes de la section Informations professionnelles (le poste est traité à part). */
+  readonly professionalFields: ReferenceField[] = [
+    { control: 'experienceId', kind: 'experiences', label: 'Expérience', placeholder: 'Sélectionner l’expérience…', required: true },
+    { control: 'contractTypeId', kind: 'contractTypes', label: 'Type de contrat', placeholder: 'Sélectionner le contrat…', required: true },
+  ];
+
+  /** Affichée après le poste (ordre demandé : Poste puis Qualification). */
+  readonly qualificationFields: ReferenceField[] = [
+    { control: 'qualificationId', kind: 'qualifications', label: 'Qualification', placeholder: 'Sélectionner la qualification…' },
+  ];
+
+  /** Étapes de l'assistant et champs validés à chacune (création et modification). */
+  readonly formSteps: readonly FormStep[] = [
+    {
+      title: 'Identité',
+      controls: ['lastName', 'firstName', 'username', 'birthDate', 'cin', 'address', 'email', 'phone'],
+    },
+    {
+      title: 'Formation et compétences',
+      controls: ['degreeLevelId', 'degreeNameId', 'institutionId', 'roleId', 'skillDomainId', 'skillCategoryIds'],
+    },
+    {
+      title: 'Poste',
+      controls: ['hiredAt', 'experienceId', 'contractTypeId', 'positionId', 'qualificationId'],
+    },
+    { title: 'Affectation', controls: ['branchId', 'departmentIds', 'primaryDepartmentId', 'status'] },
+  ];
+  readonly currentStep = signal(0);
+  readonly isLastStep = computed(() => this.currentStep() === this.formSteps.length - 1);
+
+  readonly maxBirthDate = isoDateYearsAgo(MIN_AGE);
+  readonly minBirthDate = isoDateYearsAgo(MAX_AGE + 1);
+
+  readonly referenceData = signal<EmployeeReferenceData>(EMPTY_REFERENCE_DATA);
+  readonly formError = signal('');
+  readonly createdAccount = signal<(CreatedAccount & { fullName: string }) | null>(null);
+  readonly passwordCopied = signal(false);
+  readonly usernameState = signal<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
+  readonly addingValue = signal<{ kind: ReferenceKind; control: ReferenceControl } | null>(null);
+  readonly newValueLabel = signal('');
+  readonly addValueError = signal('');
+  readonly savingValue = signal(false);
+  /** Vrai dès que l'utilisateur modifie le nom d'utilisateur à la main : on ne l'écrase plus. */
+  private usernameEdited = false;
+  private readonly usernameChecks = new Subject<string>();
+  private readonly suggestRequests = new Subject<void>();
+
+  // Valeurs du formulaire exposées en signaux (application sans zone.js).
+  readonly selectedBranchId = toSignal(this.employeeForm.controls.branchId.valueChanges, { initialValue: '' });
+  readonly selectedDepartmentIds = toSignal(this.employeeForm.controls.departmentIds.valueChanges, { initialValue: [] as string[] });
+  readonly primaryDepartmentId = toSignal(this.employeeForm.controls.primaryDepartmentId.valueChanges, { initialValue: '' });
+  readonly selectedDomainId = toSignal(this.employeeForm.controls.skillDomainId.valueChanges, { initialValue: '' });
+  readonly selectedCategoryIds = toSignal(this.employeeForm.controls.skillCategoryIds.valueChanges, { initialValue: [] as string[] });
+  readonly selectedPositionId = toSignal(this.employeeForm.controls.positionId.valueChanges, { initialValue: '' });
+  private readonly nameValues = toSignal(
+    this.employeeForm.valueChanges.pipe(
+      map(() => `${this.employeeForm.controls.lastName.value}|${this.employeeForm.controls.firstName.value}`),
+      distinctUntilChanged(),
+    ),
+    { initialValue: '|' },
+  );
+
+  /** Départements proposés : ceux de la branche choisie (ou sans branche). */
+  readonly branchDepartments = computed(() => {
+    const branchId = this.selectedBranchId() || null;
+    return this.referenceData().departments.filter(
+      (department) => (department.branchId ?? null) === branchId,
+    );
   });
+
+  /** Postes proposés : ceux des départements choisis (tous si aucun département). */
+  readonly availablePositions = computed(() => {
+    const departmentIds = this.selectedDepartmentIds();
+    const positions = this.referenceData().positions;
+    return departmentIds.length === 0
+      ? positions
+      : positions.filter((position) => departmentIds.includes(position.departmentId));
+  });
+
+  readonly domainCategories = computed(() =>
+    this.referenceData().skillCategories.filter(
+      (category) => category.skillDomainId === this.selectedDomainId(),
+    ),
+  );
+
+  readonly canSuggestUsername = computed(() => {
+    const [lastName, firstName] = this.nameValues().split('|');
+    return Boolean(lastName.trim() || firstName.trim());
+  });
+
+  /** Incohérence poste / départements à signaler avant l'envoi. */
+  readonly assignmentError = computed(() => {
+    const departmentIds = this.selectedDepartmentIds();
+    const position = this.referenceData().positions.find(
+      (item) => item.id === this.selectedPositionId(),
+    );
+    if (position && departmentIds.length > 0 && !departmentIds.includes(position.departmentId)) {
+      return `Le poste « ${position.title} » appartient au département ${position.department.name} : sélectionnez-le aussi.`;
+    }
+    return '';
+  });
+
+  /** Le rôle est obligatoire à la création et pour une fiche qui a déjà un compte. */
+  readonly roleRequired = computed(
+    () => !this.editingEmployeeId() || Boolean(this.selectedEmployee()?.user),
+  );
+  readonly usernameRequired = computed(() => this.roleRequired());
 
   readonly contractForm = new FormGroup({
     reference: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
@@ -981,6 +1523,7 @@ export class EmployeesComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.setupUsernameAutomation();
     this.load();
   }
 
@@ -1014,55 +1557,35 @@ export class EmployeesComponent implements OnInit {
     }
     forkJoin({
       employees: this.api.list(),
-      positions: this.auth.hasPermission('organization.read')
-        ? this.organizationApi.getOrgChart()
-        : of({ positions: [] as Position[] }),
-      users: this.auth.hasPermission('user.read')
-        ? this.usersApi.listUsers()
-        : of([] as ManagedUser[]),
+      reference: this.api.referenceData(),
     }).subscribe({
       next: (result) => {
         this.employees.set(result.employees);
-        this.positions.set(result.positions.positions);
-        this.users.set(result.users.filter((user) => user.status === 'ACTIVE'));
+        this.referenceData.set(result.reference);
         if (selectId && result.employees.some((employee) => employee.id === selectId)) {
           this.selectEmployee(selectId, false);
         } else if (selectId) {
           this.selectedEmployee.set(null);
         }
       },
-      error: () => this.error.set('Impossible de charger les employés et leurs affectations.'),
-      complete: () => this.loading.set(false),
+      error: () => this.error.set('Impossible de charger les employés et les listes du formulaire.'),
+      complete: () => {
+        this.loading.set(false);
+        this.openCreationFromLink();
+      },
     });
-  }
-
-  availableUsers(): ManagedUser[] {
-    const currentEmployeeId = this.editingEmployeeId();
-    const linkedUserIds = new Set(
-      this.employees()
-        .filter((employee) => employee.id !== currentEmployeeId)
-        .map((employee) => employee.userId)
-        .filter((userId): userId is string => Boolean(userId)),
-    );
-    return this.users().filter(
-      (user) => !linkedUserIds.has(user.id) || user.id === this.selectedEmployee()?.userId,
-    );
   }
 
   newEmployee(): void {
     this.editingEmployeeId.set(null);
-    this.employeeForm.reset({
-      employeeNumber: '',
-      firstName: '',
-      lastName: '',
-      email: '',
-      phone: '',
-      address: '',
-      hiredAt: '',
-      userId: '',
-      positionId: '',
-      status: 'ACTIVE',
-    });
+    this.selectedEmployee.set(null);
+    this.usernameEdited = false;
+    this.usernameState.set('idle');
+    this.employeeForm.reset(EMPTY_EMPLOYEE_FORM);
+    this.applyAccountValidators(true);
+    this.currentStep.set(0);
+    this.cancelAddingValue();
+    this.formError.set('');
     this.success.set('');
     this.error.set('');
     this.openEmployeeDialog();
@@ -1071,20 +1594,483 @@ export class EmployeesComponent implements OnInit {
   editEmployee(employee: EmployeeRecord): void {
     this.selectedEmployee.set(employee);
     this.editingEmployeeId.set(employee.id);
+    const hasAccount = Boolean(employee.user);
+    // Une fiche avec compte garde son nom d'utilisateur : il n'est plus régénéré automatiquement.
+    this.usernameEdited = hasAccount;
+    this.usernameState.set('idle');
+    const departments = employee.departments ?? [];
     this.employeeForm.reset({
-      employeeNumber: employee.employeeNumber,
-      firstName: employee.firstName,
       lastName: employee.lastName,
+      firstName: employee.firstName,
+      username: employee.user?.username ?? '',
+      birthDate: this.dateInput(employee.birthDate),
+      cin: employee.cin ?? '',
+      address: employee.address ?? '',
       email: employee.email ?? '',
       phone: employee.phone ?? '',
-      address: employee.address ?? '',
+      degreeLevelId: employee.degreeLevelId ?? '',
+      degreeNameId: employee.degreeNameId ?? '',
+      institutionId: employee.institutionId ?? '',
+      roleId: employee.user?.roles[0]?.role.id ?? '',
+      skillDomainId: employee.skillDomainId ?? '',
+      skillCategoryIds: (employee.skillCategories ?? []).map((item) => item.skillCategory.id),
       hiredAt: this.dateInput(employee.hiredAt),
-      userId: employee.userId ?? '',
+      experienceId: employee.experienceId ?? '',
+      contractTypeId: employee.contractTypeId ?? '',
       positionId: employee.positionId ?? '',
+      qualificationId: employee.qualificationId ?? '',
+      branchId: employee.branchId ?? '',
+      departmentIds: departments.map((item) => item.department.id),
+      primaryDepartmentId: departments.find((item) => item.isPrimary)?.department.id ?? '',
       status: employee.status,
     });
+    this.applyAccountValidators(hasAccount);
+    this.currentStep.set(0);
+    this.cancelAddingValue();
+    this.formError.set('');
     this.error.set('');
     this.openEmployeeDialog();
+  }
+
+  saveEmployee(): void {
+    if (this.saving()) return;
+    this.formError.set('');
+    for (let index = 0; index < this.formSteps.length; index++) {
+      const message = this.stepError(index);
+      if (message) {
+        this.showStep(index);
+        this.markStepTouched(index);
+        this.formError.set(message);
+        return;
+      }
+    }
+
+    const value = this.employeeForm.getRawValue();
+    const fields = {
+      lastName: value.lastName.trim(),
+      firstName: value.firstName.trim(),
+      birthDate: value.birthDate,
+      cin: value.cin.trim(),
+      address: value.address.trim(),
+      email: value.email.trim().toLowerCase(),
+      phone: normalizePhone(value.phone),
+      degreeLevelId: value.degreeLevelId || null,
+      degreeNameId: value.degreeNameId || null,
+      institutionId: value.institutionId || null,
+      skillDomainId: value.skillDomainId || null,
+      skillCategoryIds: value.skillDomainId ? value.skillCategoryIds : [],
+      hiredAt: value.hiredAt,
+      experienceId: value.experienceId,
+      contractTypeId: value.contractTypeId,
+      positionId: value.positionId,
+      qualificationId: value.qualificationId || null,
+      branchId: value.branchId || null,
+      departmentIds: value.departmentIds,
+      primaryDepartmentId: value.primaryDepartmentId || value.departmentIds[0] || null,
+    };
+    const username = value.username.trim().toLowerCase();
+    const currentId = this.editingEmployeeId();
+    const current = this.selectedEmployee();
+
+    let request: Observable<SavedEmployee>;
+    if (currentId) {
+      const payload: EmployeeUpdatePayload = { ...fields, status: value.status };
+      // Le rôle et le nom d'utilisateur ne sont envoyés que s'ils changent.
+      if (value.roleId && value.roleId !== (current?.user?.roles[0]?.role.id ?? '')) {
+        payload.roleId = value.roleId;
+      }
+      if (username && username !== (current?.user?.username ?? '') && (current?.user || value.roleId)) {
+        payload.username = username;
+      }
+      request = this.api.update(currentId, payload);
+    } else {
+      const payload: EmployeePayload = {
+        ...fields,
+        roleId: value.roleId,
+        ...(username ? { username } : {}),
+      };
+      request = this.api.create(payload);
+    }
+
+    this.saving.set(true);
+    request.subscribe({
+      next: (employee) => {
+        this.saving.set(false);
+        this.editingEmployeeId.set(null);
+        this.closeEmployeeDialog();
+        if (employee.account) {
+          this.passwordCopied.set(false);
+          this.createdAccount.set({
+            ...employee.account,
+            fullName: `${employee.firstName} ${employee.lastName}`,
+          });
+        }
+        this.success.set(
+          currentId ? 'Le profil employé a été enregistré.' : 'L’employé et son compte ont été créés.',
+        );
+        this.load(employee.id);
+      },
+      error: (error: unknown) => {
+        this.saving.set(false);
+        const message = apiErrorMessage(
+          error,
+          'La fiche n’a pas pu être enregistrée. Vérifiez les informations saisies.',
+        );
+        if (/cin|e-mail|email|téléphone|nom d.utilisateur/i.test(message)) {
+          this.showStep(0);
+        }
+        this.formError.set(message);
+      },
+    });
+  }
+
+  // ─── Assistant par étapes ───────────────────────────────────────────────────
+
+  /** Entrée ou bouton principal : étape suivante, ou enregistrement à la dernière étape. */
+  submitStep(): void {
+    if (this.isLastStep()) {
+      this.saveEmployee();
+    } else {
+      this.nextStep();
+    }
+  }
+
+  nextStep(): void {
+    const index = this.currentStep();
+    const message = this.stepError(index);
+    if (message) {
+      this.markStepTouched(index);
+      this.formError.set(message);
+      return;
+    }
+    this.showStep(Math.min(index + 1, this.formSteps.length - 1));
+  }
+
+  previousStep(): void {
+    this.showStep(Math.max(this.currentStep() - 1, 0));
+  }
+
+  /** Clic sur une étape : retour libre ; pour avancer, les étapes intermédiaires doivent être valides. */
+  goToStep(target: number): void {
+    for (let index = this.currentStep(); index < target; index++) {
+      const message = this.stepError(index);
+      if (message) {
+        this.showStep(index);
+        this.markStepTouched(index);
+        this.formError.set(message);
+        return;
+      }
+    }
+    this.showStep(target);
+  }
+
+  /** Premier problème d'une étape, ou chaîne vide si elle est valide. */
+  stepError(index: number): string {
+    const step = this.formSteps[index];
+    if (step.controls.some((name) => this.employeeForm.controls[name].invalid)) {
+      return 'Vérifiez les champs signalés en rouge.';
+    }
+    if (index === 0 && (this.usernameState() === 'taken' || this.usernameState() === 'invalid')) {
+      return 'Choisissez un nom d’utilisateur valide et disponible.';
+    }
+    if (index === 2 && this.employeeForm.hasError('hiredBeforeBirth')) {
+      return 'La date d’embauche doit être postérieure à la date de naissance.';
+    }
+    if (index === 3 && this.assignmentError()) {
+      return this.assignmentError();
+    }
+    return '';
+  }
+
+  private markStepTouched(index: number): void {
+    for (const name of this.formSteps[index].controls) {
+      this.employeeForm.controls[name].markAsTouched();
+    }
+  }
+
+  private showStep(index: number): void {
+    this.currentStep.set(index);
+    this.formError.set('');
+    this.cancelAddingValue();
+    const dialog = this.employeeDialog?.nativeElement;
+    if (dialog) dialog.scrollTop = 0;
+  }
+
+  // ─── Nom d'utilisateur (généré comme dans kusa-erp) ─────────────────────────
+
+  private setupUsernameAutomation(): void {
+    const { lastName, firstName } = this.employeeForm.controls;
+    merge(lastName.valueChanges, firstName.valueChanges)
+      .pipe(debounceTime(400), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (!this.usernameEdited) {
+          this.suggestRequests.next();
+        }
+      });
+
+    this.suggestRequests
+      .pipe(
+        switchMap(() => {
+          const last = lastName.value.trim();
+          const first = firstName.value.trim();
+          if (!last || !first || !this.isManager()) {
+            return of(null);
+          }
+          this.usernameState.set('checking');
+          return this.api.suggestUsername(first, last).pipe(catchError(() => of(null)));
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((result) => {
+        if (this.usernameEdited) return;
+        if (!result) {
+          this.usernameState.set('idle');
+          return;
+        }
+        this.employeeForm.controls.username.setValue(result.username);
+        this.usernameState.set('available');
+      });
+
+    this.usernameChecks
+      .pipe(
+        debounceTime(400),
+        switchMap((typed) => {
+          const value = typed.trim().toLowerCase();
+          const current = this.selectedEmployee()?.user?.username;
+          if (!value || (this.editingEmployeeId() && value === current)) {
+            return of('idle' as const);
+          }
+          if (!USERNAME_PATTERN.test(value)) {
+            return of('invalid' as const);
+          }
+          this.usernameState.set('checking');
+          return this.api.usernameAvailability(value, this.editingEmployeeId()).pipe(
+            map((answer) => (answer.available ? ('available' as const) : ('taken' as const))),
+            catchError(() => of('idle' as const)),
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((state) => this.usernameState.set(state));
+  }
+
+  onUsernameTyped(): void {
+    this.usernameEdited = true;
+    const control = this.employeeForm.controls.username;
+    const lower = control.value.toLowerCase();
+    if (lower !== control.value) {
+      control.setValue(lower);
+    }
+    this.usernameChecks.next(lower);
+  }
+
+  regenerateUsername(): void {
+    this.usernameEdited = false;
+    this.suggestRequests.next();
+  }
+
+  /** Rôle et nom d'utilisateur : obligatoires à la création et pour une fiche qui a un compte. */
+  private applyAccountValidators(required: boolean): void {
+    const { roleId, username } = this.employeeForm.controls;
+    roleId.setValidators(required ? [Validators.required] : []);
+    username.setValidators([
+      ...(required ? [Validators.required] : []),
+      Validators.maxLength(40),
+      Validators.pattern(USERNAME_PATTERN),
+    ]);
+    roleId.updateValueAndValidity({ emitEvent: false });
+    username.updateValueAndValidity({ emitEvent: false });
+  }
+
+  // ─── Branche, départements, poste, domaine ─────────────────────────────────
+
+  onBranchChange(): void {
+    // Les départements cochés appartenaient à l'ancienne branche.
+    this.employeeForm.patchValue({ departmentIds: [], primaryDepartmentId: '' });
+  }
+
+  toggleDepartment(departmentId: string, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    const current = this.employeeForm.controls.departmentIds.value;
+    const next = checked
+      ? [...new Set([...current, departmentId])]
+      : current.filter((id) => id !== departmentId);
+    const primary = this.employeeForm.controls.primaryDepartmentId.value;
+    this.employeeForm.patchValue({
+      departmentIds: next,
+      primaryDepartmentId: next.includes(primary) ? primary : (next[0] ?? ''),
+    });
+  }
+
+  setPrimaryDepartment(departmentId: string): void {
+    this.employeeForm.controls.primaryDepartmentId.setValue(departmentId);
+  }
+
+  /** Choisir un poste coche son département (et sa branche) si l'affectation est vide ou compatible. */
+  onPositionChange(): void {
+    const position = this.referenceData().positions.find(
+      (item) => item.id === this.employeeForm.controls.positionId.value,
+    );
+    const department = this.referenceData().departments.find(
+      (item) => item.id === position?.departmentId,
+    );
+    if (!position || !department) return;
+    const departmentIds = this.employeeForm.controls.departmentIds.value;
+    const departmentBranch = department.branchId ?? '';
+    if (departmentIds.length === 0) {
+      this.employeeForm.patchValue({
+        branchId: departmentBranch,
+        departmentIds: [department.id],
+        primaryDepartmentId: department.id,
+      });
+    } else if (
+      !departmentIds.includes(department.id) &&
+      departmentBranch === this.employeeForm.controls.branchId.value
+    ) {
+      this.employeeForm.controls.departmentIds.setValue([...departmentIds, department.id]);
+    }
+  }
+
+  onDomainChange(): void {
+    // Les spécialités cochées appartenaient à l'ancien domaine.
+    this.employeeForm.controls.skillCategoryIds.setValue([]);
+  }
+
+  toggleCategory(categoryId: string, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    const current = this.employeeForm.controls.skillCategoryIds.value;
+    this.employeeForm.controls.skillCategoryIds.setValue(
+      checked ? [...new Set([...current, categoryId])] : current.filter((id) => id !== categoryId),
+    );
+  }
+
+  // ─── Ajout d'une valeur dans une liste (comme « Nouvelle valeur » dans kusa-erp) ──
+
+  referenceList(kind: ReferenceKind): ReferenceValue[] {
+    return this.referenceData()[kind];
+  }
+
+  referenceKindLabel(kind: ReferenceKind): string {
+    return REFERENCE_KIND_LABELS[kind];
+  }
+
+  startAddingValue(kind: ReferenceKind, control: ReferenceControl): void {
+    if (kind === 'skillCategories' && !this.employeeForm.controls.skillDomainId.value) {
+      this.formError.set('Choisissez d’abord un domaine.');
+      return;
+    }
+    this.addingValue.set({ kind, control });
+    this.newValueLabel.set('');
+    this.addValueError.set('');
+    requestAnimationFrame(() => {
+      const input = document.getElementById('add-value-input');
+      input?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      input?.focus();
+    });
+  }
+
+  cancelAddingValue(): void {
+    this.addingValue.set(null);
+    this.newValueLabel.set('');
+    this.addValueError.set('');
+  }
+
+  saveNewValue(): void {
+    const adding = this.addingValue();
+    const label = this.newValueLabel().trim();
+    if (!adding || label.length < 2 || this.savingValue()) return;
+    const domainId = this.employeeForm.controls.skillDomainId.value;
+    this.savingValue.set(true);
+    this.addValueError.set('');
+    this.api
+      .addReferenceValue(adding.kind, label, adding.kind === 'skillCategories' ? domainId : undefined)
+      .subscribe({
+        next: (created) => {
+          this.savingValue.set(false);
+          this.referenceData.update((data) => ({
+            ...data,
+            [adding.kind]: [...data[adding.kind], created],
+          }));
+          if (adding.control === 'skillCategoryIds') {
+            const current = this.employeeForm.controls.skillCategoryIds.value;
+            this.employeeForm.controls.skillCategoryIds.setValue([...current, created.id]);
+          } else {
+            this.employeeForm.controls[adding.control].setValue(created.id);
+            if (adding.control === 'skillDomainId') {
+              this.onDomainChange();
+            }
+          }
+          this.cancelAddingValue();
+        },
+        error: (error: unknown) => {
+          this.savingValue.set(false);
+          this.addValueError.set(apiErrorMessage(error, 'La valeur n’a pas pu être ajoutée.'));
+        },
+      });
+  }
+
+  // ─── Affichage ─────────────────────────────────────────────────────────────
+
+  /** Message d'erreur d'un champ, une fois touché. */
+  fieldError(name: keyof typeof this.employeeForm.controls): string {
+    const control = this.employeeForm.controls[name];
+    if (name === 'hiredAt' && control.valid && this.employeeForm.hasError('hiredBeforeBirth')) {
+      return control.touched || control.dirty
+        ? 'La date d’embauche doit être postérieure à la date de naissance'
+        : '';
+    }
+    if (!control.invalid || !(control.touched || control.dirty)) {
+      return '';
+    }
+    const errors = control.errors ?? {};
+    if (errors['required']) return 'Ce champ est obligatoire';
+    if (errors['email']) return 'Adresse e-mail invalide';
+    if (errors['age']) return `L’employé doit avoir entre ${MIN_AGE} et ${MAX_AGE} ans`;
+    if (errors['phone']) return 'Le téléphone doit contenir 8 à 15 chiffres';
+    if (errors['maxlength']) return 'Texte trop long';
+    if (errors['pattern']) {
+      return name === 'cin'
+        ? 'Le CIN doit contenir exactement 8 chiffres'
+        : 'Minuscules, chiffres et séparateurs . _ - uniquement';
+    }
+    return 'Valeur invalide';
+  }
+
+  roleName(employee: EmployeeRecord): string {
+    return employee.user?.roles.map(({ role }) => role.name).join(', ') || '—';
+  }
+
+  departmentNames(employee: EmployeeRecord): string {
+    const departments = employee.departments ?? [];
+    if (!departments.length) return '—';
+    return departments
+      .map(({ department, isPrimary }) => (isPrimary ? `${department.name} (principal)` : department.name))
+      .join(', ');
+  }
+
+  categoryNames(employee: EmployeeRecord): string {
+    return (employee.skillCategories ?? []).map(({ skillCategory }) => skillCategory.label).join(', ') || '—';
+  }
+
+  copyTemporaryPassword(): void {
+    const account = this.createdAccount();
+    if (!account) return;
+    navigator.clipboard
+      .writeText(`Nom d’utilisateur : ${account.username}\nMot de passe provisoire : ${account.temporaryPassword}`)
+      .then(() => this.passwordCopied.set(true))
+      .catch(() => this.passwordCopied.set(false));
+  }
+
+  dismissCreatedAccount(): void {
+    this.createdAccount.set(null);
+    this.passwordCopied.set(false);
+  }
+
+  /** Lien « /employees?nouveau=1 » (depuis la page Organisation) : ouvre directement le formulaire. */
+  private openCreationFromLink(): void {
+    if (!this.isManager() || this.route.snapshot.queryParamMap.get('nouveau') !== '1') return;
+    void this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
+    requestAnimationFrame(() => this.newEmployee());
   }
 
   closeEmployeeDialog(): void {
@@ -1105,41 +2091,6 @@ export class EmployeesComponent implements OnInit {
     if (dialog && !dialog.open) {
       dialog.showModal();
     }
-  }
-
-  saveEmployee(): void {
-    if (this.employeeForm.invalid || this.saving()) {
-      this.employeeForm.markAllAsTouched();
-      return;
-    }
-    const value = this.employeeForm.getRawValue();
-    const { status, ...profile } = value;
-    const payload = {
-      ...profile,
-      employeeNumber: profile.employeeNumber.trim(),
-      firstName: profile.firstName.trim(),
-      lastName: profile.lastName.trim(),
-      email: profile.email.trim() || null,
-      phone: profile.phone.trim() || null,
-      address: profile.address.trim() || null,
-      hiredAt: profile.hiredAt || null,
-      userId: profile.userId || null,
-      positionId: profile.positionId || null,
-    };
-    const currentId = this.editingEmployeeId();
-    const request = currentId
-      ? this.api.update(currentId, { ...payload, status })
-      : this.api.create(payload);
-    this.run(
-      request,
-      'Le profil n’a pas pu être enregistré. Vérifiez le matricule, l’email et les associations.',
-      (employee) => {
-        this.editingEmployeeId.set(null);
-        this.closeEmployeeDialog();
-        this.success.set('Le profil employé a été enregistré.');
-        this.load(employee.id);
-      },
-    );
   }
 
   setProfileTab(tab: 'overview' | 'contracts' | 'documents' | 'history'): void {

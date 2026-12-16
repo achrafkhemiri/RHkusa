@@ -37,7 +37,7 @@ export class UsersComponent implements OnInit {
 
     return this.users().filter((user) => {
       const matchesStatus = status === 'ALL' || user.status === status;
-      const searchableText = [user.email, ...user.roles.flatMap((role) => [role.name, role.code])]
+      const searchableText = [user.email, user.username, ...user.roles.flatMap((role) => [role.name, role.code])]
         .join(' ')
         .toLocaleLowerCase();
       return matchesStatus && (!query || searchableText.includes(query));

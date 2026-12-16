@@ -7,7 +7,9 @@ import {
 } from '@nestjs/common';
 import {
   EmployeeStatus,
+  LeaveAccrualMethod,
   LeaveRequestStatus,
+  LeaveType,
   NotificationType,
   Prisma,
 } from '@prisma/client';
@@ -21,6 +23,11 @@ import {
   UpdateLeaveTypeDto,
 } from './dto/leave.dto';
 import { NotificationsService } from '../notifications/notifications.service';
+import {
+  accruedDaysForYear,
+  carriedOverDays,
+  roundDays,
+} from './leave-accrual';
 
 const requestInclude = {
   employee: {
@@ -43,6 +50,38 @@ interface DayBucket {
   days: number;
 }
 
+interface BalanceScope {
+  employeeIds?: string[];
+  leaveTypeIds?: string[];
+}
+
+type AccrualFields = Pick<
+  LeaveType,
+  | 'tracksBalance'
+  | 'accrualMethod'
+  | 'accrualDays'
+  | 'accrueAtPeriodStart'
+  | 'prorateOnHire'
+  | 'maxDaysPerYear'
+  | 'carryOverMaxDays'
+>;
+
+/** Ignore les champs absents du DTO (undefined) lors d'une fusion. */
+function definedOnly<T extends object>(value: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(value).filter(([, item]) => item !== undefined),
+  ) as Partial<T>;
+}
+
+const ACCRUAL_DEFAULTS = {
+  accrualMethod: LeaveAccrualMethod.MANUAL,
+  accrualDays: 0,
+  accrueAtPeriodStart: true,
+  prorateOnHire: true,
+  maxDaysPerYear: null,
+  carryOverMaxDays: null,
+} satisfies Omit<AccrualFields, 'tracksBalance'>;
+
 @Injectable()
 export class LeavesService {
   constructor(
@@ -58,10 +97,16 @@ export class LeavesService {
   }
 
   async createType(dto: CreateLeaveTypeDto) {
+    this.assertAccrualRule({
+      ...ACCRUAL_DEFAULTS,
+      ...definedOnly(dto),
+      tracksBalance: dto.tracksBalance,
+    });
     try {
       return await this.prisma.leaveType.create({
         data: {
           ...dto,
+          name: dto.name.trim(),
           description: dto.description?.trim() || null,
         },
       });
@@ -79,16 +124,29 @@ export class LeavesService {
   }
 
   async updateType(id: string, dto: UpdateLeaveTypeDto) {
+    const current = await this.prisma.leaveType.findUnique({ where: { id } });
+    if (!current) {
+      throw new NotFoundException('Leave type not found');
+    }
+    const next = { ...current, ...definedOnly(dto) };
+    this.assertAccrualRule(next);
     try {
-      return await this.prisma.leaveType.update({
+      const updated = await this.prisma.leaveType.update({
         where: { id },
         data: {
           ...dto,
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
           ...(dto.description !== undefined
             ? { description: dto.description.trim() || null }
             : {}),
         },
       });
+      await this.onAccrualMethodChange(
+        id,
+        current.accrualMethod,
+        next.accrualMethod,
+      );
+      return updated;
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -136,6 +194,7 @@ export class LeavesService {
   async myBalances(userId: string, year: number) {
     this.validateYear(year);
     const employee = await this.employeeForUser(userId);
+    await this.syncAccruedBalances(year, { employeeIds: [employee.id] });
     return this.prisma.leaveBalance.findMany({
       where: { employeeId: employee.id, year },
       include: { leaveType: true },
@@ -143,8 +202,9 @@ export class LeavesService {
     });
   }
 
-  listBalances(year: number) {
+  async listBalances(year: number) {
     this.validateYear(year);
+    await this.syncAccruedBalances(year);
     return this.prisma.leaveBalance.findMany({
       where: { year },
       include: {
@@ -178,6 +238,11 @@ export class LeavesService {
       throw new BadRequestException('This leave type does not use a balance');
     }
 
+    // Le calcul automatique est d'abord mis à jour : la saisie devient un ajustement.
+    await this.syncAccruedBalances(dto.year, {
+      employeeIds: [dto.employeeId],
+      leaveTypeIds: [leaveType.id],
+    });
     const where = {
       employeeId_leaveTypeId_year: {
         employeeId: dto.employeeId,
@@ -186,6 +251,12 @@ export class LeavesService {
       },
     };
     const existing = await this.prisma.leaveBalance.findUnique({ where });
+    const automaticDays = existing
+      ? existing.accruedDays + existing.carriedOverDays
+      : 0;
+    const entitledDays = roundDays(dto.entitledDays);
+    const adjustmentDays = roundDays(entitledDays - automaticDays);
+
     if (!existing) {
       try {
         return await this.prisma.leaveBalance.create({
@@ -193,7 +264,8 @@ export class LeavesService {
             employeeId: dto.employeeId,
             leaveTypeId: dto.leaveTypeId,
             year: dto.year,
-            entitledDays: dto.entitledDays,
+            entitledDays,
+            adjustmentDays,
           },
           include: { employee: true, leaveType: true },
         });
@@ -213,9 +285,9 @@ export class LeavesService {
     const updated = await this.prisma.leaveBalance.updateMany({
       where: {
         id: existing.id,
-        usedDays: { lte: dto.entitledDays },
+        usedDays: { lte: entitledDays },
       },
-      data: { entitledDays: dto.entitledDays },
+      data: { entitledDays, adjustmentDays },
     });
     if (updated.count !== 1) {
       throw new BadRequestException(
@@ -226,6 +298,127 @@ export class LeavesService {
       where: { id: existing.id },
       include: { employee: true, leaveType: true },
     });
+  }
+
+  /**
+   * Met à jour les soldes des types à acquisition automatique (mensuelle ou annuelle)
+   * pour l'année donnée : acquis + report de l'année précédente + ajustement RH.
+   * Les soldes manquants des employés actifs sont créés.
+   */
+  async syncAccruedBalances(year: number, scope: BalanceScope = {}) {
+    const today = this.now();
+    if (year > today.getUTCFullYear()) return;
+
+    const types = await this.prisma.leaveType.findMany({
+      where: {
+        isActive: true,
+        tracksBalance: true,
+        accrualMethod: { not: LeaveAccrualMethod.MANUAL },
+        ...(scope.leaveTypeIds ? { id: { in: scope.leaveTypeIds } } : {}),
+      },
+    });
+    if (types.length === 0) return;
+
+    const employees = (
+      await this.prisma.employee.findMany({
+        where: {
+          status: EmployeeStatus.ACTIVE,
+          ...(scope.employeeIds ? { id: { in: scope.employeeIds } } : {}),
+        },
+        select: { id: true, hiredAt: true },
+      })
+    ).filter(
+      (employee) =>
+        !employee.hiredAt || employee.hiredAt.getUTCFullYear() <= year,
+    );
+    if (employees.length === 0) return;
+
+    const balances = await this.prisma.leaveBalance.findMany({
+      where: {
+        year: { in: [year - 1, year] },
+        leaveTypeId: { in: types.map((type) => type.id) },
+        employeeId: { in: employees.map((employee) => employee.id) },
+      },
+    });
+    const key = (employeeId: string, typeId: string, y: number) =>
+      `${employeeId}|${typeId}|${y}`;
+    const byKey = new Map(
+      balances.map((balance) => [
+        key(balance.employeeId, balance.leaveTypeId, balance.year),
+        balance,
+      ]),
+    );
+
+    for (const type of types) {
+      for (const employee of employees) {
+        // Année précédente : ses jours acquis sont définitifs, ils servent au report.
+        let previous = byKey.get(key(employee.id, type.id, year - 1)) ?? null;
+        if (previous) {
+          const accruedDays = accruedDaysForYear(
+            type,
+            employee.hiredAt,
+            year - 1,
+            today,
+          );
+          const entitledDays = roundDays(
+            accruedDays + previous.carriedOverDays + previous.adjustmentDays,
+          );
+          if (
+            accruedDays !== previous.accruedDays ||
+            entitledDays !== previous.entitledDays
+          ) {
+            previous = await this.prisma.leaveBalance.update({
+              where: { id: previous.id },
+              data: { accruedDays, entitledDays },
+            });
+          }
+        }
+
+        const accruedDays = accruedDaysForYear(
+          type,
+          employee.hiredAt,
+          year,
+          today,
+        );
+        const carried = carriedOverDays(type, previous);
+        const current = byKey.get(key(employee.id, type.id, year));
+        const entitledDays = roundDays(
+          accruedDays + carried + (current?.adjustmentDays ?? 0),
+        );
+
+        if (!current) {
+          try {
+            await this.prisma.leaveBalance.create({
+              data: {
+                employeeId: employee.id,
+                leaveTypeId: type.id,
+                year,
+                accruedDays,
+                carriedOverDays: carried,
+                entitledDays,
+              },
+            });
+          } catch (error) {
+            // Créé en parallèle par une autre requête : rien à faire.
+            if (!(
+              error instanceof Prisma.PrismaClientKnownRequestError &&
+              error.code === 'P2002'
+            )) {
+              throw error;
+            }
+          }
+        } else if (
+          accruedDays !== current.accruedDays ||
+          carried !== current.carriedOverDays ||
+          entitledDays !== current.entitledDays
+        ) {
+          await this.prisma.leaveBalance.update({
+            where: { id: current.id },
+            data: { accruedDays, carriedOverDays: carried, entitledDays },
+          });
+        }
+      }
+    }
   }
 
   myRequests(userId: string) {
@@ -286,6 +479,12 @@ export class LeavesService {
     }
 
     if (leaveType.tracksBalance) {
+      for (const bucket of this.dayBuckets(startDate, endDate)) {
+        await this.syncAccruedBalances(bucket.year, {
+          employeeIds: [employee.id],
+          leaveTypeIds: [leaveType.id],
+        });
+      }
       await this.assertAvailableBalance(
         employee.id,
         leaveType.id,
@@ -320,6 +519,28 @@ export class LeavesService {
     reviewerId: string,
     dto: ReviewLeaveRequestDto,
   ) {
+    if (dto.decision === LeaveDecision.APPROVE) {
+      const pending = await this.prisma.leaveRequest.findUnique({
+        where: { id: requestId },
+        select: {
+          employeeId: true,
+          leaveTypeId: true,
+          startDate: true,
+          endDate: true,
+        },
+      });
+      if (pending) {
+        for (const bucket of this.dayBuckets(
+          pending.startDate,
+          pending.endDate,
+        )) {
+          await this.syncAccruedBalances(bucket.year, {
+            employeeIds: [pending.employeeId],
+            leaveTypeIds: [pending.leaveTypeId],
+          });
+        }
+      }
+    }
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.leaveRequest.findUnique({
         where: { id: requestId },
@@ -606,6 +827,71 @@ export class LeavesService {
           `The leave balance for ${bucket.year} cannot be refunded`,
         );
       }
+    }
+  }
+
+  /**
+   * Passage manuel → automatique : le calcul remplace les droits saisis à la main
+   * (ajustements remis à 0 à partir de l'année en cours).
+   * Passage automatique → manuel : le droit actuel est figé et devient manuel.
+   */
+  private async onAccrualMethodChange(
+    leaveTypeId: string,
+    previous: LeaveAccrualMethod,
+    next: LeaveAccrualMethod,
+  ): Promise<void> {
+    const wasManual = previous === LeaveAccrualMethod.MANUAL;
+    const isManual = next === LeaveAccrualMethod.MANUAL;
+    if (wasManual === isManual) return;
+
+    const year = this.now().getUTCFullYear();
+    if (wasManual) {
+      await this.prisma.leaveBalance.updateMany({
+        where: { leaveTypeId, year: { gte: year } },
+        data: { adjustmentDays: 0 },
+      });
+      return;
+    }
+    const balances = await this.prisma.leaveBalance.findMany({
+      where: { leaveTypeId, year: { gte: year } },
+      select: { id: true, entitledDays: true },
+    });
+    for (const balance of balances) {
+      await this.prisma.leaveBalance.update({
+        where: { id: balance.id },
+        data: {
+          accruedDays: 0,
+          carriedOverDays: 0,
+          adjustmentDays: balance.entitledDays,
+        },
+      });
+    }
+  }
+
+  /** Horloge (remplaçable dans les tests). */
+  protected now(): Date {
+    return new Date();
+  }
+
+  private assertAccrualRule(rule: AccrualFields): void {
+    if (rule.accrualMethod === LeaveAccrualMethod.MANUAL) return;
+    if (!rule.tracksBalance) {
+      throw new BadRequestException(
+        "Un calcul automatique nécessite un type déduit d'un solde.",
+      );
+    }
+    if (!(rule.accrualDays > 0)) {
+      throw new BadRequestException(
+        'Indiquez le nombre de jours acquis (supérieur à 0).',
+      );
+    }
+    if (
+      rule.accrualMethod === LeaveAccrualMethod.MONTHLY &&
+      rule.accrualDays > 31
+    ) {
+      throw new BadRequestException(
+        'Un calcul mensuel ne peut pas dépasser 31 jours par mois.',
+      );
     }
   }
 

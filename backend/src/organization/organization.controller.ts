@@ -18,7 +18,6 @@ import {
   CreateBranchDto,
   CreateCompanyDto,
   CreateDepartmentDto,
-  CreateEmployeeDto,
   CreatePositionDto,
   CreateTeamDto,
   UpdateBranchDto,
@@ -144,15 +143,6 @@ export class OrganizationController {
   @RequirePermissions('organization.manage')
   deletePosition(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.organizationService.deletePosition(id);
-  }
-
-  @Post('employees')
-  @RequirePermissions('organization.manage')
-  createEmployee(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: CreateEmployeeDto,
-  ) {
-    return this.organizationService.createEmployee(dto, user.id);
   }
 
   @Patch('employees/:id/position')

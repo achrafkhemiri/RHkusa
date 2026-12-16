@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
@@ -6,11 +6,82 @@ import { API_URL } from '../api';
 export type EmployeeStatus = 'ACTIVE' | 'INACTIVE';
 export type EmploymentContractStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'TERMINATED';
 
+/** Valeur d'une liste du formulaire (niveau d'études, établissement, expérience...). */
+export interface ReferenceValue {
+  id: string;
+  label: string;
+}
+
+export interface SkillCategoryValue extends ReferenceValue {
+  skillDomainId?: string | null;
+}
+
+export interface RoleOption {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface BranchOption {
+  id: string;
+  name: string;
+}
+
+export interface DepartmentOption {
+  id: string;
+  name: string;
+  branchId?: string | null;
+}
+
+export interface PositionOption {
+  id: string;
+  title: string;
+  departmentId: string;
+  department: { id: string; name: string };
+}
+
+/** Toutes les listes déroulantes du formulaire employé. */
+export interface EmployeeReferenceData {
+  degreeLevels: ReferenceValue[];
+  degreeNames: ReferenceValue[];
+  institutions: ReferenceValue[];
+  skillDomains: ReferenceValue[];
+  skillCategories: SkillCategoryValue[];
+  experiences: ReferenceValue[];
+  contractTypes: ReferenceValue[];
+  qualifications: ReferenceValue[];
+  roles: RoleOption[];
+  branches: BranchOption[];
+  departments: DepartmentOption[];
+  positions: PositionOption[];
+}
+
+/** Listes que l'on peut compléter depuis le formulaire. */
+export type ReferenceKind =
+  | 'degreeLevels'
+  | 'degreeNames'
+  | 'institutions'
+  | 'skillDomains'
+  | 'skillCategories'
+  | 'experiences'
+  | 'contractTypes'
+  | 'qualifications';
+
+export interface EmployeeAccount {
+  id: string;
+  email: string;
+  username: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  roles: { role: RoleOption }[];
+}
+
 export interface EmployeeRecord {
   id: string;
   employeeNumber: string;
   firstName: string;
   lastName: string;
+  birthDate?: string | null;
+  cin?: string | null;
   email?: string | null;
   phone?: string | null;
   address?: string | null;
@@ -18,17 +89,46 @@ export interface EmployeeRecord {
   hiredAt?: string | null;
   userId?: string | null;
   positionId?: string | null;
+  branchId?: string | null;
+  degreeLevelId?: string | null;
+  degreeNameId?: string | null;
+  institutionId?: string | null;
+  skillDomainId?: string | null;
+  experienceId?: string | null;
+  contractTypeId?: string | null;
+  qualificationId?: string | null;
   position?: {
     id: string;
-    code: string;
     title: string;
     department: { id: string; name: string };
+    team?: { id: string; name: string } | null;
+    /** Missions du poste et droits qu'il ajoute au rôle de l'employé. */
+    responsibilities?: string[];
+    permissions?: { permission: { id: string; code: string; description: string | null } }[];
   } | null;
-  user?: { id: string; email: string } | null;
+  user?: EmployeeAccount | null;
+  branch?: BranchOption | null;
+  departments?: { isPrimary: boolean; department: DepartmentOption }[];
+  degreeLevel?: ReferenceValue | null;
+  degreeName?: ReferenceValue | null;
+  institution?: ReferenceValue | null;
+  skillDomain?: ReferenceValue | null;
+  skillCategories?: { skillCategory: SkillCategoryValue }[];
+  experience?: ReferenceValue | null;
+  contractType?: ReferenceValue | null;
+  qualification?: ReferenceValue | null;
   contracts?: EmploymentContract[];
   documents?: EmployeeDocument[];
   history?: EmployeeHistory[];
 }
+
+/** Renvoyé une seule fois, à la création du compte de connexion. */
+export interface CreatedAccount {
+  username: string;
+  temporaryPassword: string;
+}
+
+export type SavedEmployee = EmployeeRecord & { account?: CreatedAccount };
 
 export interface EmploymentContract {
   id: string;
@@ -59,18 +159,33 @@ export interface EmployeeHistory {
   actor?: { id: string; email: string } | null;
 }
 
+/** Données du formulaire employé (même principe que kusa-erp). */
 export interface EmployeePayload {
-  employeeNumber: string;
-  firstName: string;
   lastName: string;
-  email?: string | null;
-  phone?: string | null;
-  address?: string | null;
-  hiredAt?: string | null;
-  userId?: string | null;
-  positionId?: string | null;
-  status?: EmployeeStatus;
+  firstName: string;
+  username?: string;
+  birthDate: string;
+  cin: string;
+  address: string;
+  email: string;
+  phone: string;
+  degreeLevelId?: string | null;
+  degreeNameId?: string | null;
+  institutionId?: string | null;
+  roleId: string;
+  skillDomainId?: string | null;
+  skillCategoryIds?: string[];
+  hiredAt: string;
+  experienceId: string;
+  contractTypeId: string;
+  positionId: string;
+  qualificationId?: string | null;
+  branchId?: string | null;
+  departmentIds?: string[];
+  primaryDepartmentId?: string | null;
 }
+
+export type EmployeeUpdatePayload = Partial<EmployeePayload> & { status?: EmployeeStatus };
 
 export interface ContractPayload {
   reference: string;
@@ -100,12 +215,47 @@ export class EmployeesApiService {
     return this.http.get<EmployeeRecord>(`${this.baseUrl}/${id}`);
   }
 
-  create(payload: EmployeePayload): Observable<EmployeeRecord> {
-    return this.http.post<EmployeeRecord>(this.baseUrl, payload);
+  create(payload: EmployeePayload): Observable<SavedEmployee> {
+    return this.http.post<SavedEmployee>(this.baseUrl, payload);
   }
 
-  update(id: string, payload: Partial<EmployeePayload>): Observable<EmployeeRecord> {
-    return this.http.patch<EmployeeRecord>(`${this.baseUrl}/${id}`, payload);
+  update(id: string, payload: EmployeeUpdatePayload): Observable<SavedEmployee> {
+    return this.http.patch<SavedEmployee>(`${this.baseUrl}/${id}`, payload);
+  }
+
+  referenceData(): Observable<EmployeeReferenceData> {
+    return this.http.get<EmployeeReferenceData>(`${this.baseUrl}/reference-data`);
+  }
+
+  addReferenceValue(
+    kind: ReferenceKind,
+    label: string,
+    skillDomainId?: string,
+  ): Observable<SkillCategoryValue> {
+    return this.http.post<SkillCategoryValue>(`${this.baseUrl}/reference-data/${kind}`, {
+      label,
+      ...(skillDomainId ? { skillDomainId } : {}),
+    });
+  }
+
+  /** Nom d'utilisateur libre proposé à partir du nom et du prénom (nom.prenom). */
+  suggestUsername(firstName: string, lastName: string): Observable<{ username: string }> {
+    const params = new HttpParams().set('firstName', firstName).set('lastName', lastName);
+    return this.http.get<{ username: string }>(`${this.baseUrl}/username-suggestion`, { params });
+  }
+
+  usernameAvailability(
+    username: string,
+    employeeId?: string | null,
+  ): Observable<{ username: string; available: boolean; valid: boolean }> {
+    let params = new HttpParams().set('username', username);
+    if (employeeId) {
+      params = params.set('employeeId', employeeId);
+    }
+    return this.http.get<{ username: string; available: boolean; valid: boolean }>(
+      `${this.baseUrl}/username-availability`,
+      { params },
+    );
   }
 
   delete(id: string): Observable<unknown> {

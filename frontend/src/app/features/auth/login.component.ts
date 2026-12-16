@@ -16,13 +16,15 @@ import { AuthService } from '../../core/auth/auth.service';
         <p class="intro">Connectez-vous pour accéder à votre espace RH.</p>
 
         <form [formGroup]="form" (ngSubmit)="submit()">
-          <label for="email">Adresse e-mail</label>
+          <label for="identifier">Nom d’utilisateur ou e-mail</label>
           <input
-            id="email"
-            type="email"
+            id="identifier"
+            type="text"
             autocomplete="username"
-            formControlName="email"
-            placeholder="nom@entreprise.tn"
+            autocapitalize="none"
+            spellcheck="false"
+            formControlName="identifier"
+            placeholder="nom.prenom ou nom@entreprise.tn"
           />
 
           <label for="password">Mot de passe</label>
@@ -56,9 +58,9 @@ export class LoginComponent {
   readonly loading = signal(false);
   readonly error = signal('');
   readonly form = new FormGroup({
-    email: new FormControl('', {
+    identifier: new FormControl('', {
       nonNullable: true,
-      validators: [Validators.required, Validators.email],
+      validators: [Validators.required],
     }),
     password: new FormControl('', {
       nonNullable: true,
@@ -73,7 +75,10 @@ export class LoginComponent {
 
     this.error.set('');
     this.loading.set(true);
-    this.auth.login(this.form.getRawValue()).subscribe({
+    this.auth.login({
+      ...this.form.getRawValue(),
+      identifier: this.form.getRawValue().identifier.trim(),
+    }).subscribe({
       next: () => void this.router.navigateByUrl('/'),
       error: (error: unknown) => {
         if (error instanceof HttpErrorResponse && error.status === 0) {
@@ -81,7 +86,7 @@ export class LoginComponent {
         } else if (error instanceof HttpErrorResponse && error.status >= 500) {
           this.error.set('Le serveur rencontre un problème. Réessayez dans un instant.');
         } else if (error instanceof HttpErrorResponse && error.status === 401) {
-          this.error.set('E-mail ou mot de passe incorrect.');
+          this.error.set('Identifiant ou mot de passe incorrect.');
         } else {
           this.error.set('La connexion a échoué. Vérifiez vos informations et réessayez.');
         }

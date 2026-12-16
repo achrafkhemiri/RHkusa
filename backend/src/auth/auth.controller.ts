@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -30,7 +31,11 @@ export class AuthController {
     @Body() dto: LoginDto,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const result = await this.authService.login(dto.email, dto.password);
+    const identifier = dto.identifier ?? dto.email;
+    if (!identifier?.trim()) {
+      throw new BadRequestException('Enter your username or email address');
+    }
+    const result = await this.authService.login(identifier, dto.password);
     this.setRefreshCookie(response, result.refreshToken);
     return { accessToken: result.accessToken, user: result.user };
   }
