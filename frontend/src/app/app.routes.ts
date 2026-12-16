@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, permissionGuard, requestsHomeGuard } from './core/auth/auth.guards';
+import { authGuard, permissionGuard } from './core/auth/auth.guards';
 import { guestGuard } from './core/auth/guest.guard';
 import { DashboardComponent } from './features/dashboard/dashboard.component';
 import { LoginComponent } from './features/auth/login.component';
@@ -8,7 +8,7 @@ import { RolesComponent } from './features/roles/roles.component';
 import { EmployeesComponent } from './features/employees/employees.component';
 import { CertificatesComponent } from './features/certificates/certificates.component';
 import { PayrollComponent } from './features/payroll/payroll.component';
-import { RequestsComponent } from './features/requests/requests.component';
+import { sectionRoute } from './features/section-tabs/section-tabs.component';
 
 export const routes: Routes = [
   {
@@ -16,55 +16,49 @@ export const routes: Routes = [
     component: LoginComponent,
     canActivate: [guestGuard],
   },
-  {
-    path: 'accounting',
-    loadComponent: () =>
-      import('./features/accounting/accounting.component').then(
-        (module) => module.AccountingComponent,
-      ),
-    canActivate: [authGuard, permissionGuard],
-    data: { permission: 'accounting.read' },
-  },
-  {
-    path: 'legal',
-    loadComponent: () =>
-      import('./features/legal/legal.component').then((module) => module.LegalComponent),
-    canActivate: [authGuard, permissionGuard],
-    data: { permission: 'legal.read' },
-  },
-  {
-    path: 'payroll',
-    component: PayrollComponent,
-    canActivate: [authGuard, permissionGuard],
-    data: { permission: 'payroll.read' },
-  },
-  {
-    path: 'requests',
-    component: RequestsComponent,
-    canActivate: [authGuard],
-    children: [
-      {
-        path: 'leaves',
-        component: LeavesComponent,
-        canActivate: [permissionGuard],
-        data: { permission: 'leave.read' },
-      },
-      {
-        path: 'certificates',
-        component: CertificatesComponent,
-        canActivate: [permissionGuard],
-        data: { permission: 'certificate.read' },
-      },
-      {
-        path: '',
-        pathMatch: 'full',
-        canActivate: [requestsHomeGuard],
-        children: [],
-      },
-    ],
-  },
+  sectionRoute('requests', [
+    {
+      label: 'Demandes de congés',
+      path: 'leaves',
+      permission: 'leave.read',
+      component: LeavesComponent,
+    },
+    {
+      label: "Demandes d'attestation",
+      path: 'certificates',
+      permission: 'certificate.read',
+      component: CertificatesComponent,
+    },
+  ]),
+  sectionRoute('administration', [
+    {
+      label: 'Paie',
+      path: 'payroll',
+      permission: 'payroll.read',
+      component: PayrollComponent,
+    },
+    {
+      label: 'Comptabilité',
+      path: 'accounting',
+      permission: 'accounting.read',
+      loadComponent: () =>
+        import('./features/accounting/accounting.component').then(
+          (module) => module.AccountingComponent,
+        ),
+    },
+    {
+      label: 'Juridique',
+      path: 'legal',
+      permission: 'legal.read',
+      loadComponent: () =>
+        import('./features/legal/legal.component').then((module) => module.LegalComponent),
+    },
+  ]),
   { path: 'leaves', redirectTo: 'requests/leaves', pathMatch: 'full' },
   { path: 'certificates', redirectTo: 'requests/certificates', pathMatch: 'full' },
+  { path: 'payroll', redirectTo: 'administration/payroll', pathMatch: 'full' },
+  { path: 'accounting', redirectTo: 'administration/accounting', pathMatch: 'full' },
+  { path: 'legal', redirectTo: 'administration/legal', pathMatch: 'full' },
   {
     path: 'employees',
     component: EmployeesComponent,

@@ -41,22 +41,10 @@
             Gestion des demandes
           </a>
         }
-        @if (hasPermission('payroll.read')) {
-          <a routerLink="/payroll" routerLinkActive="active">
+        @if (hasPermission('payroll.read') || hasPermission('accounting.read') || hasPermission('legal.read')) {
+          <a routerLink="/administration" routerLinkActive="active">
             <span class="nav-icon">€</span>
-            Paie
-          </a>
-        }
-        @if (hasPermission('accounting.read')) {
-          <a routerLink="/accounting" routerLinkActive="active">
-            <span class="nav-icon">₮</span>
-            Comptabilité
-          </a>
-        }
-        @if (hasPermission('legal.read')) {
-          <a routerLink="/legal" routerLinkActive="active">
-            <span class="nav-icon">§</span>
-            Juridique
+            Gestion administrative et financière
           </a>
         }
       </nav>

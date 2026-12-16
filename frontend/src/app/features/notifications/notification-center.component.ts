@@ -217,7 +217,7 @@ export class NotificationCenterComponent implements OnInit {
         );
         this.unreadCount.update((count) => Math.max(0, count - (item.readAt ? 0 : 1)));
         this.open.set(false);
-        void this.router.navigateByUrl(item.type === 'LEGAL_DEADLINE_DUE' ? '/legal' : '/requests/leaves');
+        void this.router.navigateByUrl(item.type === 'LEGAL_DEADLINE_DUE' ? '/administration/legal' : '/requests/leaves');
       },
       error: () => this.error.set('Cette notification n’a pas pu être marquée comme lue.'),
     });
