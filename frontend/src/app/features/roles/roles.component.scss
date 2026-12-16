@@ -84,6 +84,18 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .selection-count { color: #77849b; font-size: .74rem; margin-left: auto; white-space: nowrap; }
 .selection-count strong { color: #3c5ecf; font-size: .9rem; }
 
+.roles-table { border-collapse: collapse; width: 100%; }
+.roles-table th { color: #73819b; font-size: .72rem; font-weight: 700; letter-spacing: .06em; padding: .6rem .8rem; text-align: left; text-transform: uppercase; }
+.roles-table td { border-top: 1px solid #edf0f5; font-size: .86rem; padding: .75rem .8rem; vertical-align: middle; }
+.roles-table tbody tr:hover { background: #fafbff; }
+.role-cell { align-items: center; display: flex; gap: .7rem; }
+.row-actions { display: flex; gap: .5rem; justify-content: flex-end; }
+.button-small { font-size: .78rem; min-height: 2.2rem; padding: .4rem .85rem; }
+.table-scroll { overflow-x: auto; }
+.visually-hidden { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; width: 1px; }
+.permission-dialog { max-width: min(46rem, calc(100vw - 2rem)); }
+.dialog-search { margin-bottom: 1rem; max-width: none; }
+.single-column { grid-template-columns: 1fr; }
 .permission-groups { display: grid; gap: .85rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .permission-group { border: 1px solid #e7ebf3; border-radius: .8rem; min-width: 0; overflow: hidden; }
 .group-heading { align-items: center; background: #fafbfe; border-bottom: 1px solid #edf0f5; display: flex; justify-content: space-between; padding: .7rem .85rem; }

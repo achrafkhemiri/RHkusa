@@ -15,6 +15,7 @@ export class RolesComponent implements OnInit {
   readonly auth = inject(AuthService);
 
   @ViewChild('createDialog') private createDialog?: ElementRef<HTMLDialogElement>;
+  @ViewChild('permissionDialog') private permissionDialog?: ElementRef<HTMLDialogElement>;
 
   readonly roles = signal<ManagedRole[]>([]);
   readonly permissions = signal<PermissionSummary[]>([]);
@@ -22,6 +23,9 @@ export class RolesComponent implements OnInit {
   readonly selectedPermissionIds = signal<string[]>([]);
   readonly savedPermissionIds = signal<string[]>([]);
   readonly permissionSearch = signal('');
+  readonly roleSearch = signal('');
+  /** Fenêtre ouverte sur un rôle : consultation ou modification de ses permissions. */
+  readonly permissionMode = signal<'view' | 'edit' | null>(null);
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly error = signal('');
@@ -35,9 +39,21 @@ export class RolesComponent implements OnInit {
     const saved = [...this.savedPermissionIds()].sort();
     return current.length !== saved.length || current.some((id, index) => id !== saved[index]);
   });
-  readonly permissionGroups = computed<PermissionGroup[]>(() =>
-    groupPermissions(this.permissions(), this.permissionSearch()),
-  );
+  readonly filteredRoles = computed(() => {
+    const query = this.roleSearch().trim().toLocaleLowerCase();
+    return this.roles().filter(
+      (role) => !query || `${role.name} ${role.code}`.toLocaleLowerCase().includes(query),
+    );
+  });
+  /** En consultation, seules les permissions accordées sont listées. */
+  readonly permissionGroups = computed<PermissionGroup[]>(() => {
+    const selected = new Set(this.selectedPermissionIds());
+    const source =
+      this.permissionMode() === 'view'
+        ? this.permissions().filter((permission) => selected.has(permission.id))
+        : this.permissions();
+    return groupPermissions(source, this.permissionSearch());
+  });
 
   readonly createForm = new FormGroup({
     code: new FormControl('', {
@@ -112,9 +128,35 @@ export class RolesComponent implements OnInit {
     if (event.target === this.createDialog?.nativeElement) this.closeCreateDialog();
   }
 
-  selectRole(event: Event): void {
-    this.selectRoleById((event.target as HTMLSelectElement).value);
+  onRoleSearch(event: Event): void {
+    this.roleSearch.set((event.target as HTMLInputElement).value);
+  }
+
+  openRole(roleId: string, mode: 'view' | 'edit'): void {
+    this.error.set('');
     this.success.set('');
+    this.permissionSearch.set('');
+    this.selectRoleById(roleId);
+    this.permissionMode.set(mode);
+    const dialog = this.permissionDialog?.nativeElement;
+    if (dialog && !dialog.open) dialog.showModal();
+  }
+
+  closePermissionDialog(): void {
+    const dialog = this.permissionDialog?.nativeElement;
+    if (dialog?.open) dialog.close();
+    else this.onPermissionDialogClosed();
+  }
+
+  onPermissionDialogClosed(): void {
+    this.permissionMode.set(null);
+    this.permissionSearch.set('');
+    // Annule les cases cochées mais non enregistrées.
+    this.selectedPermissionIds.set(this.savedPermissionIds());
+  }
+
+  onPermissionDialogBackdropClick(event: MouseEvent): void {
+    if (event.target === this.permissionDialog?.nativeElement) this.closePermissionDialog();
   }
 
   onPermissionSearch(event: Event): void {
@@ -142,9 +184,8 @@ export class RolesComponent implements OnInit {
     this.api.createRole({ ...this.createForm.getRawValue(), permissionIds: [] }).subscribe({
       next: (role) => {
         this.closeCreateDialog();
-        this.success.set(`Le rôle « ${role.name} » a été créé. Configurez ses permissions ci-dessous.`);
+        this.success.set(`Le rôle « ${role.name} » a été créé. Cliquez sur « Modifier » pour configurer ses permissions.`);
         this.load();
-        this.selectRoleById(role.id);
       },
       error: () => this.error.set('La création du rôle a échoué. Vérifiez le code et réessayez.'),
       complete: () => this.saving.set(false),
@@ -164,6 +205,7 @@ export class RolesComponent implements OnInit {
           roles.map((role) => (role.id === updatedRole.id ? updatedRole : role)),
         );
         this.selectRoleById(updatedRole.id);
+        this.closePermissionDialog();
         this.success.set(`Les permissions de « ${updatedRole.name} » ont été mises à jour.`);
       },
       error: () => this.error.set('La mise à jour des permissions a échoué. Réessayez.'),
