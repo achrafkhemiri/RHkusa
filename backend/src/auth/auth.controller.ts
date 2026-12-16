@@ -11,9 +11,11 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { AccessTokenGuard } from './access-token.guard';
+import { AllowPasswordChangePending } from './allow-password-change.decorator';
 import { AuthService } from './auth.service';
 import type { AuthenticatedUser } from './auth.types';
 import { CurrentUser } from './current-user.decorator';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { LoginDto } from './dto/login.dto';
 
 interface RequestWithCookies {
@@ -68,8 +70,27 @@ export class AuthController {
     return { message: 'Logged out' };
   }
 
+  /** Changement du mot de passe (obligatoire à la première connexion). */
+  @Post('change-password')
+  @UseGuards(AccessTokenGuard)
+  @AllowPasswordChangePending()
+  async changePassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangePasswordDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.authService.changePassword(
+      user.id,
+      dto.currentPassword,
+      dto.newPassword,
+    );
+    this.setRefreshCookie(response, result.refreshToken);
+    return { accessToken: result.accessToken, user: result.user };
+  }
+
   @Get('me')
   @UseGuards(AccessTokenGuard)
+  @AllowPasswordChangePending()
   me(@CurrentUser() user: AuthenticatedUser): AuthenticatedUser {
     return user;
   }

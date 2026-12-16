@@ -7,13 +7,8 @@ import {
 import { Prisma, UserStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
-import {
-  firstAvailableUsername,
-  normalizeUsername,
-  usernameBaseFromEmail,
-} from '../common/username';
+import { normalizeUsername } from '../common/username';
 
 const userListSelect = {
   id: true,
@@ -32,63 +27,6 @@ const userListSelect = {
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
-
-  async list() {
-    const users = await this.prisma.user.findMany({
-      select: userListSelect,
-      orderBy: { createdAt: 'desc' },
-    });
-
-    return users.map((user) => ({
-      id: user.id,
-      email: user.email,
-      username: user.username,
-      status: user.status,
-      roles: user.roles.map(({ role }) => role),
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
-    }));
-  }
-
-  async create(dto: CreateUserDto) {
-    const email = dto.email.trim().toLowerCase();
-    const roleIds = dto.roleIds ?? [];
-    await this.ensureRolesExist(roleIds);
-    const username = dto.username
-      ? normalizeUsername(dto.username)
-      : await firstAvailableUsername(
-          usernameBaseFromEmail(email),
-          (candidate) => this.usernameTaken(candidate),
-        );
-
-    try {
-      const user = await this.prisma.user.create({
-        data: {
-          email,
-          username,
-          passwordHash: await argon2.hash(dto.password),
-          roles: {
-            create: roleIds.map((roleId) => ({
-              role: { connect: { id: roleId } },
-            })),
-          },
-        },
-        select: userListSelect,
-      });
-
-      return this.toUserResponse(user);
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
-        throw new ConflictException(
-          'A user with this email or username already exists',
-        );
-      }
-      throw error;
-    }
-  }
 
   async update(id: string, dto: UpdateUserDto, actorId: string) {
     if (id === actorId && dto.status === UserStatus.INACTIVE) {

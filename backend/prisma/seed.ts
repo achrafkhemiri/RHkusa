@@ -10,10 +10,6 @@ import { seedEmployeeReferenceData } from './employee-reference-data';
 const prisma = new PrismaClient();
 
 const permissions = [
-  ['user.read', 'List user accounts'],
-  ['user.create', 'Create user accounts'],
-  ['user.update', 'Update user accounts and role assignments'],
-  ['user.deactivate', 'Deactivate user accounts'],
   ['role.read', 'View roles and permissions'],
   ['role.create', 'Create roles'],
   ['role.manage', 'Assign permissions to roles'],

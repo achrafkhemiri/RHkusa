@@ -1,94 +1,67 @@
 import { toAuthenticatedUser, UserWithAccess } from './user-access';
 
-type AccessUser = Pick<UserWithAccess, 'id' | 'email' | 'roles' | 'employee'>;
+type AccessUser = Pick<
+  UserWithAccess,
+  'id' | 'email' | 'roles' | 'mustChangePassword'
+>;
 
-const permission = (code: string) => ({
-  permission: {
-    id: `${code}-id`,
-    code,
-    description: null,
-    createdAt: new Date(0),
-    updatedAt: new Date(0),
-  },
-});
+const permission = (code: string) => ({ permission: { code } });
 
-function buildUser(
-  positionTitle: string,
-  positionPermissions: string[],
-  status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE',
+function userWithRole(
+  roleName: string,
+  codes: string[],
+  mustChangePassword = false,
 ): AccessUser {
   return {
     id: 'user-1',
     email: 'employe@example.test',
+    mustChangePassword,
     roles: [
       {
         role: {
-          code: 'EMPLOYEE',
-          permissions: [permission('leave.request'), permission('leave.read')],
+          code: roleName.toUpperCase().replace(/\s+/g, '_'),
+          name: roleName,
+          permissions: codes.map(permission),
         },
       },
     ] as unknown as AccessUser['roles'],
-    employee: {
-      status,
-      position: {
-        id: `${positionTitle}-id`,
-        title: positionTitle,
-        permissions: positionPermissions.map((code) => ({
-          permission: { code },
-        })),
-      },
-    },
   };
 }
 
 describe('toAuthenticatedUser', () => {
-  it('ajoute les droits du poste à ceux du rôle, sans doublon', () => {
-    const user = toAuthenticatedUser(
-      buildUser('Directeur technique', ['leave.manage', 'leave.read']),
-    );
-
-    expect(user.roles).toEqual(['EMPLOYEE']);
-    expect(user.permissions.sort()).toEqual([
-      'leave.manage',
-      'leave.read',
-      'leave.request',
-    ]);
-    expect(user.position).toEqual({
-      id: 'Directeur technique-id',
-      title: 'Directeur technique',
-    });
-  });
-
-  it('sépare deux employés du même rôle selon leur poste', () => {
+  it('donne à chaque employé les droits de son poste (son rôle)', () => {
     const director = toAuthenticatedUser(
-      buildUser('Directeur technique', ['leave.manage', 'employee.read']),
+      userWithRole('Directeur technique', ['leave.manage', 'employee.read']),
     );
-    const developer = toAuthenticatedUser(buildUser('Développeur', []));
+    const developer = toAuthenticatedUser(
+      userWithRole('Développeur', ['leave.request', 'leave.read']),
+    );
 
-    expect(director.permissions).toContain('leave.manage');
-    expect(developer.permissions).not.toContain('leave.manage');
-    expect(developer.permissions.sort()).toEqual([
-      'leave.read',
-      'leave.request',
+    expect(director.permissions.sort()).toEqual([
+      'employee.read',
+      'leave.manage',
     ]);
+    expect(director.roleNames).toEqual(['Directeur technique']);
+    expect(developer.permissions).not.toContain('leave.manage');
   });
 
-  it("ignore les droits du poste d'un employé inactif", () => {
-    const user = toAuthenticatedUser(
-      buildUser('Directeur technique', ['leave.manage'], 'INACTIVE'),
-    );
-
-    expect(user.permissions).not.toContain('leave.manage');
-    expect(user.position).toBeNull();
+  it('transmet l’obligation de changer le mot de passe initial', () => {
+    expect(
+      toAuthenticatedUser(userWithRole('Développeur', [], true))
+        .mustChangePassword,
+    ).toBe(true);
+    expect(
+      toAuthenticatedUser(userWithRole('Développeur', [])).mustChangePassword,
+    ).toBe(false);
   });
 
-  it('fonctionne pour un utilisateur sans fiche employé', () => {
-    const user = toAuthenticatedUser({
-      ...buildUser('Développeur', []),
-      employee: null,
-    });
+  it('cumule les droits de plusieurs rôles sans doublon', () => {
+    const user = userWithRole('A', ['leave.read']);
+    user.roles.push(...userWithRole('B', ['leave.read', 'payroll.read']).roles);
 
-    expect(user.position).toBeNull();
-    expect(user.permissions.sort()).toEqual(['leave.read', 'leave.request']);
+    expect(toAuthenticatedUser(user).permissions.sort()).toEqual([
+      'leave.read',
+      'payroll.read',
+    ]);
   });
 });

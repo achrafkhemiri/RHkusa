@@ -22,22 +22,28 @@ export interface RoleOption {
   name: string;
 }
 
+export interface CompanyOption {
+  id: string;
+  name: string;
+}
+
 export interface BranchOption {
   id: string;
   name: string;
+  companyId?: string;
 }
 
 export interface DepartmentOption {
   id: string;
   name: string;
+  companyId?: string;
   branchId?: string | null;
 }
 
-export interface PositionOption {
+export interface TeamOption {
   id: string;
-  title: string;
-  departmentId: string;
-  department: { id: string; name: string };
+  name: string;
+  departmentId?: string;
 }
 
 /** Toutes les listes déroulantes du formulaire employé. */
@@ -51,9 +57,10 @@ export interface EmployeeReferenceData {
   contractTypes: ReferenceValue[];
   qualifications: ReferenceValue[];
   roles: RoleOption[];
+  companies: CompanyOption[];
   branches: BranchOption[];
   departments: DepartmentOption[];
-  positions: PositionOption[];
+  teams: TeamOption[];
 }
 
 /** Listes que l'on peut compléter depuis le formulaire. */
@@ -88,8 +95,10 @@ export interface EmployeeRecord {
   status: EmployeeStatus;
   hiredAt?: string | null;
   userId?: string | null;
-  positionId?: string | null;
+  companyId?: string | null;
   branchId?: string | null;
+  departmentId?: string | null;
+  teamId?: string | null;
   degreeLevelId?: string | null;
   degreeNameId?: string | null;
   institutionId?: string | null;
@@ -97,18 +106,11 @@ export interface EmployeeRecord {
   experienceId?: string | null;
   contractTypeId?: string | null;
   qualificationId?: string | null;
-  position?: {
-    id: string;
-    title: string;
-    department: { id: string; name: string };
-    team?: { id: string; name: string } | null;
-    /** Missions du poste et droits qu'il ajoute au rôle de l'employé. */
-    responsibilities?: string[];
-    permissions?: { permission: { id: string; code: string; description: string | null } }[];
-  } | null;
   user?: EmployeeAccount | null;
+  company?: CompanyOption | null;
   branch?: BranchOption | null;
-  departments?: { isPrimary: boolean; department: DepartmentOption }[];
+  department?: DepartmentOption | null;
+  team?: TeamOption | null;
   degreeLevel?: ReferenceValue | null;
   degreeName?: ReferenceValue | null;
   institution?: ReferenceValue | null;
@@ -178,11 +180,11 @@ export interface EmployeePayload {
   hiredAt: string;
   experienceId: string;
   contractTypeId: string;
-  positionId: string;
   qualificationId?: string | null;
+  companyId: string;
   branchId?: string | null;
-  departmentIds?: string[];
-  primaryDepartmentId?: string | null;
+  departmentId: string;
+  teamId?: string | null;
 }
 
 export type EmployeeUpdatePayload = Partial<EmployeePayload> & { status?: EmployeeStatus };
@@ -255,6 +257,14 @@ export class EmployeesApiService {
     return this.http.get<{ username: string; available: boolean; valid: boolean }>(
       `${this.baseUrl}/username-availability`,
       { params },
+    );
+  }
+
+  /** Remet le mot de passe par défaut ; l'employé devra le changer à sa connexion. */
+  resetPassword(id: string): Observable<{ id: string; temporaryPassword: string }> {
+    return this.http.post<{ id: string; temporaryPassword: string }>(
+      `${this.baseUrl}/${id}/reset-password`,
+      {},
     );
   }
 

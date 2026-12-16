@@ -3,8 +3,10 @@ export interface AuthenticatedUser {
   email: string;
   roles: string[];
   permissions: string[];
-  /** Poste de l'employé lié : ses droits s'ajoutent à ceux des rôles. */
-  position?: { id: string; title: string } | null;
+  /** Noms des rôles (= postes) de l'utilisateur. */
+  roleNames?: string[];
+  /** Vrai tant que le mot de passe par défaut n'a pas été changé. */
+  mustChangePassword: boolean;
 }
 
 export interface AuthResponse {

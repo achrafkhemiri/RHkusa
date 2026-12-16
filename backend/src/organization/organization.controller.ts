@@ -12,19 +12,14 @@ import {
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
-import { CurrentUser } from '../auth/current-user.decorator';
-import type { AuthenticatedUser } from '../auth/auth.types';
 import {
   CreateBranchDto,
   CreateCompanyDto,
   CreateDepartmentDto,
-  CreatePositionDto,
   CreateTeamDto,
   UpdateBranchDto,
   UpdateCompanyDto,
   UpdateDepartmentDto,
-  UpdateEmployeePositionDto,
-  UpdatePositionDto,
   UpdateTeamDto,
 } from './dto/organization.dto';
 import { OrganizationService } from './organization.service';
@@ -62,12 +57,6 @@ export class OrganizationController {
   @RequirePermissions('organization.manage')
   createTeam(@Body() dto: CreateTeamDto) {
     return this.organizationService.createTeam(dto);
-  }
-
-  @Post('positions')
-  @RequirePermissions('organization.manage')
-  createPosition(@Body() dto: CreatePositionDto) {
-    return this.organizationService.createPosition(dto);
   }
 
   @Patch('companies/:id')
@@ -128,34 +117,5 @@ export class OrganizationController {
   @RequirePermissions('organization.manage')
   deleteTeam(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.organizationService.deleteTeam(id);
-  }
-
-  @Patch('positions/:id')
-  @RequirePermissions('organization.manage')
-  updatePosition(
-    @Param('id', new ParseUUIDPipe()) id: string,
-    @Body() dto: UpdatePositionDto,
-  ) {
-    return this.organizationService.updatePosition(id, dto);
-  }
-
-  @Delete('positions/:id')
-  @RequirePermissions('organization.manage')
-  deletePosition(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.organizationService.deletePosition(id);
-  }
-
-  @Patch('employees/:id/position')
-  @RequirePermissions('organization.manage')
-  assignEmployeePosition(
-    @Param('id', new ParseUUIDPipe()) id: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: UpdateEmployeePositionDto,
-  ) {
-    return this.organizationService.assignEmployeePosition(
-      id,
-      dto.positionId,
-      user.id,
-    );
   }
 }

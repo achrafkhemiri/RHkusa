@@ -25,7 +25,8 @@
     "db:backfill-usernames": "ts-node prisma/backfill-usernames.ts",
     "db:seed-employee-references": "ts-node prisma/employee-reference-data.ts",
     "db:remove-organization-codes": "ts-node prisma/remove-organization-codes.ts",
-    "db:leave-accrual": "ts-node prisma/leave-accrual-setup.ts"
+    "db:leave-accrual": "ts-node prisma/leave-accrual-setup.ts",
+    "db:restructure": "ts-node prisma/restructure-organization.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

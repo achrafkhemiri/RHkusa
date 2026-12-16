@@ -1,31 +1,18 @@
 import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
-import {
-  ManagedRole,
-  PermissionSummary,
-  UsersApiService,
-} from '../../core/users/users-api.service';
+import { ManagedRole, PermissionSummary, RolesApiService } from '../../core/roles/roles-api.service';
 import { AuthService } from '../../core/auth/auth.service';
 import { PermissionGroup, groupPermissions, permissionCategoryLabel } from './permission-labels';
-import { PositionResponsibilitiesComponent } from './position-responsibilities/position-responsibilities.component';
-
-export type RolesTab = 'roles' | 'positions';
 
 @Component({
   selector: 'app-roles',
-  imports: [ReactiveFormsModule, PositionResponsibilitiesComponent],
+  imports: [ReactiveFormsModule],
   templateUrl: './roles.component.html',
   styleUrl: './roles.component.scss',
 })
 export class RolesComponent implements OnInit {
-  private readonly api = inject(UsersApiService);
+  private readonly api = inject(RolesApiService);
   readonly auth = inject(AuthService);
-  private readonly route = inject(ActivatedRoute);
-
-  /** ?poste=ID ouvre directement l'onglet des postes sur ce poste. */
-  readonly initialPositionId = this.route.snapshot.queryParamMap.get('poste') ?? '';
-  readonly tab = signal<RolesTab>(this.initialPositionId ? 'positions' : 'roles');
 
   @ViewChild('createDialog') private createDialog?: ElementRef<HTMLDialogElement>;
 
@@ -62,6 +49,18 @@ export class RolesComponent implements OnInit {
       validators: [Validators.required, Validators.minLength(2)],
     }),
   });
+
+  /** Propose automatiquement le code (MAJUSCULES_SANS_ACCENT) à partir du nom. */
+  onNameInput(): void {
+    const code = this.createForm.controls.name.value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^[^A-Z]+|_+$/g, '')
+      .slice(0, 40);
+    this.createForm.controls.code.setValue(code);
+  }
 
   ngOnInit(): void {
     this.load();
@@ -174,11 +173,6 @@ export class RolesComponent implements OnInit {
 
   permissionCategoryLabel(key: string): string {
     return permissionCategoryLabel(key);
-  }
-
-  selectTab(tab: RolesTab): void {
-    this.tab.set(tab);
-    this.success.set('');
   }
 
   private selectRoleById(id: string): void {

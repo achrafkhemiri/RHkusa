@@ -7,45 +7,12 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRoleDto } from './dto/create-role.dto';
-import { UpdatePositionResponsibilitiesDto } from './dto/update-position-responsibilities.dto';
 
 const roleInclude = {
   permissions: {
     include: { permission: true },
   },
 } as const;
-
-const permissionSummary = {
-  select: { id: true, code: true, description: true },
-} as const;
-
-/** Poste avec son emplacement dans l'organisation, ses responsabilités et ses droits. */
-const positionAccessInclude = {
-  department: {
-    select: {
-      id: true,
-      name: true,
-      company: { select: { id: true, name: true } },
-      branch: { select: { id: true, name: true } },
-    },
-  },
-  team: { select: { id: true, name: true } },
-  permissions: { select: { permission: permissionSummary } },
-  employees: {
-    where: { status: 'ACTIVE' },
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      user: {
-        select: {
-          roles: { select: { role: { select: { code: true, name: true } } } },
-        },
-      },
-    },
-    orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
-  },
-} satisfies Prisma.PositionInclude;
 
 @Injectable()
 export class RolesService {
@@ -155,81 +122,6 @@ export class RolesService {
       }
       throw error;
     }
-  }
-
-  /** Postes de l'organisation avec leurs responsabilités (Directeur technique, Développeur...). */
-  async positions() {
-    const positions = await this.prisma.position.findMany({
-      include: positionAccessInclude,
-      orderBy: { title: 'asc' },
-    });
-    return positions.map((position) => this.toPositionResponse(position));
-  }
-
-  /**
-   * Responsabilités et droits d'un poste : chaque employé actif qui l'occupe reçoit
-   * ces droits en plus de ceux de son rôle (ex. Employé).
-   */
-  async updatePositionResponsibilities(
-    id: string,
-    dto: UpdatePositionResponsibilitiesDto,
-  ) {
-    const exists = await this.prisma.position.findUnique({
-      where: { id },
-      select: { id: true },
-    });
-    if (!exists) {
-      throw new NotFoundException('Poste introuvable.');
-    }
-    await this.ensurePermissionsExist(dto.permissionIds);
-
-    const position = await this.prisma.$transaction(async (transaction) => {
-      await transaction.positionPermission.deleteMany({
-        where: { positionId: id },
-      });
-      if (dto.permissionIds.length > 0) {
-        await transaction.positionPermission.createMany({
-          data: dto.permissionIds.map((permissionId) => ({
-            positionId: id,
-            permissionId,
-          })),
-        });
-      }
-      return transaction.position.update({
-        where: { id },
-        data: { responsibilities: dto.responsibilities },
-        include: positionAccessInclude,
-      });
-    });
-    return this.toPositionResponse(position);
-  }
-
-  private toPositionResponse(
-    position: Prisma.PositionGetPayload<{
-      include: typeof positionAccessInclude;
-    }>,
-  ) {
-    return {
-      id: position.id,
-      title: position.title,
-      department: {
-        id: position.department.id,
-        name: position.department.name,
-      },
-      company: position.department.company,
-      branch: position.department.branch,
-      team: position.team,
-      responsibilities: position.responsibilities ?? [],
-      permissions: position.permissions
-        .map(({ permission }) => permission)
-        .sort((first, second) => first.code.localeCompare(second.code)),
-      employees: position.employees.map((employee) => ({
-        id: employee.id,
-        firstName: employee.firstName,
-        lastName: employee.lastName,
-        roles: employee.user?.roles.map(({ role }) => role) ?? [],
-      })),
-    };
   }
 
   private async ensurePermissionsExist(permissionIds: string[]): Promise<void> {

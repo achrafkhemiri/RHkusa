@@ -61,14 +61,10 @@ describe('CertificatesService', () => {
       email: null,
       phone: null,
       hiredAt: new Date('2024-01-01T00:00:00.000Z'),
-      position: {
-        title: 'Gestionnaire RH',
-        department: {
-          name: 'Ressources humaines',
-          company: { name: 'Entreprise Exemple', address: '12 rue Exemple' },
-          branch: { name: 'Agence Paris' },
-        },
-      },
+      company: { name: 'Entreprise Exemple', address: '12 rue Exemple' },
+      branch: { name: 'Agence Paris' },
+      department: { name: 'Ressources humaines' },
+      user: { roles: [{ role: { name: 'Gestionnaire RH' } }] },
     });
     const dto: GenerateCertificateDto = {
       templateId: 'template-id',

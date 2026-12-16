@@ -13,7 +13,6 @@ import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRolePermissionsDto } from './dto/update-role-permissions.dto';
-import { UpdatePositionResponsibilitiesDto } from './dto/update-position-responsibilities.dto';
 import { RolesService } from './roles.service';
 
 @Controller('roles')
@@ -31,22 +30,6 @@ export class RolesController {
   @RequirePermissions('role.read')
   permissions() {
     return this.rolesService.permissions();
-  }
-
-  /** Postes et responsabilités (droits ajoutés au rôle de l'employé qui occupe le poste). */
-  @Get('positions')
-  @RequirePermissions('role.read')
-  positions() {
-    return this.rolesService.positions();
-  }
-
-  @Put('positions/:id')
-  @RequirePermissions('role.manage')
-  updatePositionResponsibilities(
-    @Param('id', new ParseUUIDPipe()) id: string,
-    @Body() dto: UpdatePositionResponsibilitiesDto,
-  ) {
-    return this.rolesService.updatePositionResponsibilities(id, dto);
   }
 
   @Post()

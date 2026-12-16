@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, permissionGuard } from './core/auth/auth.guards';
+import { authGuard, permissionGuard, sessionGuard } from './core/auth/auth.guards';
 import { guestGuard } from './core/auth/guest.guard';
 import { DashboardComponent } from './features/dashboard/dashboard.component';
 import { LoginComponent } from './features/auth/login.component';
@@ -75,17 +75,16 @@ export const routes: Routes = [
     data: { permission: 'organization.read' },
   },
   {
-    path: 'users',
-    loadComponent: () =>
-      import('./features/users/users.component').then((module) => module.UsersComponent),
-    canActivate: [authGuard, permissionGuard],
-    data: { permission: 'user.read' },
-  },
-  {
     path: 'roles',
     component: RolesComponent,
     canActivate: [authGuard, permissionGuard],
     data: { permission: 'role.read' },
+  },
+  {
+    path: 'profile',
+    loadComponent: () =>
+      import('./features/auth/profile.component').then((module) => module.ProfileComponent),
+    canActivate: [sessionGuard],
   },
   {
     path: '',

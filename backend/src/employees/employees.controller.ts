@@ -144,6 +144,16 @@ export class EmployeesController {
     return this.employeesService.deleteEmployee(employeeId, user.id);
   }
 
+  /** Remet le mot de passe initial : l'employé devra le changer à sa prochaine connexion. */
+  @Post(':employeeId/reset-password')
+  @RequirePermissions('employee.manage')
+  resetPassword(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.employeesService.resetPassword(employeeId, user.id);
+  }
+
   @Get(':employeeId/history')
   @RequirePermissions('employee.read')
   history(

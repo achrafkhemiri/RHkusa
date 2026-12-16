@@ -132,12 +132,12 @@ export class CertificatesService {
     const employee = await this.prisma.employee.findUnique({
       where: { id: dto.employeeId },
       include: {
-        position: {
-          include: {
-            department: {
-              include: { company: true, branch: true },
-            },
-          },
+        company: true,
+        branch: true,
+        department: true,
+        // Le poste de l'employé est son rôle.
+        user: {
+          select: { roles: { select: { role: { select: { name: true } } } } },
         },
       },
     });
@@ -157,12 +157,12 @@ export class CertificatesService {
       'employee.hiredAt': employee.hiredAt
         ? this.formatDate(employee.hiredAt)
         : '—',
-      'employee.position': employee.position?.title ?? '—',
-      'organization.company': employee.position?.department.company.name ?? '—',
-      'organization.companyAddress':
-        employee.position?.department.company.address ?? '—',
-      'organization.branch': employee.position?.department.branch?.name ?? '—',
-      'organization.department': employee.position?.department.name ?? '—',
+      'employee.position':
+        employee.user?.roles.map(({ role }) => role.name).join(', ') || '—',
+      'organization.company': employee.company?.name ?? '—',
+      'organization.companyAddress': employee.company?.address ?? '—',
+      'organization.branch': employee.branch?.name ?? '—',
+      'organization.department': employee.department?.name ?? '—',
       'certificate.issueDate': issueDate,
     };
     const body = template.body.replace(

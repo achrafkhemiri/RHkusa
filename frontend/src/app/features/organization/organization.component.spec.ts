@@ -35,26 +35,6 @@ function chart(): OrganizationChart {
       },
     ],
     teams: [{ id: 'team-paie', name: 'Paie', departmentId: 'dep-rh', department: { id: 'dep-rh', name: 'Ressources humaines' } }],
-    positions: [
-      {
-        id: 'pos-gestionnaire',
-        title: 'Gestionnaire paie',
-        departmentId: 'dep-rh',
-        teamId: 'team-paie',
-        department: { id: 'dep-rh', name: 'Ressources humaines' },
-        team: { id: 'team-paie', name: 'Paie' },
-        employees: [{ id: 'emp-1', firstName: 'Amel', lastName: 'Trabelsi' }],
-      },
-      {
-        id: 'pos-drh',
-        title: 'Directeur RH',
-        departmentId: 'dep-rh',
-        teamId: null,
-        department: { id: 'dep-rh', name: 'Ressources humaines' },
-        team: null,
-        employees: [],
-      },
-    ],
     employees: [
       {
         id: 'emp-1',
@@ -62,17 +42,11 @@ function chart(): OrganizationChart {
         firstName: 'Amel',
         lastName: 'Trabelsi',
         status: 'ACTIVE',
+        companyId: 'co-kusa',
         branchId: null,
-        positionId: 'pos-gestionnaire',
-        position: {
-          id: 'pos-gestionnaire',
-          title: 'Gestionnaire paie',
-          departmentId: 'dep-rh',
-          teamId: 'team-paie',
-          department: { id: 'dep-rh', name: 'Ressources humaines' },
-          team: { id: 'team-paie', name: 'Paie' },
-        },
-        departments: [{ isPrimary: true, department: { id: 'dep-rh', name: 'Ressources humaines' } }],
+        departmentId: 'dep-rh',
+        teamId: 'team-paie',
+        user: { roles: [{ role: { id: 'r-1', code: 'GESTIONNAIRE', name: 'Gestionnaire paie' } }] },
       },
       {
         id: 'emp-2',
@@ -80,10 +54,23 @@ function chart(): OrganizationChart {
         firstName: 'Sami',
         lastName: 'Gharbi',
         status: 'ACTIVE',
+        companyId: 'co-kusa',
         branchId: null,
-        positionId: null,
-        position: null,
-        departments: [],
+        departmentId: 'dep-rh',
+        teamId: null,
+        user: { roles: [{ role: { id: 'r-2', code: 'DRH', name: 'Directeur RH' } }] },
+      },
+      {
+        id: 'emp-3',
+        employeeNumber: 'EMP-0003',
+        firstName: 'Lina',
+        lastName: 'Ben Ali',
+        status: 'ACTIVE',
+        companyId: 'co-kusa',
+        branchId: 'br-sfax',
+        departmentId: 'dep-ops',
+        teamId: null,
+        user: null,
       },
     ],
   };
@@ -123,15 +110,30 @@ describe('OrganizationComponent', () => {
     );
   }
 
-  it('affiche la hiérarchie : entreprise, branche facultative, département, équipe, poste', () => {
+  it('affiche la hiérarchie : entreprise, branche facultative, département, équipe', () => {
     expect(text('.node-company strong')).toEqual(['Kusa']);
     expect(text('.node-branch strong')).toEqual(['Sfax']);
     // « Opérations » est dans la branche, « Ressources humaines » directement sous l'entreprise.
     expect(text('.node-department strong')).toEqual(['Opérations', 'Ressources humaines']);
     expect(text('.node-team strong')).toEqual(['Paie']);
-    expect(text('.node-position strong')).toEqual(['Gestionnaire paie', 'Directeur RH']);
-    expect(text('.node-position .occupied')).toEqual(['Amel Trabelsi']);
-    expect(text('.node-position .vacant')).toEqual(['Poste vacant']);
+  });
+
+  it('remplit automatiquement l’organigramme avec les employés de leur fiche', () => {
+    // Lina est dans Opérations (branche Sfax), Amel dans l'équipe Paie, Sami directement dans le département RH.
+    expect(text('.node-position strong')).toEqual(['Lina Ben Ali', 'Amel Trabelsi', 'Sami Gharbi']);
+    expect(text('.node-position small')).toEqual([
+      'Sans poste · EMP-0003',
+      'Gestionnaire paie · EMP-0001',
+      'Directeur RH · EMP-0002',
+    ]);
+    expect(component.employeesOfTeam('team-paie').map((e) => e.id)).toEqual(['emp-1']);
+    expect(component.directEmployeesOf('dep-rh').map((e) => e.id)).toEqual(['emp-2']);
+  });
+
+  it('ne propose plus ni création de poste ni affectation', () => {
+    const page = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(page).not.toContain('+ Poste');
+    expect(page).not.toContain('Affecter');
   });
 
   it('n’affiche plus aucun code ni la carte « Fiche employé »', () => {
@@ -172,7 +174,7 @@ describe('OrganizationComponent', () => {
     expect(http.expectOne(`${BASE}/departments`).request.body.branchId).toBe('br-sfax');
   });
 
-  it('crée une équipe puis un poste dans cette équipe', () => {
+  it('crée une équipe dans un département', () => {
     component.openCreate('team', { departmentId: 'dep-rh' });
     component.entityForm.controls.name.setValue('Recrutement');
     component.saveEntity();
@@ -180,17 +182,6 @@ describe('OrganizationComponent', () => {
     expect(team.request.body).toEqual({ departmentId: 'dep-rh', name: 'Recrutement' });
     team.flush({ id: 'team-recrutement', name: 'Recrutement' });
     http.expectOne(`${BASE}/org-chart`).flush(chart());
-
-    component.openCreate('position', { departmentId: 'dep-rh', teamId: 'team-paie' });
-    expect(component.parentPath(component.entityDialogState()!)).toBe('Kusa › Ressources humaines › Paie');
-    component.entityForm.controls.name.setValue('Assistant paie');
-    component.saveEntity();
-    expect(http.expectOne(`${BASE}/positions`).request.body).toEqual({
-      departmentId: 'dep-rh',
-      teamId: 'team-paie',
-      parentPositionId: null,
-      title: 'Assistant paie',
-    });
   });
 
   it('refuse un nom vide sans appeler l’API', () => {
@@ -213,35 +204,4 @@ describe('OrganizationComponent', () => {
     expect(component.dialogError()).toBe('Une équipe porte déjà ce nom dans ce département.');
   });
 
-  it('affecte un poste existant à un employé', () => {
-    component.openAssign({ employee: component.employees()[1] });
-    component.assignForm.controls.positionId.setValue('pos-drh');
-    expect(component.assignmentPreview()).toContain('Ressources humaines');
-    component.saveAssignment();
-
-    const request = http.expectOne(`${BASE}/employees/emp-2/position`);
-    expect(request.request.method).toBe('PATCH');
-    expect(request.request.body).toEqual({ positionId: 'pos-drh' });
-  });
-
-  it('crée un nouveau poste puis l’affecte', () => {
-    component.openAssign({ employee: component.employees()[1] });
-    component.setAssignMode('new');
-    component.assignForm.patchValue({ departmentId: 'dep-ops', title: 'Chef de quai' });
-    component.saveAssignment();
-
-    const create = http.expectOne(`${BASE}/positions`);
-    expect(create.request.body).toEqual({ departmentId: 'dep-ops', teamId: null, title: 'Chef de quai' });
-    create.flush({ id: 'pos-new', title: 'Chef de quai' });
-
-    const assign = http.expectOne(`${BASE}/employees/emp-2/position`);
-    expect(assign.request.body).toEqual({ positionId: 'pos-new' });
-  });
-
-  it('depuis un poste de l’arbre, le poste est déjà choisi', () => {
-    component.openAssign({ position: component.positions()[1] });
-    expect(component.assignForm.controls.positionId.value).toBe('pos-drh');
-    component.saveAssignment();
-    expect(component.dialogError()).toBe('Choisissez l’employé.');
-  });
 });

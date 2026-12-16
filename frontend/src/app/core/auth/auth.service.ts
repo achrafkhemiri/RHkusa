@@ -50,6 +50,20 @@ export class AuthService {
     return this.refreshRequest;
   }
 
+  /** Change le mot de passe ; la session est renouvelée avec le nouveau jeton. */
+  changePassword(currentPassword: string, newPassword: string): Observable<AuthenticatedUser> {
+    return this.http
+      .post<AuthResponse>(
+        `${API_URL}/auth/change-password`,
+        { currentPassword, newPassword },
+        { withCredentials: true },
+      )
+      .pipe(
+        tap((response) => this.setSession(response)),
+        map((response) => response.user),
+      );
+  }
+
   logout(): Observable<void> {
     return this.http.post(`${API_URL}/auth/logout`, {}, { withCredentials: true }).pipe(
       map(() => undefined),

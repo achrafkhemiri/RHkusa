@@ -76,8 +76,8 @@ interface ReferenceField {
 type EmployeeFormControlName =
   | 'lastName' | 'firstName' | 'username' | 'birthDate' | 'cin' | 'address' | 'email' | 'phone'
   | 'degreeLevelId' | 'degreeNameId' | 'institutionId' | 'roleId' | 'skillDomainId' | 'skillCategoryIds'
-  | 'hiredAt' | 'experienceId' | 'contractTypeId' | 'positionId' | 'qualificationId'
-  | 'branchId' | 'departmentIds' | 'primaryDepartmentId' | 'status';
+  | 'hiredAt' | 'experienceId' | 'contractTypeId' | 'qualificationId'
+  | 'companyId' | 'branchId' | 'departmentId' | 'teamId' | 'status';
 
 interface FormStep {
   title: string;
@@ -105,9 +105,10 @@ const EMPTY_REFERENCE_DATA: EmployeeReferenceData = {
   contractTypes: [],
   qualifications: [],
   roles: [],
+  companies: [],
   branches: [],
   departments: [],
-  positions: [],
+  teams: [],
 };
 
 const EMPTY_EMPLOYEE_FORM = {
@@ -128,11 +129,11 @@ const EMPTY_EMPLOYEE_FORM = {
   hiredAt: '',
   experienceId: '',
   contractTypeId: '',
-  positionId: '',
   qualificationId: '',
+  companyId: '',
   branchId: '',
-  departmentIds: [] as string[],
-  primaryDepartmentId: '',
+  departmentId: '',
+  teamId: '',
   status: 'ACTIVE' as EmployeeStatus,
 };
 
@@ -237,10 +238,10 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
       <section class="account-notice" role="status" aria-labelledby="account-notice-title">
         <div>
           <h2 id="account-notice-title">Compte créé pour {{ account.fullName }}</h2>
-          <p>Transmettez ces identifiants à l’employé. Le mot de passe provisoire ne sera plus affiché.</p>
+          <p>Transmettez ces identifiants à l’employé. Il devra choisir son propre mot de passe dès sa première connexion.</p>
           <dl>
             <div><dt>Nom d’utilisateur</dt><dd><code>{{ account.username }}</code></dd></div>
-            <div><dt>Mot de passe provisoire</dt><dd><code>{{ account.temporaryPassword }}</code></dd></div>
+            <div><dt>Mot de passe par défaut</dt><dd><code>{{ account.temporaryPassword }}</code></dd></div>
           </dl>
         </div>
         <div class="account-notice-actions">
@@ -373,20 +374,6 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
                       </div>
                     }
                     <div class="field">
-                      <label for="employee-role">Rôle @if (roleRequired()) { <span class="required">*</span> }</label>
-                      <select id="employee-role" formControlName="roleId">
-                        <option value="">{{ roleRequired() ? 'Sélectionner un rôle…' : 'Pas de compte de connexion' }}</option>
-                        @for (role of referenceData().roles; track role.id) {
-                          <option [value]="role.id">{{ role.name }}</option>
-                        }
-                      </select>
-                      @if (fieldError('roleId'); as message) {
-                        <small class="field-error">{{ message }}</small>
-                      } @else if (!roleRequired()) {
-                        <small class="field-hint">Choisir un rôle crée le compte de connexion.</small>
-                      }
-                    </div>
-                    <div class="field">
                       <label for="employee-skillDomainId">Domaine</label>
                       <div class="input-with-action">
                         <select id="employee-skillDomainId" formControlName="skillDomainId" (change)="onDomainChange()">
@@ -442,14 +429,20 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
                       </div>
                     }
                     <div class="field">
-                      <label for="employee-position">Poste <span class="required">*</span></label>
-                      <select id="employee-position" formControlName="positionId" (change)="onPositionChange()">
-                        <option value="">Sélectionner un poste…</option>
-                        @for (position of availablePositions(); track position.id) {
-                          <option [value]="position.id">{{ position.title }} — {{ position.department.name }}</option>
+                      <label for="employee-role">Poste @if (roleRequired()) { <span class="required">*</span> }</label>
+                      <select id="employee-role" formControlName="roleId">
+                        <option value="">{{ roleRequired() ? 'Sélectionner un poste…' : 'Pas de compte de connexion' }}</option>
+                        @for (role of referenceData().roles; track role.id) {
+                          <option [value]="role.id">{{ role.name }}</option>
                         }
                       </select>
-                      @if (fieldError('positionId'); as message) { <small class="field-error">{{ message }}</small> }
+                      @if (fieldError('roleId'); as message) {
+                        <small class="field-error">{{ message }}</small>
+                      } @else if (referenceData().roles.length === 0) {
+                        <small class="field-hint">Créez d’abord des postes dans « Rôles et permissions ».</small>
+                      } @else {
+                        <small class="field-hint">Les postes viennent de « Rôles et permissions » et définissent les accès de l’employé.</small>
+                      }
                     </div>
                     @for (item of qualificationFields; track item.control) {
                       <div class="field">
@@ -471,13 +464,43 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
                 @case (3) {
                   <div class="form-grid">
                     <div class="field">
-                      <label for="employee-branch">Branche</label>
+                      <label for="employee-company">Entreprise <span class="required">*</span></label>
+                      <select id="employee-company" formControlName="companyId" (change)="onCompanyChange()">
+                        <option value="">Sélectionner une entreprise…</option>
+                        @for (company of referenceData().companies; track company.id) {
+                          <option [value]="company.id">{{ company.name }}</option>
+                        }
+                      </select>
+                      @if (fieldError('companyId'); as message) { <small class="field-error">{{ message }}</small> } @else if (referenceData().companies.length === 0) { <small class="field-hint">Créez d’abord une entreprise dans « Organisation ».</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-branch">Branche (optionnelle)</label>
                       <select id="employee-branch" formControlName="branchId" (change)="onBranchChange()">
                         <option value="">Sans branche</option>
-                        @for (branch of referenceData().branches; track branch.id) {
+                        @for (branch of companyBranches(); track branch.id) {
                           <option [value]="branch.id">{{ branch.name }}</option>
                         }
                       </select>
+                    </div>
+                    <div class="field">
+                      <label for="employee-department">Département <span class="required">*</span></label>
+                      <select id="employee-department" formControlName="departmentId" (change)="onDepartmentChange()">
+                        <option value="">Sélectionner un département…</option>
+                        @for (department of availableDepartments(); track department.id) {
+                          <option [value]="department.id">{{ department.name }}</option>
+                        }
+                      </select>
+                      @if (fieldError('departmentId'); as message) { <small class="field-error">{{ message }}</small> } @else if (selectedCompanyId() && availableDepartments().length === 0) { <small class="field-hint">Aucun département {{ selectedBranchId() ? 'dans cette branche' : 'sans branche' }} pour cette entreprise.</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-team">Équipe (optionnelle)</label>
+                      <select id="employee-team" formControlName="teamId">
+                        <option value="">Sans équipe</option>
+                        @for (team of departmentTeams(); track team.id) {
+                          <option [value]="team.id">{{ team.name }}</option>
+                        }
+                      </select>
+                      <small class="field-hint">L’employé apparaîtra automatiquement dans l’organigramme.</small>
                     </div>
                     @if (editingEmployeeId()) {
                       <div class="field">
@@ -488,28 +511,6 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
                         </select>
                       </div>
                     }
-                    <div class="field field-wide">
-                      <span class="label-text" id="employee-departments-label">Sélectionner les départements</span>
-                      <div class="department-list" role="group" aria-labelledby="employee-departments-label">
-                        @for (department of branchDepartments(); track department.id) {
-                          <div class="department-row" [class.is-selected]="selectedDepartmentIds().includes(department.id)">
-                            <label class="department-check">
-                              <input type="checkbox" [checked]="selectedDepartmentIds().includes(department.id)" (change)="toggleDepartment(department.id, $event)" />
-                              <span>{{ department.name }}</span>
-                            </label>
-                            @if (selectedDepartmentIds().includes(department.id)) {
-                              <label class="primary-choice">
-                                <input type="radio" name="primaryDepartment" [checked]="primaryDepartmentId() === department.id" (change)="setPrimaryDepartment(department.id)" />
-                                Principal
-                              </label>
-                            }
-                          </div>
-                        } @empty {
-                          <p class="field-hint">Aucun département {{ selectedBranchId() ? 'dans cette branche' : 'sans branche' }}.</p>
-                        }
-                      </div>
-                      @if (assignmentError(); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
                   </div>
                 }
               }
@@ -578,8 +579,8 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
                     <th>Nom</th>
                     <th>Matricule</th>
                     <th>Poste</th>
+                    <th>Département</th>
                     <th>Nom d’utilisateur</th>
-                    <th>Rôle</th>
                     <th>Statut</th>
                     <th>Action</th>
                   </tr>
@@ -589,9 +590,9 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
                     <tr>
                       <td><div class="employee-identity"><span class="avatar" aria-hidden="true">{{ initials(employee.firstName, employee.lastName) }}</span><span class="employee-copy"><strong>{{ employee.firstName }} {{ employee.lastName }}</strong><small>{{ employee.email || 'E-mail non renseigné' }}</small></span></div></td>
                       <td>{{ employee.employeeNumber }}</td>
-                      <td>{{ employee.position?.title ?? 'Non affecté' }}</td>
-                      <td>{{ employee.user?.username ?? 'Aucun compte' }}</td>
                       <td>{{ roleName(employee) }}</td>
+                      <td>{{ employee.department?.name ?? '—' }}</td>
+                      <td>{{ employee.user?.username ?? 'Aucun compte' }}</td>
                       <td>
                         <span [class]="statusClass(employee.status)">{{
                           statusLabel(employee.status)
@@ -636,10 +637,13 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
             <div class="profile-heading-copy">
               <p class="profile-eyebrow">DOSSIER COLLABORATEUR</p>
               <h2 id="profile-dialog-title">{{ employee.firstName }} {{ employee.lastName }}</h2>
-              <p>{{ employee.employeeNumber }} <span>·</span> {{ employee.position?.title ?? 'Poste non affecté' }}</p>
+              <p>{{ employee.employeeNumber }} <span>·</span> {{ roleName(employee) }}</p>
             </div>
             <div class="profile-header-actions">
               <span [class]="statusClass(employee.status)">{{ statusLabel(employee.status) }}</span>
+              @if (isManager() && employee.user) {
+                <button class="button button-outline" type="button" (click)="resetPassword(employee)" [disabled]="saving()" title="Remet le mot de passe par défaut ; l’employé devra le changer à sa connexion">Réinitialiser le mot de passe</button>
+              }
               @if (isManager()) {
                 <button class="modal-close" type="button" (click)="closeEmployeeDossier()" aria-label="Fermer le dossier">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
@@ -676,7 +680,6 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
           </dl>
           <h3 class="profile-section-title">Compte et compétences</h3>
           <dl class="profile-grid">
-            <div><dt>Rôle</dt><dd>{{ roleName(employee) }}</dd></div>
             <div><dt>Domaine</dt><dd>{{ employee.skillDomain?.label || '—' }}</dd></div>
             <div><dt>Spécialités</dt><dd>{{ categoryNames(employee) }}</dd></div>
           </dl>
@@ -685,28 +688,15 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
             <div><dt>Date d’embauche</dt><dd>{{ displayDate(employee.hiredAt) }}</dd></div>
             <div><dt>Expérience</dt><dd>{{ employee.experience?.label || '—' }}</dd></div>
             <div><dt>Type de contrat</dt><dd>{{ employee.contractType?.label || '—' }}</dd></div>
-            <div><dt>Poste</dt><dd>{{ employee.position?.title || '—' }}</dd></div>
+            <div><dt>Poste</dt><dd>{{ roleName(employee) }}</dd></div>
             <div><dt>Qualification</dt><dd>{{ employee.qualification?.label || '—' }}</dd></div>
           </dl>
-          @if (employee.position; as position) {
-            <h3 class="profile-section-title">Responsabilités du poste · {{ position.title }}</h3>
-            @if (position.responsibilities?.length) {
-              <ul class="duty-list">
-                @for (item of position.responsibilities; track item) { <li>{{ item }}</li> }
-              </ul>
-            } @else {
-              <p class="helper-text">Aucune responsabilité définie pour ce poste.</p>
-            }
-            @if (position.permissions?.length) {
-              <p class="duty-rights"><strong>Droits du poste</strong> (en plus du rôle) :
-                @for (item of position.permissions; track item.permission.id; let last = $last) { <code>{{ item.permission.code }}</code>{{ last ? '' : ' ' }} }
-              </p>
-            }
-          }
           <h3 class="profile-section-title">Affectation</h3>
           <dl class="profile-grid">
+            <div><dt>Entreprise</dt><dd>{{ employee.company?.name || '—' }}</dd></div>
             <div><dt>Branche</dt><dd>{{ employee.branch?.name || '—' }}</dd></div>
-            <div><dt>Départements</dt><dd>{{ departmentNames(employee) }}</dd></div>
+            <div><dt>Département</dt><dd>{{ employee.department?.name || '—' }}</dd></div>
+            <div><dt>Équipe</dt><dd>{{ employee.team?.name || '—' }}</dd></div>
           </dl>
         </section>
           }
@@ -1358,8 +1348,11 @@ export class EmployeesComponent implements OnInit {
         employee.user?.email ?? '',
         employee.user?.username ?? '',
         employee.cin ?? '',
-        employee.position?.title ?? '',
-        employee.position?.department.name ?? '',
+        this.roleName(employee),
+        employee.company?.name ?? '',
+        employee.branch?.name ?? '',
+        employee.department?.name ?? '',
+        employee.team?.name ?? '',
       ]
         .join(' ')
         .toLocaleLowerCase();
@@ -1386,11 +1379,11 @@ export class EmployeesComponent implements OnInit {
       hiredAt: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       experienceId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       contractTypeId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-      positionId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       qualificationId: new FormControl('', { nonNullable: true }),
+      companyId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       branchId: new FormControl('', { nonNullable: true }),
-      departmentIds: new FormControl<string[]>([], { nonNullable: true }),
-      primaryDepartmentId: new FormControl('', { nonNullable: true }),
+      departmentId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      teamId: new FormControl('', { nonNullable: true }),
       status: new FormControl<EmployeeStatus>('ACTIVE', { nonNullable: true }),
     },
     { validators: hiredAfterBirthValidator },
@@ -1422,13 +1415,13 @@ export class EmployeesComponent implements OnInit {
     },
     {
       title: 'Formation et compétences',
-      controls: ['degreeLevelId', 'degreeNameId', 'institutionId', 'roleId', 'skillDomainId', 'skillCategoryIds'],
+      controls: ['degreeLevelId', 'degreeNameId', 'institutionId', 'skillDomainId', 'skillCategoryIds'],
     },
     {
       title: 'Poste',
-      controls: ['hiredAt', 'experienceId', 'contractTypeId', 'positionId', 'qualificationId'],
+      controls: ['hiredAt', 'experienceId', 'contractTypeId', 'roleId', 'qualificationId'],
     },
-    { title: 'Affectation', controls: ['branchId', 'departmentIds', 'primaryDepartmentId', 'status'] },
+    { title: 'Affectation', controls: ['companyId', 'branchId', 'departmentId', 'teamId', 'status'] },
   ];
   readonly currentStep = signal(0);
   readonly isLastStep = computed(() => this.currentStep() === this.formSteps.length - 1);
@@ -1451,12 +1444,11 @@ export class EmployeesComponent implements OnInit {
   private readonly suggestRequests = new Subject<void>();
 
   // Valeurs du formulaire exposées en signaux (application sans zone.js).
+  readonly selectedCompanyId = toSignal(this.employeeForm.controls.companyId.valueChanges, { initialValue: '' });
   readonly selectedBranchId = toSignal(this.employeeForm.controls.branchId.valueChanges, { initialValue: '' });
-  readonly selectedDepartmentIds = toSignal(this.employeeForm.controls.departmentIds.valueChanges, { initialValue: [] as string[] });
-  readonly primaryDepartmentId = toSignal(this.employeeForm.controls.primaryDepartmentId.valueChanges, { initialValue: '' });
+  readonly selectedDepartmentId = toSignal(this.employeeForm.controls.departmentId.valueChanges, { initialValue: '' });
   readonly selectedDomainId = toSignal(this.employeeForm.controls.skillDomainId.valueChanges, { initialValue: '' });
   readonly selectedCategoryIds = toSignal(this.employeeForm.controls.skillCategoryIds.valueChanges, { initialValue: [] as string[] });
-  readonly selectedPositionId = toSignal(this.employeeForm.controls.positionId.valueChanges, { initialValue: '' });
   private readonly nameValues = toSignal(
     this.employeeForm.valueChanges.pipe(
       map(() => `${this.employeeForm.controls.lastName.value}|${this.employeeForm.controls.firstName.value}`),
@@ -1465,22 +1457,25 @@ export class EmployeesComponent implements OnInit {
     { initialValue: '|' },
   );
 
-  /** Départements proposés : ceux de la branche choisie (ou sans branche). */
-  readonly branchDepartments = computed(() => {
+  /** Branches de l'entreprise choisie. */
+  readonly companyBranches = computed(() =>
+    this.referenceData().branches.filter((branch) => branch.companyId === this.selectedCompanyId()),
+  );
+
+  /** Départements de l'entreprise choisie, rattachés à la branche choisie (ou sans branche). */
+  readonly availableDepartments = computed(() => {
     const branchId = this.selectedBranchId() || null;
     return this.referenceData().departments.filter(
-      (department) => (department.branchId ?? null) === branchId,
+      (department) =>
+        department.companyId === this.selectedCompanyId() &&
+        (department.branchId ?? null) === branchId,
     );
   });
 
-  /** Postes proposés : ceux des départements choisis (tous si aucun département). */
-  readonly availablePositions = computed(() => {
-    const departmentIds = this.selectedDepartmentIds();
-    const positions = this.referenceData().positions;
-    return departmentIds.length === 0
-      ? positions
-      : positions.filter((position) => departmentIds.includes(position.departmentId));
-  });
+  /** Équipes du département choisi. */
+  readonly departmentTeams = computed(() =>
+    this.referenceData().teams.filter((team) => team.departmentId === this.selectedDepartmentId()),
+  );
 
   readonly domainCategories = computed(() =>
     this.referenceData().skillCategories.filter(
@@ -1491,18 +1486,6 @@ export class EmployeesComponent implements OnInit {
   readonly canSuggestUsername = computed(() => {
     const [lastName, firstName] = this.nameValues().split('|');
     return Boolean(lastName.trim() || firstName.trim());
-  });
-
-  /** Incohérence poste / départements à signaler avant l'envoi. */
-  readonly assignmentError = computed(() => {
-    const departmentIds = this.selectedDepartmentIds();
-    const position = this.referenceData().positions.find(
-      (item) => item.id === this.selectedPositionId(),
-    );
-    if (position && departmentIds.length > 0 && !departmentIds.includes(position.departmentId)) {
-      return `Le poste « ${position.title} » appartient au département ${position.department.name} : sélectionnez-le aussi.`;
-    }
-    return '';
   });
 
   /** Le rôle est obligatoire à la création et pour une fiche qui a déjà un compte. */
@@ -1598,7 +1581,6 @@ export class EmployeesComponent implements OnInit {
     // Une fiche avec compte garde son nom d'utilisateur : il n'est plus régénéré automatiquement.
     this.usernameEdited = hasAccount;
     this.usernameState.set('idle');
-    const departments = employee.departments ?? [];
     this.employeeForm.reset({
       lastName: employee.lastName,
       firstName: employee.firstName,
@@ -1617,11 +1599,11 @@ export class EmployeesComponent implements OnInit {
       hiredAt: this.dateInput(employee.hiredAt),
       experienceId: employee.experienceId ?? '',
       contractTypeId: employee.contractTypeId ?? '',
-      positionId: employee.positionId ?? '',
       qualificationId: employee.qualificationId ?? '',
+      companyId: employee.companyId ?? '',
       branchId: employee.branchId ?? '',
-      departmentIds: departments.map((item) => item.department.id),
-      primaryDepartmentId: departments.find((item) => item.isPrimary)?.department.id ?? '',
+      departmentId: employee.departmentId ?? '',
+      teamId: employee.teamId ?? '',
       status: employee.status,
     });
     this.applyAccountValidators(hasAccount);
@@ -1662,11 +1644,11 @@ export class EmployeesComponent implements OnInit {
       hiredAt: value.hiredAt,
       experienceId: value.experienceId,
       contractTypeId: value.contractTypeId,
-      positionId: value.positionId,
       qualificationId: value.qualificationId || null,
+      companyId: value.companyId,
       branchId: value.branchId || null,
-      departmentIds: value.departmentIds,
-      primaryDepartmentId: value.primaryDepartmentId || value.departmentIds[0] || null,
+      departmentId: value.departmentId,
+      teamId: value.teamId || null,
     };
     const username = value.username.trim().toLowerCase();
     const currentId = this.editingEmployeeId();
@@ -1776,9 +1758,6 @@ export class EmployeesComponent implements OnInit {
     if (index === 2 && this.employeeForm.hasError('hiredBeforeBirth')) {
       return 'La date d’embauche doit être postérieure à la date de naissance.';
     }
-    if (index === 3 && this.assignmentError()) {
-      return this.assignmentError();
-    }
     return '';
   }
 
@@ -1882,53 +1861,18 @@ export class EmployeesComponent implements OnInit {
     username.updateValueAndValidity({ emitEvent: false });
   }
 
-  // ─── Branche, départements, poste, domaine ─────────────────────────────────
+  // ─── Entreprise, branche, département, équipe, domaine ─────────────────────
+
+  onCompanyChange(): void {
+    this.employeeForm.patchValue({ branchId: '', departmentId: '', teamId: '' });
+  }
 
   onBranchChange(): void {
-    // Les départements cochés appartenaient à l'ancienne branche.
-    this.employeeForm.patchValue({ departmentIds: [], primaryDepartmentId: '' });
+    this.employeeForm.patchValue({ departmentId: '', teamId: '' });
   }
 
-  toggleDepartment(departmentId: string, event: Event): void {
-    const checked = (event.target as HTMLInputElement).checked;
-    const current = this.employeeForm.controls.departmentIds.value;
-    const next = checked
-      ? [...new Set([...current, departmentId])]
-      : current.filter((id) => id !== departmentId);
-    const primary = this.employeeForm.controls.primaryDepartmentId.value;
-    this.employeeForm.patchValue({
-      departmentIds: next,
-      primaryDepartmentId: next.includes(primary) ? primary : (next[0] ?? ''),
-    });
-  }
-
-  setPrimaryDepartment(departmentId: string): void {
-    this.employeeForm.controls.primaryDepartmentId.setValue(departmentId);
-  }
-
-  /** Choisir un poste coche son département (et sa branche) si l'affectation est vide ou compatible. */
-  onPositionChange(): void {
-    const position = this.referenceData().positions.find(
-      (item) => item.id === this.employeeForm.controls.positionId.value,
-    );
-    const department = this.referenceData().departments.find(
-      (item) => item.id === position?.departmentId,
-    );
-    if (!position || !department) return;
-    const departmentIds = this.employeeForm.controls.departmentIds.value;
-    const departmentBranch = department.branchId ?? '';
-    if (departmentIds.length === 0) {
-      this.employeeForm.patchValue({
-        branchId: departmentBranch,
-        departmentIds: [department.id],
-        primaryDepartmentId: department.id,
-      });
-    } else if (
-      !departmentIds.includes(department.id) &&
-      departmentBranch === this.employeeForm.controls.branchId.value
-    ) {
-      this.employeeForm.controls.departmentIds.setValue([...departmentIds, department.id]);
-    }
+  onDepartmentChange(): void {
+    this.employeeForm.patchValue({ teamId: '' });
   }
 
   onDomainChange(): void {
@@ -2040,12 +1984,28 @@ export class EmployeesComponent implements OnInit {
     return employee.user?.roles.map(({ role }) => role.name).join(', ') || '—';
   }
 
-  departmentNames(employee: EmployeeRecord): string {
-    const departments = employee.departments ?? [];
-    if (!departments.length) return '—';
-    return departments
-      .map(({ department, isPrimary }) => (isPrimary ? `${department.name} (principal)` : department.name))
-      .join(', ');
+  /** Remet le mot de passe par défaut : l'employé devra le changer à sa prochaine connexion. */
+  resetPassword(employee: EmployeeRecord): void {
+    const username = employee.user?.username;
+    if (!username) return;
+    if (!window.confirm(`Réinitialiser le mot de passe de ${employee.firstName} ${employee.lastName} ?`)) return;
+    this.saving.set(true);
+    this.api.resetPassword(employee.id).subscribe({
+      next: ({ temporaryPassword }) => {
+        this.saving.set(false);
+        this.passwordCopied.set(false);
+        this.createdAccount.set({
+          username,
+          temporaryPassword,
+          fullName: `${employee.firstName} ${employee.lastName}`,
+        });
+        this.success.set('Le mot de passe a été réinitialisé.');
+      },
+      error: () => {
+        this.saving.set(false);
+        this.error.set('La réinitialisation du mot de passe a échoué.');
+      },
+    });
   }
 
   categoryNames(employee: EmployeeRecord): string {
@@ -2056,7 +2016,7 @@ export class EmployeesComponent implements OnInit {
     const account = this.createdAccount();
     if (!account) return;
     navigator.clipboard
-      .writeText(`Nom d’utilisateur : ${account.username}\nMot de passe provisoire : ${account.temporaryPassword}`)
+      .writeText(`Nom d’utilisateur : ${account.username}\nMot de passe par défaut : ${account.temporaryPassword}`)
       .then(() => this.passwordCopied.set(true))
       .catch(() => this.passwordCopied.set(false));
   }

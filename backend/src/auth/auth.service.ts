@@ -1,8 +1,13 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import jwt from 'jsonwebtoken';
 import type { JwtPayload } from 'jsonwebtoken';
 import { createHash, randomUUID } from 'node:crypto';
 import * as argon2 from 'argon2';
+import { DEFAULT_EMPLOYEE_PASSWORD } from '../common/default-password';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from './auth.types';
 import { toAuthenticatedUser, userAccessInclude } from './user-access';
@@ -117,6 +122,66 @@ export class AuthService {
       accessToken: pair.accessToken,
       refreshToken: pair.refreshToken,
       user: toAuthenticatedUser(storedToken.user),
+    };
+  }
+
+  /**
+   * Change le mot de passe de l'utilisateur connecté (obligatoire à la première connexion).
+   * Les anciennes sessions sont fermées et une nouvelle session est ouverte.
+   */
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<AuthTokenPair> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: userAccessInclude,
+    });
+    if (!user || user.status !== 'ACTIVE') {
+      throw new UnauthorizedException('User is inactive or does not exist');
+    }
+    if (!(await argon2.verify(user.passwordHash, currentPassword))) {
+      throw new BadRequestException('Le mot de passe actuel est incorrect');
+    }
+    if (newPassword === currentPassword) {
+      throw new BadRequestException(
+        'Le nouveau mot de passe doit être différent de l’actuel',
+      );
+    }
+    if (newPassword === DEFAULT_EMPLOYEE_PASSWORD) {
+      throw new BadRequestException(
+        'Choisissez un mot de passe différent du mot de passe initial',
+      );
+    }
+
+    const passwordHash = await argon2.hash(newPassword);
+    const pair = this.createTokenPair(userId);
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.user.update({
+        where: { id: userId },
+        data: { passwordHash, mustChangePassword: false },
+      });
+      await transaction.refreshToken.updateMany({
+        where: {
+          userId,
+          OR: [{ revokedAt: null }, { revokedAt: { isSet: false } }],
+        },
+        data: { revokedAt: new Date() },
+      });
+      await transaction.refreshToken.create({
+        data: {
+          tokenHash: this.hashToken(pair.refreshToken),
+          userId,
+          expiresAt: pair.expiresAt,
+        },
+      });
+    });
+
+    return {
+      accessToken: pair.accessToken,
+      refreshToken: pair.refreshToken,
+      user: toAuthenticatedUser({ ...user, mustChangePassword: false }),
     };
   }
 

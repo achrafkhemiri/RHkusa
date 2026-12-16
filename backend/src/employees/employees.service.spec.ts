@@ -13,7 +13,10 @@ const ID = {
   role: '0b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a01',
   experience: '0b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a02',
   contractType: '0b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a03',
-  position: '0b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a04',
+  company: '0b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a04',
+  otherCompany: '0b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a13',
+  otherTeam: '0b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a15',
+  team: '0b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a14',
   branch: '0b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a05',
   otherBranch: '0b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a06',
   departmentA: '0b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a07',
@@ -46,10 +49,10 @@ function validDto(
     hiredAt: yearsAgo(2),
     experienceId: ID.experience,
     contractTypeId: ID.contractType,
-    positionId: ID.position,
+    companyId: ID.company,
     branchId: ID.branch,
-    departmentIds: [ID.departmentA, ID.departmentB],
-    primaryDepartmentId: ID.departmentB,
+    departmentId: ID.departmentA,
+    teamId: ID.team,
     skillDomainId: ID.domain,
     skillCategoryIds: [ID.category],
     ...overrides,
@@ -59,14 +62,14 @@ function validDto(
 /** Forme (partielle) des données passées à employee.create, pour lire les appels du mock. */
 interface CreatedEmployeeData extends Record<string, unknown> {
   birthDate: unknown;
-  departments: { create: unknown[] };
   skillCategories: { create: unknown[] };
 }
 
 describe('EmployeesService', () => {
   let service: EmployeesService;
   const transactionMock = {
-    user: { create: jest.fn() },
+    user: { create: jest.fn(), update: jest.fn() },
+    refreshToken: { updateMany: jest.fn() },
     employee: {
       create: jest.fn(),
       update: jest.fn(),
@@ -74,9 +77,8 @@ describe('EmployeesService', () => {
       findUniqueOrThrow: jest.fn(),
     },
     employeeHistory: { create: jest.fn(), deleteMany: jest.fn() },
-    employeeDepartment: { deleteMany: jest.fn(), createMany: jest.fn() },
     employeeSkillCategory: { deleteMany: jest.fn(), createMany: jest.fn() },
-    position: { findMany: jest.fn() },
+    role: { findMany: jest.fn() },
   };
   const reference = () => ({ findUnique: jest.fn() });
   const prismaMock = {
@@ -87,9 +89,10 @@ describe('EmployeesService', () => {
     },
     user: { findFirst: jest.fn() },
     role: { findUnique: jest.fn() },
-    position: { findUnique: jest.fn() },
+    company: { findUnique: jest.fn() },
     branch: { findUnique: jest.fn() },
-    department: { findMany: jest.fn() },
+    department: { findUnique: jest.fn() },
+    team: { findUnique: jest.fn() },
     skillCategory: { findMany: jest.fn() },
     degreeLevel: reference(),
     degreeName: reference(),
@@ -131,13 +134,13 @@ describe('EmployeesService', () => {
         isActive: true,
       });
     }
-    prismaMock.branch.findUnique.mockResolvedValue({ id: ID.branch });
-    prismaMock.department.findMany.mockResolvedValue([
-      { id: ID.departmentA, branchId: ID.branch },
-      { id: ID.departmentB, branchId: ID.branch },
-    ]);
-    prismaMock.position.findUnique.mockResolvedValue({
-      id: ID.position,
+    prismaMock.company.findUnique.mockResolvedValue({ id: ID.company });
+    prismaMock.branch.findUnique.mockResolvedValue({ companyId: ID.company });
+    prismaMock.department.findUnique.mockResolvedValue({
+      companyId: ID.company,
+      branchId: ID.branch,
+    });
+    prismaMock.team.findUnique.mockResolvedValue({
       departmentId: ID.departmentA,
     });
     prismaMock.skillCategory.findMany.mockResolvedValue([
@@ -148,6 +151,7 @@ describe('EmployeesService', () => {
         callback(transactionMock),
     );
     transactionMock.user.create.mockResolvedValue({ id: ID.user });
+    transactionMock.role.findMany.mockResolvedValue([]);
     transactionMock.employee.create.mockResolvedValue({ id: 'employee-id' });
     transactionMock.employee.findUniqueOrThrow.mockResolvedValue({
       id: 'employee-id',
@@ -202,6 +206,7 @@ describe('EmployeesService', () => {
           data: <unknown>expect.objectContaining({
             email: 'mohamed.bensalah@example.com',
             username: 'bensalah.mohamed',
+            mustChangePassword: true,
             roles: { create: [{ role: { connect: { id: ID.role } } }] },
           }),
         }),
@@ -216,24 +221,21 @@ describe('EmployeesService', () => {
           employeeNumber: 'EMP-0008',
           cin: '12345678',
           userId: ID.user,
+          companyId: ID.company,
           branchId: ID.branch,
+          departmentId: ID.departmentA,
+          teamId: ID.team,
           experienceId: ID.experience,
           contractTypeId: ID.contractType,
-          positionId: ID.position,
         }),
       );
       expect(employeeData.birthDate).toBeInstanceOf(Date);
-      expect(employeeData.departments.create).toEqual([
-        { departmentId: ID.departmentA, isPrimary: false },
-        { departmentId: ID.departmentB, isPrimary: true },
-      ]);
       expect(employeeData.skillCategories.create).toEqual([
         { skillCategoryId: ID.category },
       ]);
       expect(result.account.username).toBe('bensalah.mohamed');
-      expect(result.account.temporaryPassword.length).toBeGreaterThanOrEqual(
-        12,
-      );
+      // Mot de passe initial identique pour tous les employés.
+      expect(result.account.temporaryPassword).toBe('123456789123');
     });
 
     it('adds a suffix when the username is already taken', async () => {
@@ -247,23 +249,6 @@ describe('EmployeesService', () => {
       const result = await service.createEmployee(validDto(), 'actor-id');
 
       expect(result.account.username).toBe('bensalah.mohamed.2');
-    });
-
-    it('marks the first department as primary when none is chosen', async () => {
-      await service.createEmployee(
-        validDto({ primaryDepartmentId: undefined }),
-        'actor-id',
-      );
-
-      const employeeData = (
-        transactionMock.employee.create.mock.calls[0] as [
-          { data: CreatedEmployeeData },
-        ]
-      )[0].data;
-      expect(employeeData.departments.create[0]).toEqual({
-        departmentId: ID.departmentA,
-        isPrimary: true,
-      });
     });
 
     it('refuses a CIN that is already used', async () => {
@@ -307,47 +292,78 @@ describe('EmployeesService', () => {
       ).rejects.toThrow('postérieure à la date de naissance');
     });
 
-    it('refuses departments from another branch', async () => {
-      prismaMock.department.findMany.mockResolvedValue([
-        { id: ID.departmentA, branchId: ID.branch },
-        { id: ID.departmentB, branchId: ID.otherBranch },
-      ]);
+    it('refuses a branch that belongs to another company', async () => {
+      prismaMock.branch.findUnique.mockResolvedValue({
+        companyId: ID.otherCompany,
+      });
+
+      await expect(
+        service.createEmployee(validDto(), 'actor-id'),
+      ).rejects.toThrow('La branche doit appartenir à l’entreprise');
+    });
+
+    it('refuses a department from another company', async () => {
+      prismaMock.department.findUnique.mockResolvedValue({
+        companyId: ID.otherCompany,
+        branchId: ID.branch,
+      });
+
+      await expect(
+        service.createEmployee(validDto(), 'actor-id'),
+      ).rejects.toThrow('Le département doit appartenir à l’entreprise');
+    });
+
+    it('refuses a department from another branch', async () => {
+      prismaMock.department.findUnique.mockResolvedValue({
+        companyId: ID.company,
+        branchId: ID.otherBranch,
+      });
 
       await expect(
         service.createEmployee(validDto(), 'actor-id'),
       ).rejects.toThrow('appartenir à la branche sélectionnée');
     });
 
-    it('refuses a primary department that is not selected', async () => {
-      prismaMock.department.findMany.mockResolvedValue([
-        { id: ID.departmentA, branchId: ID.branch },
-      ]);
+    it('accepts a company without branch when the department has none', async () => {
+      prismaMock.department.findUnique.mockResolvedValue({
+        companyId: ID.company,
+        branchId: null,
+      });
 
-      await expect(
-        service.createEmployee(
-          validDto({
-            departmentIds: [ID.departmentA],
-            primaryDepartmentId: ID.departmentB,
-          }),
-          'actor-id',
-        ),
-      ).rejects.toThrow('département principal');
+      await service.createEmployee(validDto({ branchId: null }), 'actor-id');
+
+      const employeeData = (
+        transactionMock.employee.create.mock.calls[0] as [
+          { data: CreatedEmployeeData },
+        ]
+      )[0].data;
+      expect(employeeData).toEqual(
+        expect.objectContaining({
+          branchId: null,
+          departmentId: ID.departmentA,
+        }),
+      );
     });
 
-    it('refuses a position outside the selected departments', async () => {
-      prismaMock.department.findMany.mockResolvedValue([
-        { id: ID.departmentB, branchId: ID.branch },
-      ]);
+    it('refuses a team from another department', async () => {
+      prismaMock.team.findUnique.mockResolvedValue({
+        departmentId: ID.departmentB,
+      });
 
       await expect(
-        service.createEmployee(
-          validDto({
-            departmentIds: [ID.departmentB],
-            primaryDepartmentId: ID.departmentB,
-          }),
-          'actor-id',
-        ),
-      ).rejects.toThrow('Le poste doit appartenir');
+        service.createEmployee(validDto(), 'actor-id'),
+      ).rejects.toThrow('L’équipe doit appartenir au département');
+    });
+
+    it('creates the employee without a team', async () => {
+      await service.createEmployee(validDto({ teamId: null }), 'actor-id');
+
+      const employeeData = (
+        transactionMock.employee.create.mock.calls[0] as [
+          { data: CreatedEmployeeData },
+        ]
+      )[0].data;
+      expect(employeeData).toEqual(expect.objectContaining({ teamId: null }));
     });
 
     it('refuses specialities from another domain', async () => {
@@ -383,8 +399,10 @@ describe('EmployeesService', () => {
       status: 'ACTIVE',
       birthDate: new Date(`${yearsAgo(30)}T00:00:00.000Z`),
       hiredAt: new Date(`${yearsAgo(2)}T00:00:00.000Z`),
-      positionId: ID.position,
+      companyId: ID.company,
       branchId: ID.branch,
+      departmentId: ID.departmentA,
+      teamId: ID.team,
       skillDomainId: ID.domain,
       experienceId: ID.experience,
       contractTypeId: ID.contractType,
@@ -398,16 +416,12 @@ describe('EmployeesService', () => {
         username: 'bensalah.mohamed',
         roles: [{ roleId: 'old-role' }],
       },
-      departments: [{ departmentId: ID.departmentA, isPrimary: true }],
       skillCategories: [{ skillCategoryId: ID.category }],
     };
 
     beforeEach(() => {
       mockValidWorld();
       prismaMock.employee.findUnique.mockResolvedValue(existing);
-      prismaMock.department.findMany.mockResolvedValue([
-        { id: ID.departmentA, branchId: ID.branch },
-      ]);
     });
 
     it('refuses to empty a mandatory field', async () => {
@@ -441,28 +455,57 @@ describe('EmployeesService', () => {
       expect(usersServiceMock.update).not.toHaveBeenCalled();
     });
 
-    it('replaces department assignments when they are sent', async () => {
+    it('moves the employee to another team of the same department', async () => {
+      prismaMock.team.findUnique.mockResolvedValue({
+        departmentId: ID.departmentA,
+      });
+
       await service.updateEmployee(
         'employee-id',
-        { departmentIds: [ID.departmentA] },
+        { teamId: ID.otherTeam },
         'actor-id',
       );
 
-      expect(
-        transactionMock.employeeDepartment.deleteMany,
-      ).toHaveBeenCalledWith({
-        where: { employeeId: 'employee-id' },
+      expect(transactionMock.employee.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: <unknown>expect.objectContaining({ teamId: ID.otherTeam }),
+        }),
+      );
+    });
+
+    it('refuses to move to a department of another branch', async () => {
+      prismaMock.department.findUnique.mockResolvedValue({
+        companyId: ID.company,
+        branchId: ID.otherBranch,
       });
-      expect(
-        transactionMock.employeeDepartment.createMany,
-      ).toHaveBeenCalledWith({
-        data: [
-          {
-            employeeId: 'employee-id',
-            departmentId: ID.departmentA,
-            isPrimary: true,
-          },
-        ],
+
+      await expect(
+        service.updateEmployee(
+          'employee-id',
+          { departmentId: ID.departmentB },
+          'actor-id',
+        ),
+      ).rejects.toThrow('appartenir à la branche sélectionnée');
+    });
+
+    it('records the change of position (role) in the history', async () => {
+      transactionMock.role.findMany.mockResolvedValue([
+        { id: 'old-role', name: 'Développeur' },
+        { id: ID.role, name: 'Directeur technique' },
+      ]);
+
+      await service.updateEmployee(
+        'employee-id',
+        { roleId: ID.role },
+        'actor-id',
+      );
+
+      expect(transactionMock.employeeHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: 'POSITION_CHANGED',
+          description:
+            'Changement de poste : Développeur → Directeur technique',
+        }) as unknown,
       });
     });
 
@@ -568,6 +611,35 @@ describe('EmployeesService', () => {
       ID.user,
       'actor-id',
     );
-    expect(transactionMock.employeeDepartment.deleteMany).toHaveBeenCalled();
+  });
+
+  describe('resetPassword', () => {
+    it('restores the initial password and forces a change at next login', async () => {
+      mockValidWorld();
+      prismaMock.employee.findUnique.mockResolvedValue({
+        id: 'employee-id',
+        userId: ID.user,
+      });
+
+      const result = await service.resetPassword('employee-id', 'actor-id');
+
+      expect(result.temporaryPassword).toBe('123456789123');
+      expect(transactionMock.user.update).toHaveBeenCalledWith({
+        where: { id: ID.user },
+        data: expect.objectContaining({ mustChangePassword: true }) as unknown,
+      });
+      expect(transactionMock.refreshToken.updateMany).toHaveBeenCalled();
+    });
+
+    it('refuses a profile without login account', async () => {
+      prismaMock.employee.findUnique.mockResolvedValue({
+        id: 'employee-id',
+        userId: null,
+      });
+
+      await expect(
+        service.resetPassword('employee-id', 'actor-id'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
   });
 });

@@ -1,21 +1,27 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import jwt from 'jsonwebtoken';
 import type { JwtPayload } from 'jsonwebtoken';
 import { Request } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from './auth.types';
+import { ALLOW_PASSWORD_CHANGE_PENDING } from './allow-password-change.decorator';
 import { toAuthenticatedUser, userAccessInclude } from './user-access';
 
 type AuthenticatedRequest = Request & { user?: AuthenticatedUser };
 
 @Injectable()
 export class AccessTokenGuard implements CanActivate {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly reflector: Reflector,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
@@ -62,8 +68,22 @@ export class AccessTokenGuard implements CanActivate {
       throw new UnauthorizedException('User is inactive or does not exist');
     }
 
-    // Droits du rôle + droits du poste occupé (voir user-access.ts).
     request.user = toAuthenticatedUser(user);
+
+    // Mot de passe initial : seul le changement de mot de passe est autorisé.
+    if (user.mustChangePassword) {
+      const allowed = this.reflector.getAllAndOverride<boolean>(
+        ALLOW_PASSWORD_CHANGE_PENDING,
+        [context.getHandler(), context.getClass()],
+      );
+      if (!allowed) {
+        throw new ForbiddenException({
+          statusCode: 403,
+          code: 'PASSWORD_CHANGE_REQUIRED',
+          message: 'Vous devez changer votre mot de passe avant de continuer.',
+        });
+      }
+    }
 
     return true;
   }

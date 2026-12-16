@@ -1,4 +1,4 @@
-import { PermissionSummary } from '../../core/users/users-api.service';
+import { PermissionSummary } from '../../core/roles/roles-api.service';
 
 export interface PermissionGroup {
   key: string;

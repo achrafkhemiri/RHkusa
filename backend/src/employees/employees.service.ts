@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { EmployeeHistoryType, EmployeeStatus, Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import {
@@ -17,6 +17,7 @@ import {
   USERNAME_PATTERN,
   usernameBase,
 } from '../common/username';
+import { DEFAULT_EMPLOYEE_PASSWORD } from '../common/default-password';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from '../users/users.service';
 import {
@@ -31,21 +32,6 @@ import {
 const referenceSelect = { select: { id: true, label: true } } as const;
 
 const employeeListInclude = {
-  position: {
-    select: {
-      id: true,
-      title: true,
-      department: { select: { id: true, name: true } },
-      team: { select: { id: true, name: true } },
-      // Responsabilités du poste et droits qu'il ajoute au rôle de l'employé.
-      responsibilities: true,
-      permissions: {
-        select: {
-          permission: { select: { id: true, code: true, description: true } },
-        },
-      },
-    },
-  },
   user: {
     select: {
       id: true,
@@ -57,16 +43,11 @@ const employeeListInclude = {
       },
     },
   },
+  // Affectation : entreprise > branche (facultative) > département > équipe.
+  company: { select: { id: true, name: true } },
   branch: { select: { id: true, name: true } },
-  departments: {
-    select: {
-      isPrimary: true,
-      department: {
-        select: { id: true, name: true, branchId: true },
-      },
-    },
-    orderBy: { assignedAt: 'asc' },
-  },
+  department: { select: { id: true, name: true } },
+  team: { select: { id: true, name: true } },
   degreeLevel: referenceSelect,
   degreeName: referenceSelect,
   institution: referenceSelect,
@@ -143,7 +124,8 @@ const REQUIRED_ON_UPDATE: Partial<Record<keyof UpdateEmployeeDto, string>> = {
   hiredAt: 'La date d’embauche',
   experienceId: 'L’expérience',
   contractTypeId: 'Le type de contrat',
-  positionId: 'Le poste',
+  companyId: 'L’entreprise',
+  departmentId: 'Le département',
 };
 
 const MIN_AGE = 18;
@@ -153,10 +135,10 @@ const MAX_AGE = 70;
 interface EmployeeState {
   birthDate: Date | null;
   hiredAt: Date | null;
-  positionId: string | null;
+  companyId: string | null;
   branchId: string | null;
-  departmentIds: string[];
-  primaryDepartmentId: string | null;
+  departmentId: string | null;
+  teamId: string | null;
   skillDomainId: string | null;
   skillCategoryIds: string[];
 }
@@ -253,9 +235,10 @@ export class EmployeesService {
       contractTypes,
       qualifications,
       roles,
+      companies,
       branches,
       departments,
-      positions,
+      teams,
     ] = await Promise.all([
       this.prisma.degreeLevel.findMany(active),
       this.prisma.degreeName.findMany(active),
@@ -273,22 +256,21 @@ export class EmployeesService {
         select: { id: true, code: true, name: true },
         orderBy: { name: 'asc' },
       }),
-      this.prisma.branch.findMany({
+      this.prisma.company.findMany({
         select: { id: true, name: true },
         orderBy: { name: 'asc' },
       }),
-      this.prisma.department.findMany({
-        select: { id: true, name: true, branchId: true },
+      this.prisma.branch.findMany({
+        select: { id: true, name: true, companyId: true },
         orderBy: { name: 'asc' },
       }),
-      this.prisma.position.findMany({
-        select: {
-          id: true,
-          title: true,
-          departmentId: true,
-          department: { select: { id: true, name: true } },
-        },
-        orderBy: { title: 'asc' },
+      this.prisma.department.findMany({
+        select: { id: true, name: true, companyId: true, branchId: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.team.findMany({
+        select: { id: true, name: true, departmentId: true },
+        orderBy: { name: 'asc' },
       }),
     ]);
     return {
@@ -301,9 +283,10 @@ export class EmployeesService {
       contractTypes,
       qualifications,
       roles,
+      companies,
       branches,
       departments,
-      positions,
+      teams,
     };
   }
 
@@ -448,7 +431,6 @@ export class EmployeesService {
     const address = this.requiredText(dto.address, 'address');
     const birthDate = this.parseDate(dto.birthDate);
     const hiredAt = this.parseDate(dto.hiredAt);
-    const departmentIds = dto.departmentIds ?? [];
     const skillCategoryIds = dto.skillCategoryIds ?? [];
 
     const username = dto.username
@@ -466,19 +448,19 @@ export class EmployeesService {
     const state: EmployeeState = {
       birthDate,
       hiredAt,
-      positionId: dto.positionId,
+      companyId: dto.companyId,
       branchId: dto.branchId ?? null,
-      departmentIds,
-      primaryDepartmentId: dto.primaryDepartmentId ?? null,
+      departmentId: dto.departmentId,
+      teamId: dto.teamId ?? null,
       skillDomainId: dto.skillDomainId ?? null,
       skillCategoryIds,
     };
     await this.validateState(state);
-    const primaryDepartmentId = this.primaryDepartment(state);
 
     const employeeNumber =
       dto.employeeNumber?.trim() || (await this.nextEmployeeNumber());
-    const temporaryPassword = this.temporaryPassword();
+    // Mot de passe initial identique pour tous : l'employé doit le changer à sa première connexion.
+    const temporaryPassword = DEFAULT_EMPLOYEE_PASSWORD;
     const passwordHash = await argon2.hash(temporaryPassword);
 
     try {
@@ -488,6 +470,7 @@ export class EmployeesService {
             email,
             username,
             passwordHash,
+            mustChangePassword: true,
             roles: { create: [{ role: { connect: { id: dto.roleId } } }] },
           },
           select: { id: true },
@@ -504,7 +487,6 @@ export class EmployeesService {
             address,
             hiredAt,
             userId: user.id,
-            positionId: dto.positionId,
             experienceId: dto.experienceId,
             contractTypeId: dto.contractTypeId,
             degreeLevelId: dto.degreeLevelId ?? null,
@@ -512,13 +494,10 @@ export class EmployeesService {
             institutionId: dto.institutionId ?? null,
             skillDomainId: dto.skillDomainId ?? null,
             qualificationId: dto.qualificationId ?? null,
+            companyId: dto.companyId,
             branchId: dto.branchId ?? null,
-            departments: {
-              create: departmentIds.map((departmentId) => ({
-                departmentId,
-                isPrimary: departmentId === primaryDepartmentId,
-              })),
-            },
+            departmentId: dto.departmentId,
+            teamId: dto.teamId ?? null,
             skillCategories: {
               create: skillCategoryIds.map((skillCategoryId) => ({
                 skillCategoryId,
@@ -563,7 +542,6 @@ export class EmployeesService {
             roles: { select: { roleId: true } },
           },
         },
-        departments: { select: { departmentId: true, isPrimary: true } },
         skillCategories: { select: { skillCategoryId: true } },
       },
     });
@@ -609,22 +587,17 @@ export class EmployeesService {
       }
     }
 
-    const existingPrimary =
-      existing.departments.find((assignment) => assignment.isPrimary)
-        ?.departmentId ?? null;
     const state: EmployeeState = {
       birthDate: birthDate ?? existing.birthDate,
       hiredAt: hiredAt ?? existing.hiredAt,
-      positionId:
-        dto.positionId !== undefined ? dto.positionId : existing.positionId,
+      companyId:
+        dto.companyId !== undefined ? dto.companyId : existing.companyId,
       branchId: dto.branchId !== undefined ? dto.branchId : existing.branchId,
-      departmentIds:
-        dto.departmentIds ??
-        existing.departments.map((assignment) => assignment.departmentId),
-      primaryDepartmentId:
-        dto.primaryDepartmentId !== undefined
-          ? dto.primaryDepartmentId
-          : existingPrimary,
+      departmentId:
+        dto.departmentId !== undefined
+          ? dto.departmentId
+          : existing.departmentId,
+      teamId: dto.teamId !== undefined ? dto.teamId : existing.teamId,
       skillDomainId:
         dto.skillDomainId !== undefined
           ? dto.skillDomainId
@@ -637,9 +610,6 @@ export class EmployeesService {
     };
     // L'âge n'est contrôlé que si la date de naissance change (une fiche ancienne reste modifiable).
     await this.validateState(state, { checkAge: birthDate !== undefined });
-    const primaryDepartmentId = this.primaryDepartment(state);
-    const departmentsChanged =
-      dto.departmentIds !== undefined || dto.primaryDepartmentId !== undefined;
     const skillCategoriesChanged = dto.skillCategoryIds !== undefined;
 
     // Compte de connexion existant : e-mail, nom d'utilisateur, rôle et statut restent synchronisés.
@@ -683,18 +653,23 @@ export class EmployeesService {
         { email: accountEmail, username: accountUsername },
         { employeeId },
       );
-      const temporaryPassword = this.temporaryPassword();
+      const temporaryPassword = DEFAULT_EMPLOYEE_PASSWORD;
       newAccountData = {
         email: accountEmail.toLowerCase(),
         username: accountUsername,
         passwordHash: await argon2.hash(temporaryPassword),
+        mustChangePassword: true,
         roles: { create: [{ role: { connect: { id: newAccount } } }] },
       };
       account = { username: accountUsername, temporaryPassword };
     }
 
-    const positionChanged =
-      dto.positionId !== undefined && dto.positionId !== existing.positionId;
+    const roleChange =
+      user &&
+      dto.roleId !== undefined &&
+      !user.roles.some(({ roleId }) => roleId === dto.roleId)
+        ? { from: user.roles.map(({ roleId }) => roleId), to: dto.roleId }
+        : null;
     const statusChanged =
       dto.status !== undefined && dto.status !== existing.status;
     const profileChanged =
@@ -710,9 +685,10 @@ export class EmployeesService {
         dto.hiredAt,
         dto.username,
         dto.roleId,
+        dto.companyId,
         dto.branchId,
-        dto.departmentIds,
-        dto.primaryDepartmentId,
+        dto.departmentId,
+        dto.teamId,
         dto.skillCategoryIds,
         ...REFERENCE_FIELDS.map((field) => dto[field]),
       ].some((value) => value !== undefined) || Boolean(newAccountData);
@@ -746,8 +722,14 @@ export class EmployeesService {
               ? { address: this.requiredText(dto.address, 'address') }
               : {}),
             ...(hiredAt ? { hiredAt } : {}),
-            ...(dto.positionId ? { positionId: dto.positionId } : {}),
+            ...(dto.companyId !== undefined
+              ? { companyId: dto.companyId }
+              : {}),
             ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
+            ...(dto.departmentId !== undefined
+              ? { departmentId: dto.departmentId }
+              : {}),
+            ...(dto.teamId !== undefined ? { teamId: dto.teamId } : {}),
             ...Object.fromEntries(
               REFERENCE_FIELDS.filter((field) => dto[field] !== undefined).map(
                 (field) => [field, dto[field]],
@@ -758,20 +740,6 @@ export class EmployeesService {
           },
         });
 
-        if (departmentsChanged) {
-          await transaction.employeeDepartment.deleteMany({
-            where: { employeeId },
-          });
-          if (state.departmentIds.length > 0) {
-            await transaction.employeeDepartment.createMany({
-              data: state.departmentIds.map((departmentId) => ({
-                employeeId,
-                departmentId,
-                isPrimary: departmentId === primaryDepartmentId,
-              })),
-            });
-          }
-        }
         if (skillCategoriesChanged) {
           await transaction.employeeSkillCategory.deleteMany({
             where: { employeeId },
@@ -798,27 +766,22 @@ export class EmployeesService {
             },
           });
         }
-        if (positionChanged) {
-          const positionIds = [existing.positionId, dto.positionId].filter(
-            (id): id is string => Boolean(id),
-          );
-          const changedPositions = await transaction.position.findMany({
-            where: { id: { in: positionIds } },
-            select: { id: true, title: true },
+        if (roleChange) {
+          const roles = await transaction.role.findMany({
+            where: { id: { in: [...roleChange.from, roleChange.to] } },
+            select: { id: true, name: true },
           });
-          const previousTitle =
-            changedPositions.find(
-              (position) => position.id === existing.positionId,
-            )?.title ?? 'Aucun poste';
-          const nextTitle =
-            changedPositions.find((position) => position.id === dto.positionId)
-              ?.title ?? 'Aucun poste';
+          const nameOf = (ids: string[]) =>
+            roles
+              .filter((role) => ids.includes(role.id))
+              .map((role) => role.name)
+              .join(', ') || 'Aucun poste';
           await transaction.employeeHistory.create({
             data: {
               employeeId,
               actorId,
               type: EmployeeHistoryType.POSITION_CHANGED,
-              description: `Changement de poste : ${previousTitle} → ${nextTitle}`,
+              description: `Changement de poste : ${nameOf(roleChange.from)} → ${nameOf([roleChange.to])}`,
             },
           });
         }
@@ -845,6 +808,46 @@ export class EmployeesService {
       this.throwForUniqueConflict(error);
       throw error;
     }
+  }
+
+  /** Remet le mot de passe initial (changement obligatoire à la prochaine connexion). */
+  async resetPassword(employeeId: string, actorId: string) {
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: { id: true, userId: true },
+    });
+    if (!employee) {
+      throw new NotFoundException('Employee not found');
+    }
+    if (!employee.userId) {
+      throw new BadRequestException(
+        'Cette fiche n’a pas de compte de connexion',
+      );
+    }
+    const userId = employee.userId;
+    const passwordHash = await argon2.hash(DEFAULT_EMPLOYEE_PASSWORD);
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.user.update({
+        where: { id: userId },
+        data: { passwordHash, mustChangePassword: true },
+      });
+      await transaction.refreshToken.updateMany({
+        where: {
+          userId,
+          OR: [{ revokedAt: null }, { revokedAt: { isSet: false } }],
+        },
+        data: { revokedAt: new Date() },
+      });
+      await transaction.employeeHistory.create({
+        data: {
+          employeeId,
+          actorId,
+          type: EmployeeHistoryType.PROFILE_UPDATED,
+          description: 'Réinitialisation du mot de passe',
+        },
+      });
+    });
+    return { id: employeeId, temporaryPassword: DEFAULT_EMPLOYEE_PASSWORD };
   }
 
   async deleteEmployee(employeeId: string, actorId: string) {
@@ -889,9 +892,6 @@ export class EmployeesService {
     }
     await this.prisma.$transaction(async (transaction) => {
       await transaction.employeeHistory.deleteMany({ where: { employeeId } });
-      await transaction.employeeDepartment.deleteMany({
-        where: { employeeId },
-      });
       await transaction.employeeSkillCategory.deleteMany({
         where: { employeeId },
       });
@@ -1032,63 +1032,7 @@ export class EmployeesService {
       );
     }
 
-    if (state.branchId) {
-      const branch = await this.prisma.branch.findUnique({
-        where: { id: state.branchId },
-        select: { id: true },
-      });
-      if (!branch) {
-        throw new NotFoundException('Branche introuvable');
-      }
-    }
-    if (state.departmentIds.length > 0) {
-      const departments = await this.prisma.department.findMany({
-        where: { id: { in: state.departmentIds } },
-        select: { id: true, branchId: true },
-      });
-      if (departments.length !== state.departmentIds.length) {
-        throw new NotFoundException(
-          'Un ou plusieurs départements sont introuvables',
-        );
-      }
-      if (
-        departments.some(
-          (department) => (department.branchId ?? null) !== state.branchId,
-        )
-      ) {
-        throw new BadRequestException(
-          state.branchId
-            ? 'Les départements doivent appartenir à la branche sélectionnée'
-            : 'Choisissez la branche des départements sélectionnés',
-        );
-      }
-    }
-    if (
-      state.primaryDepartmentId &&
-      !state.departmentIds.includes(state.primaryDepartmentId)
-    ) {
-      throw new BadRequestException(
-        'Le département principal doit faire partie des départements sélectionnés',
-      );
-    }
-
-    if (state.positionId) {
-      const position = await this.prisma.position.findUnique({
-        where: { id: state.positionId },
-        select: { id: true, departmentId: true },
-      });
-      if (!position) {
-        throw new NotFoundException('Poste introuvable');
-      }
-      if (
-        state.departmentIds.length > 0 &&
-        !state.departmentIds.includes(position.departmentId)
-      ) {
-        throw new BadRequestException(
-          'Le poste doit appartenir à l’un des départements sélectionnés',
-        );
-      }
-    }
+    await this.validateAssignment(state);
 
     if (state.skillCategoryIds.length > 0) {
       if (!state.skillDomainId) {
@@ -1117,9 +1061,76 @@ export class EmployeesService {
     }
   }
 
-  /** Département principal : celui choisi, sinon le premier de la liste. */
-  private primaryDepartment(state: EmployeeState): string | null {
-    return state.primaryDepartmentId ?? state.departmentIds[0] ?? null;
+  /**
+   * Cohérence de l'affectation : la branche appartient à l'entreprise, le département à
+   * l'entreprise (et à la branche choisie, ou sans branche), l'équipe au département.
+   */
+  private async validateAssignment(state: EmployeeState) {
+    if (!state.companyId) {
+      if (state.branchId || state.departmentId || state.teamId) {
+        throw new BadRequestException('Choisissez d’abord l’entreprise');
+      }
+      return;
+    }
+    const company = await this.prisma.company.findUnique({
+      where: { id: state.companyId },
+      select: { id: true },
+    });
+    if (!company) {
+      throw new NotFoundException('Entreprise introuvable');
+    }
+    if (state.branchId) {
+      const branch = await this.prisma.branch.findUnique({
+        where: { id: state.branchId },
+        select: { companyId: true },
+      });
+      if (!branch) {
+        throw new NotFoundException('Branche introuvable');
+      }
+      if (branch.companyId !== state.companyId) {
+        throw new BadRequestException(
+          'La branche doit appartenir à l’entreprise sélectionnée',
+        );
+      }
+    }
+    if (state.departmentId) {
+      const department = await this.prisma.department.findUnique({
+        where: { id: state.departmentId },
+        select: { companyId: true, branchId: true },
+      });
+      if (!department) {
+        throw new NotFoundException('Département introuvable');
+      }
+      if (department.companyId !== state.companyId) {
+        throw new BadRequestException(
+          'Le département doit appartenir à l’entreprise sélectionnée',
+        );
+      }
+      if ((department.branchId ?? null) !== state.branchId) {
+        throw new BadRequestException(
+          state.branchId
+            ? 'Le département doit appartenir à la branche sélectionnée'
+            : 'Choisissez la branche de ce département',
+        );
+      }
+    }
+    if (state.teamId) {
+      if (!state.departmentId) {
+        throw new BadRequestException('Choisissez le département de l’équipe');
+      }
+      const team = await this.prisma.team.findUnique({
+        where: { id: state.teamId },
+        select: { departmentId: true },
+      });
+      if (!team) {
+        throw new NotFoundException('Équipe introuvable');
+      }
+      if (team.departmentId !== state.departmentId) {
+        throw new BadRequestException(
+          'L’équipe doit appartenir au département sélectionné',
+        );
+      }
+    }
   }
 
   private ageOn(birthDate: Date, day: Date): number {
@@ -1157,11 +1168,6 @@ export class EmployeesService {
       }
       next += 1;
     }
-  }
-
-  /** Mot de passe provisoire de 16 caractères (au moins 12 exigés pour un compte). */
-  private temporaryPassword(): string {
-    return randomBytes(12).toString('base64url');
   }
 
   async listContracts(employeeId: string, userId: string, canManage: boolean) {

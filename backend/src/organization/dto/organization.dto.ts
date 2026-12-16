@@ -1,6 +1,5 @@
 import { Transform } from 'class-transformer';
 import {
-  IsDefined,
   IsOptional,
   IsString,
   IsUUID,
@@ -89,27 +88,6 @@ export class CreateTeamDto {
   name!: string;
 }
 
-export class CreatePositionDto {
-  @IsUUID('4')
-  departmentId!: string;
-
-  @IsOptional()
-  @ValidateIf((_object, value: unknown) => value !== null)
-  @IsUUID('4')
-  teamId?: string | null;
-
-  @IsOptional()
-  @ValidateIf((_object, value: unknown) => value !== null)
-  @IsUUID('4')
-  parentPositionId?: string | null;
-
-  @Transform(trim)
-  @IsString()
-  @MinLength(2)
-  @MaxLength(120)
-  title!: string;
-}
-
 export class UpdateCompanyDto {
   @IsOptional()
   @Transform(trim)
@@ -165,31 +143,4 @@ export class UpdateTeamDto {
   @MinLength(2)
   @MaxLength(120)
   name?: string;
-}
-
-export class UpdatePositionDto {
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MinLength(2)
-  @MaxLength(120)
-  title?: string;
-
-  /** Changer d'équipe au sein du même département (null : directement dans le département). */
-  @IsOptional()
-  @ValidateIf((_object, value: unknown) => value !== null)
-  @IsUUID('4')
-  teamId?: string | null;
-
-  @IsOptional()
-  @ValidateIf((_object, value: unknown) => value !== null)
-  @IsUUID('4')
-  parentPositionId?: string | null;
-}
-
-/** Le poste est obligatoire dans le dossier employé : on affecte toujours un poste. */
-export class UpdateEmployeePositionDto {
-  @IsDefined()
-  @IsUUID('4')
-  positionId!: string;
 }

@@ -109,6 +109,8 @@ model User {
   // Nom d'utilisateur de connexion (généré à partir du nom et du prénom pour un employé)
   username               String              @unique
   passwordHash           String
+  // Vrai tant que l'utilisateur n'a pas remplacé le mot de passe initial
+  mustChangePassword     Boolean             @default(false)
   status                 UserStatus          @default(ACTIVE)
   roles                  UserRole[]
   employee               Employee?
@@ -142,13 +144,12 @@ model Role {
 }
 
 model Permission {
-  id          String               @id @default(uuid()) @map("_id")
-  code        String               @unique
+  id          String           @id @default(uuid()) @map("_id")
+  code        String           @unique
   description String?
   roles       RolePermission[]
-  positions   PositionPermission[]
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
 }
 
 model UserRole {
@@ -195,11 +196,12 @@ model Employee {
   contractTypeId  String?
   qualificationId String?
   userId          String?                 @unique
-  positionId      String?
-  // ── Affectation ──
+  // ── Affectation : entreprise > branche (facultative) > département > équipe ──
+  companyId       String?
   branchId        String?
+  departmentId    String?
+  teamId          String?
   user            User?                   @relation(fields: [userId], references: [id])
-  position        Position?               @relation(fields: [positionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   degreeLevel     DegreeLevel?            @relation(fields: [degreeLevelId], references: [id])
   degreeName      DegreeName?             @relation(fields: [degreeNameId], references: [id])
   institution     Institution?            @relation(fields: [institutionId], references: [id])
@@ -207,8 +209,10 @@ model Employee {
   experience      Experience?             @relation(fields: [experienceId], references: [id])
   contractType    ContractType?           @relation(fields: [contractTypeId], references: [id])
   qualification   Qualification?          @relation(fields: [qualificationId], references: [id])
+  company         Company?                @relation(fields: [companyId], references: [id])
   branch          Branch?                 @relation(fields: [branchId], references: [id])
-  departments     EmployeeDepartment[]
+  department      Department?             @relation(fields: [departmentId], references: [id])
+  team            Team?                   @relation(fields: [teamId], references: [id])
   skillCategories EmployeeSkillCategory[]
   leaveRequests   LeaveRequest[]
   leaveBalances   LeaveBalance[]
@@ -228,6 +232,7 @@ model Company {
   phone       String?
   branches    Branch[]
   departments Department[]
+  employees   Employee[]
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 }
@@ -247,37 +252,23 @@ model Branch {
   @@index([companyId])
 }
 
-/// Entreprise -> (Branche facultative) -> Département -> Équipe -> Poste.
+/// Entreprise -> (Branche facultative) -> Département -> Équipe -> Employés.
 model Department {
-  id                  String               @id @default(uuid()) @map("_id")
-  name                String
-  companyId           String
-  branchId            String?
-  company             Company              @relation(fields: [companyId], references: [id])
-  branch              Branch?              @relation(fields: [branchId], references: [id])
-  teams               Team[]
-  positions           Position[]
-  employeeAssignments EmployeeDepartment[]
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  id        String     @id @default(uuid()) @map("_id")
+  name      String
+  companyId String
+  branchId  String?
+  company   Company    @relation(fields: [companyId], references: [id])
+  branch    Branch?    @relation(fields: [branchId], references: [id])
+  teams     Team[]
+  employees Employee[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
 
   @@index([companyId, branchId])
 }
 
 // ─── Affectations et référentiels du dossier employé ─────────────────────────
-
-model EmployeeDepartment {
-  id           String     @id @default(uuid()) @map("_id")
-  employeeId   String
-  departmentId String
-  isPrimary    Boolean    @default(false)
-  employee     Employee   @relation(fields: [employeeId], references: [id])
-  department   Department @relation(fields: [departmentId], references: [id])
-  assignedAt   DateTime   @default(now())
-
-  @@unique([employeeId, departmentId])
-  @@index([departmentId])
-}
 
 model EmployeeSkillCategory {
   id              String        @id @default(uuid()) @map("_id")
@@ -378,43 +369,11 @@ model Team {
   name         String
   departmentId String
   department   Department @relation(fields: [departmentId], references: [id])
-  positions    Position[]
+  employees    Employee[]
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
   @@index([departmentId])
-}
-
-model Position {
-  id               String               @id @default(uuid()) @map("_id")
-  title            String
-  departmentId     String
-  teamId           String?
-  parentPositionId String?
-  department       Department           @relation(fields: [departmentId], references: [id])
-  team             Team?                @relation(fields: [teamId], references: [id])
-  parentPosition   Position?            @relation("PositionHierarchy", fields: [parentPositionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  childPositions   Position[]           @relation("PositionHierarchy")
-  employees        Employee[]
-  /// Responsabilités (missions) du poste, affichées dans le dossier de l'employé.
-  responsibilities String[]
-  /// Droits accordés par le poste, en plus de ceux du rôle de l'utilisateur.
-  permissions      PositionPermission[]
-  createdAt        DateTime             @default(now())
-  updatedAt        DateTime             @updatedAt
-
-  @@index([departmentId, teamId])
-}
-
-/// Droit accordé à tous les employés actifs qui occupent ce poste.
-model PositionPermission {
-  id           String     @id @default(uuid()) @map("_id")
-  positionId   String
-  permissionId String
-  position     Position   @relation(fields: [positionId], references: [id])
-  permission   Permission @relation(fields: [permissionId], references: [id])
-
-  @@unique([positionId, permissionId])
 }
 
 model RefreshToken {

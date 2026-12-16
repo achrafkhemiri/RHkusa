@@ -1,11 +1,8 @@
 import { Module } from '@nestjs/common';
-import { AuthModule } from '../auth/auth.module';
-import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 
+/** Les comptes sont créés avec les fiches employés : ce module ne fournit plus que des services. */
 @Module({
-  imports: [AuthModule],
-  controllers: [UsersController],
   providers: [UsersService],
   exports: [UsersService],
 })

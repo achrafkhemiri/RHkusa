@@ -34,10 +34,6 @@ h1 { color: #17233d; font-size: clamp(1.7rem, 2vw, 2.2rem); font-weight: 750; le
 .button:disabled { box-shadow: none; cursor: not-allowed; opacity: .58; transform: none; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid rgb(69 100 229 / 22%); outline-offset: 2px; }
 
-.tabs { border-bottom: 1px solid #e5eaf2; display: flex; gap: .3rem; }
-.tab { background: none; border: 0; border-bottom: 2px solid transparent; color: #64728a; cursor: pointer; font: inherit; font-size: .9rem; font-weight: 680; margin-bottom: -1px; padding: .65rem .9rem; }
-.tab:hover { color: #17233d; }
-.tab-active { border-bottom-color: #3156d3; color: #3156d3; }
 
 .summary-grid { display: grid; gap: .9rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .summary-card, .workspace-card { background: #fff; border: 1px solid #e5eaf2; border-radius: 1rem; box-shadow: 0 8px 24px rgb(23 35 61 / 3%); }

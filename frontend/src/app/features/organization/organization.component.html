@@ -3,7 +3,7 @@
     <div class="heading-copy">
       <p class="eyebrow"><span></span> Espace RH <span class="eyebrow-divider">/</span> Organisation</p>
       <h1>Structure de l’organisation</h1>
-      <p class="page-description">Construisez la hiérarchie de l’entreprise, puis affectez les postes aux employés.</p>
+      <p class="page-description">Construisez la hiérarchie de l’entreprise : les employés s’y ajoutent automatiquement depuis leur fiche.</p>
     </div>
     <div class="heading-actions">
       @if (canManage()) {
@@ -31,8 +31,7 @@
     <article class="summary-card"><span class="summary-icon icon-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10Z" /><circle cx="12" cy="11" r="2" /></svg></span><div class="summary-content"><span class="summary-label">Branches</span><strong>{{ loading() ? '—' : branches().length }}</strong></div></article>
     <article class="summary-card"><span class="summary-icon icon-green" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5" /><rect x="14" y="4" width="6" height="6" rx="1.5" /><rect x="4" y="14" width="6" height="6" rx="1.5" /><rect x="14" y="14" width="6" height="6" rx="1.5" /></svg></span><div class="summary-content"><span class="summary-label">Départements</span><strong>{{ loading() ? '—' : departments().length }}</strong></div></article>
     <article class="summary-card"><span class="summary-icon icon-amber" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3" /><circle cx="17" cy="9" r="2.3" /><path d="M3 20v-1.2a4.2 4.2 0 0 1 4.2-4.2h3.6a4.2 4.2 0 0 1 4.2 4.2V20m.5-5.2a3.5 3.5 0 0 1 5.5 2.8V20" /></svg></span><div class="summary-content"><span class="summary-label">Équipes</span><strong>{{ loading() ? '—' : teams().length }}</strong></div></article>
-    <article class="summary-card"><span class="summary-icon icon-cyan" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="2" /><path d="M9 7V5h6v2" /></svg></span><div class="summary-content"><span class="summary-label">Postes</span><strong>{{ loading() ? '—' : positions().length }}</strong></div></article>
-    <article class="summary-card"><span class="summary-icon icon-rose" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" /><path d="M3 20v-1.5A4.5 4.5 0 0 1 7.5 14h3a4.5 4.5 0 0 1 4.5 4.5V20m2-11a3.5 3.5 0 0 1 0 6.8M20 20v-1.5a4 4 0 0 0-2.5-3.7" /></svg></span><div class="summary-content"><span class="summary-label">Employés affectés</span><strong>{{ loading() ? '—' : assignedCount() + ' / ' + employees().length }}</strong></div></article>
+    <article class="summary-card"><span class="summary-icon icon-rose" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" /><path d="M3 20v-1.5A4.5 4.5 0 0 1 7.5 14h3a4.5 4.5 0 0 1 4.5 4.5V20m2-11a3.5 3.5 0 0 1 0 6.8M20 20v-1.5a4 4 0 0 0-2.5-3.7" /></svg></span><div class="summary-content"><span class="summary-label">Employés placés</span><strong>{{ loading() ? '—' : assignedCount() + ' / ' + employees().length }}</strong></div></article>
   </section>
 
   <section class="content-card tree-card">
@@ -40,7 +39,7 @@
       <div>
         <p class="section-kicker">Vue hiérarchique</p>
         <h2>Organigramme</h2>
-        <p>Ajoutez chaque élément directement sous son parent avec les boutons « + ».</p>
+        <p>Ajoutez entreprises, branches, départements et équipes avec les boutons « + » ; les employés apparaissent seuls sous leur équipe.</p>
       </div>
     </header>
     <ol class="level-legend" aria-label="Niveaux de la hiérarchie">
@@ -48,7 +47,7 @@
       <li><span class="level-dot level-branch"></span>Branche <small>(facultative)</small></li>
       <li><span class="level-dot level-department"></span>Département</li>
       <li><span class="level-dot level-team"></span>Équipe <small>(facultative)</small></li>
-      <li><span class="level-dot level-position"></span>Poste</li>
+      <li><span class="level-dot level-position"></span>Employé <small>(automatique)</small></li>
     </ol>
 
     @if (loading() && companies().length === 0) {
@@ -57,7 +56,7 @@
       <div class="empty-state">
         <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20h16M6 20V7l6-3 6 3v13M9 9h.01M15 9h.01M9 12h.01M15 12h.01" /></svg></span>
         <h3>Aucune entreprise</h3>
-        <p>Commencez par créer l’entreprise : vous y ajouterez ensuite ses branches, départements, équipes et postes.</p>
+        <p>Commencez par créer l’entreprise : vous y ajouterez ensuite ses branches, départements et équipes.</p>
         @if (canManage()) {
           <button class="button button-primary" type="button" (click)="openCreate('company')">Créer l’entreprise</button>
         }
@@ -125,7 +124,6 @@
         @if (canManage()) {
           <div class="node-actions">
             <button class="add-button" type="button" (click)="openCreate('team', { departmentId: department.id })">+ Équipe</button>
-            <button class="add-button" type="button" (click)="openCreate('position', { departmentId: department.id, teamId: null })">+ Poste</button>
             <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'department', item: department, name: department.name }" />
           </div>
         }
@@ -138,57 +136,36 @@
               <div class="node-copy"><span class="node-kind">Équipe</span><strong>{{ team.name }}</strong></div>
               @if (canManage()) {
                 <div class="node-actions">
-                  <button class="add-button" type="button" (click)="openCreate('position', { departmentId: department.id, teamId: team.id })">+ Poste</button>
                   <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'team', item: team, name: team.name }" />
                 </div>
               }
             </div>
             <ul class="org-children">
-              @for (position of positionsOfTeam(team.id); track position.id) {
-                <li><ng-container *ngTemplateOutlet="positionNode; context: { $implicit: position }" /></li>
+              @for (employee of employeesOfTeam(team.id); track employee.id) {
+                <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
               } @empty {
-                <li class="org-empty">Aucun poste dans cette équipe.</li>
+                <li class="org-empty">Aucun employé : ils s’ajoutent automatiquement depuis leur fiche.</li>
               }
             </ul>
           </li>
         }
-        @for (position of directPositionsOf(department.id); track position.id) {
-          <li><ng-container *ngTemplateOutlet="positionNode; context: { $implicit: position }" /></li>
+        @for (employee of directEmployeesOf(department.id); track employee.id) {
+          <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
         }
-        @if (teamsOf(department.id).length === 0 && directPositionsOf(department.id).length === 0) {
-          <li class="org-empty">Ajoutez une équipe ou directement un poste.</li>
+        @if (teamsOf(department.id).length === 0 && directEmployeesOf(department.id).length === 0) {
+          <li class="org-empty">Ajoutez une équipe ; les employés rattachés à ce département apparaîtront ici.</li>
         }
       </ul>
     </ng-template>
 
-    <ng-template #positionNode let-position>
+    <ng-template #employeeNode let-employee>
       <div class="node node-position">
-        <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="2" /><path d="M9 7V5h6v2" /></svg></span>
+        <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5" /><path d="M5 20v-1.5A4.5 4.5 0 0 1 9.5 14h5a4.5 4.5 0 0 1 4.5 4.5V20" /></svg></span>
         <div class="node-copy">
-          <span class="node-kind">Poste</span>
-          <strong>{{ position.title }}</strong>
-          <small>
-            @if (position.employees.length > 0) {
-              <span class="occupied">{{ occupantNames(position) }}</span>
-            } @else {
-              <span class="vacant">Poste vacant</span>
-            }
-            @if (position.parentPosition) { · Rattaché à {{ position.parentPosition.title }} }
-          </small>
-          <span class="duty-badges">
-            <span class="duty-badge">{{ position.responsibilities?.length ?? 0 }} mission{{ (position.responsibilities?.length ?? 0) > 1 ? 's' : '' }}</span>
-            <span class="duty-badge duty-rights">+{{ position._count?.permissions ?? 0 }} droit{{ (position._count?.permissions ?? 0) > 1 ? 's' : '' }}</span>
-            @if (canReadRoles()) {
-              <a class="duty-link" routerLink="/roles" [queryParams]="{ poste: position.id }">Responsabilités</a>
-            }
-          </span>
+          <span class="node-kind">Employé</span>
+          <strong>{{ employee.firstName }} {{ employee.lastName }}</strong>
+          <small>{{ posteOf(employee) }} · {{ employee.employeeNumber }}{{ employee.status === 'INACTIVE' ? ' · inactif' : '' }}</small>
         </div>
-        @if (canManage()) {
-          <div class="node-actions">
-            <button class="add-button assign-button" type="button" (click)="openAssign({ position })">Affecter</button>
-            <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'position', item: position, name: position.title }" />
-          </div>
-        }
       </div>
     </ng-template>
 
@@ -199,48 +176,7 @@
   </section>
 
   @if (canManage()) {
-    <section class="content-card assignment-card">
-      <header class="section-heading">
-        <div>
-          <p class="section-kicker">Affectations</p>
-          <h2>Postes des employés</h2>
-          <p>Choisissez un poste existant ou créez-en un, puis affectez-le à l’employé.</p>
-        </div>
-        <button class="button button-primary" type="button" (click)="openAssign()" [disabled]="employees().length === 0">Affecter un poste</button>
-      </header>
-      @if (employees().length === 0) {
-        <div class="empty-state"><h3>Aucun employé</h3><p>Créez d’abord les employés depuis la page Employés.</p></div>
-      } @else {
-        <label class="search-field">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg>
-          <input type="search" [value]="employeeSearch()" (input)="onEmployeeSearch($event)" placeholder="Rechercher un employé ou un poste" aria-label="Rechercher un employé" />
-        </label>
-        <div class="table-scroll">
-          <table>
-            <thead><tr><th scope="col">Employé</th><th scope="col">Poste actuel</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
-            <tbody>
-              @for (employee of filteredEmployees(); track employee.id) {
-                <tr>
-                  <td><div class="employee-identity"><span class="avatar" aria-hidden="true">{{ initials(employee) }}</span><span><strong>{{ employee.firstName }} {{ employee.lastName }}</strong><small>{{ employee.employeeNumber }}{{ employee.status === 'INACTIVE' ? ' · inactif' : '' }}</small></span></div></td>
-                  <td>
-                    @if (employee.position; as position) {
-                      <strong class="position-title">{{ position.title }}</strong><small class="position-path">{{ employeePositionLabel(employee) }}</small>
-                    } @else {
-                      <span class="vacant">Aucun poste</span>
-                    }
-                  </td>
-                  <td class="cell-action"><button class="button button-outline button-small" type="button" (click)="openAssign({ employee })">{{ employee.position ? 'Changer' : 'Affecter' }}</button></td>
-                </tr>
-              } @empty {
-                <tr><td colspan="3" class="table-empty">Aucun employé ne correspond à la recherche.</td></tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      }
-    </section>
-
-    <dialog #entityDialog class="org-dialog" aria-labelledby="entity-dialog-title" (close)="onEntityDialogClosed()" (click)="onDialogBackdropClick($event, 'entity')">
+    <dialog #entityDialog class="org-dialog" aria-labelledby="entity-dialog-title" (close)="onEntityDialogClosed()" (click)="onDialogBackdropClick($event)">
       @if (entityDialogState(); as state) {
         <section class="dialog-panel">
           <header class="dialog-heading">
@@ -263,8 +199,8 @@
               </div>
             }
             <div class="field">
-              <label for="entity-name">{{ state.kind === 'position' ? 'Intitulé du poste' : 'Nom' }}</label>
-              <input class="field-control" id="entity-name" formControlName="name" maxlength="120" [placeholder]="state.kind === 'position' ? 'Ex. Comptable' : state.kind === 'company' ? 'Ex. Kusa' : state.kind === 'branch' ? 'Ex. Agence de Tunis' : state.kind === 'department' ? 'Ex. Finance' : 'Ex. Paie'" />
+              <label for="entity-name">Nom</label>
+              <input class="field-control" id="entity-name" formControlName="name" maxlength="120" [placeholder]="state.kind === 'company' ? 'Ex. Kusa' : state.kind === 'branch' ? 'Ex. Agence de Tunis' : state.kind === 'department' ? 'Ex. Finance' : 'Ex. Paie'" />
             </div>
             @if (state.kind === 'company' || state.kind === 'branch') {
               <div class="field">
@@ -276,22 +212,6 @@
               <div class="field">
                 <label for="entity-phone">Téléphone <span>(facultatif)</span></label>
                 <input class="field-control" id="entity-phone" formControlName="phone" maxlength="30" placeholder="+216 XX XXX XXX" />
-              </div>
-            }
-            @if (state.kind === 'position') {
-              <div class="field">
-                <label for="entity-team">Équipe <span>(facultative)</span></label>
-                <select class="field-control" id="entity-team" formControlName="teamId">
-                  <option value="">Aucune — directement dans le département</option>
-                  @for (team of dialogTeams(state); track team.id) { <option [value]="team.id">{{ team.name }}</option> }
-                </select>
-              </div>
-              <div class="field">
-                <label for="entity-parent">Rattaché au poste <span>(facultatif)</span></label>
-                <select class="field-control" id="entity-parent" formControlName="parentPositionId">
-                  <option value="">Aucun responsable</option>
-                  @for (position of dialogParentPositions(state); track position.id) { <option [value]="position.id">{{ position.title }}</option> }
-                </select>
               </div>
             }
 
@@ -307,80 +227,5 @@
       }
     </dialog>
 
-    <dialog #assignDialog class="org-dialog" aria-labelledby="assign-dialog-title" (close)="onAssignDialogClosed()" (click)="onDialogBackdropClick($event, 'assign')">
-      @if (assignOpen()) {
-        <section class="dialog-panel">
-          <header class="dialog-heading">
-            <span class="level-dot level-position level-dot-large" aria-hidden="true"></span>
-            <div class="dialog-heading-copy"><h2 id="assign-dialog-title">Affecter un poste</h2><p class="breadcrumb">Le poste et son département sont enregistrés dans le dossier de l’employé.</p></div>
-            <button class="icon-button" type="button" (click)="closeAssignDialog()" aria-label="Fermer la fenêtre" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
-          </header>
-
-          <form class="dialog-form" [formGroup]="assignForm" (ngSubmit)="saveAssignment()" novalidate>
-            <div class="field">
-              <label for="assign-employee">Employé</label>
-              <select class="field-control" id="assign-employee" formControlName="employeeId">
-                <option value="">Choisir un employé…</option>
-                @for (employee of employees(); track employee.id) {
-                  <option [value]="employee.id">{{ employee.firstName }} {{ employee.lastName }} · {{ employee.employeeNumber }}{{ employee.position ? ' — ' + employee.position.title : '' }}</option>
-                }
-              </select>
-            </div>
-
-            <div class="segmented" role="group" aria-label="Type de poste">
-              <button type="button" [class.is-selected]="assignMode() === 'existing'" [attr.aria-pressed]="assignMode() === 'existing'" (click)="setAssignMode('existing')">Poste existant</button>
-              <button type="button" [class.is-selected]="assignMode() === 'new'" [attr.aria-pressed]="assignMode() === 'new'" (click)="setAssignMode('new')">Nouveau poste</button>
-            </div>
-
-            @if (assignMode() === 'existing') {
-              <div class="field">
-                <label for="assign-position">Poste</label>
-                <select class="field-control" id="assign-position" formControlName="positionId">
-                  <option value="">Choisir un poste…</option>
-                  @for (group of positionGroups(); track group.label) {
-                    <optgroup [label]="group.label">
-                      @for (position of group.positions; track position.id) { <option [value]="position.id">{{ position.label }}</option> }
-                    </optgroup>
-                  }
-                </select>
-                @if (positionGroups().length === 0) { <small class="field-hint">Aucun poste pour l’instant : choisissez « Nouveau poste ».</small> }
-              </div>
-            } @else {
-              <div class="field">
-                <label for="assign-department">Département</label>
-                <select class="field-control" id="assign-department" formControlName="departmentId" (change)="onAssignDepartmentChange()">
-                  <option value="">Choisir un département…</option>
-                  @for (department of departmentOptions(); track department.id) { <option [value]="department.id">{{ department.label }}</option> }
-                </select>
-              </div>
-              <div class="form-grid">
-                <div class="field">
-                  <label for="assign-team">Équipe <span>(facultative)</span></label>
-                  <select class="field-control" id="assign-team" formControlName="teamId">
-                    <option value="">Aucune équipe</option>
-                    @for (team of assignTeams(); track team.id) { <option [value]="team.id">{{ team.name }}</option> }
-                  </select>
-                </div>
-                <div class="field">
-                  <label for="assign-title">Intitulé du poste</label>
-                  <input class="field-control" id="assign-title" formControlName="title" maxlength="120" placeholder="Ex. Comptable" />
-                </div>
-              </div>
-            }
-
-            @if (assignmentPreview(); as preview) {
-              <p class="info-note">{{ preview }}</p>
-            }
-            @if (dialogError()) {
-              <div class="notice error" role="alert"><span>{{ dialogError() }}</span></div>
-            }
-            <div class="form-actions">
-              <button class="button button-quiet" type="button" (click)="closeAssignDialog()">Annuler</button>
-              <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Enregistrement…' : 'Affecter' }}</button>
-            </div>
-          </form>
-        </section>
-      }
-    </dialog>
   }
 </main>

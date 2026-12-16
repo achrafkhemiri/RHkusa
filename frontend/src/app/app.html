@@ -6,17 +6,11 @@
         <span>Gestion RH<small>ESPACE ENTREPRISE</small></span>
       </a>
 
-      <nav aria-label="Navigation principale">
+      <nav aria-label="Navigation principale" [hidden]="user.mustChangePassword">
         <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
           <span class="nav-icon">⌂</span>
           Tableau de bord
         </a>
-        @if (hasPermission('user.read')) {
-          <a routerLink="/users" routerLinkActive="active">
-            <span class="nav-icon">♙</span>
-            Utilisateurs
-          </a>
-        }
         @if (hasPermission('role.read')) {
           <a routerLink="/roles" routerLinkActive="active">
             <span class="nav-icon">⚙</span>
@@ -59,11 +53,12 @@
       <header class="topbar">
         <div>
           <span class="topbar-label">Connecté en tant que</span>
-          <strong>{{ user.email }}</strong>@if (user.position) { <span class="topbar-position"> · {{ user.position.title }}</span> }
+          <strong>{{ user.email }}</strong>@if (user.roleNames?.length) { <span class="topbar-position"> · {{ user.roleNames?.join(', ') }}</span> }
         </div>
-        @if (hasPermission('notification.read')) {
+        @if (hasPermission('notification.read') && !user.mustChangePassword) {
           <app-notification-center />
         }
+        <a class="profile-link" routerLink="/profile" routerLinkActive="active">Mon profil</a>
         <button class="logout-button" type="button" (click)="logout()">Déconnexion</button>
       </header>
 

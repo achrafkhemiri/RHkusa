@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../prisma/prisma.service';
 import { OrganizationService } from './organization.service';
@@ -31,11 +27,6 @@ const echo =
 
 describe('OrganizationService', () => {
   let service: OrganizationService;
-  const transactionMock = {
-    employee: { findUnique: jest.fn(), update: jest.fn() },
-    employeeDepartment: { create: jest.fn(), deleteMany: jest.fn() },
-    employeeHistory: { create: jest.fn() },
-  };
   const prismaMock = {
     company: {
       findUnique: jest.fn(),
@@ -55,25 +46,16 @@ describe('OrganizationService', () => {
       findMany: jest.fn(),
       create: jest.fn(),
       count: jest.fn(),
+      delete: jest.fn(),
     },
     team: {
       findUnique: jest.fn(),
       findMany: jest.fn(),
       create: jest.fn(),
-    },
-    position: {
-      findUnique: jest.fn(),
-      findMany: jest.fn(),
-      create: jest.fn(),
-      update: jest.fn(),
       count: jest.fn(),
       delete: jest.fn(),
     },
-    employee: { count: jest.fn() },
-    employeeDepartment: { count: jest.fn() },
-    $transaction: jest.fn((callback: (tx: typeof transactionMock) => unknown) =>
-      callback(transactionMock),
-    ),
+    employee: { count: jest.fn(), findMany: jest.fn() },
   };
 
   beforeEach(async () => {
@@ -84,13 +66,11 @@ describe('OrganizationService', () => {
     prismaMock.department.findUnique.mockResolvedValue({ id: ID.department });
     prismaMock.department.findMany.mockResolvedValue([]);
     prismaMock.team.findMany.mockResolvedValue([]);
-    prismaMock.position.findMany.mockResolvedValue([]);
+    prismaMock.employee.findMany.mockResolvedValue([]);
     prismaMock.company.create.mockImplementation(echo(ID.company));
     prismaMock.branch.create.mockImplementation(echo(ID.branch));
     prismaMock.department.create.mockImplementation(echo(ID.department));
     prismaMock.team.create.mockImplementation(echo(ID.team));
-    prismaMock.position.create.mockImplementation(echo(ID.position));
-    transactionMock.employee.update.mockImplementation(echo(ID.employee));
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -188,99 +168,25 @@ describe('OrganizationService', () => {
         }),
       );
     });
-
-    it('crée un poste dans une équipe du département', async () => {
-      prismaMock.team.findUnique.mockResolvedValue({
-        departmentId: ID.department,
-      });
-      await service.createPosition({
-        departmentId: ID.department,
-        teamId: ID.team,
-        title: 'Comptable',
-      });
-      expect(prismaMock.position.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: {
-            departmentId: ID.department,
-            teamId: ID.team,
-            parentPositionId: null,
-            title: 'Comptable',
-          },
-        }),
-      );
-    });
-
-    it('refuse une équipe d’un autre département', async () => {
-      prismaMock.team.findUnique.mockResolvedValue({
-        departmentId: ID.otherDepartment,
-      });
-      await expect(
-        service.createPosition({
-          departmentId: ID.department,
-          teamId: ID.team,
-          title: 'Comptable',
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-    });
-
-    it('refuse un intitulé de poste en double dans la même équipe', async () => {
-      prismaMock.team.findUnique.mockResolvedValue({
-        departmentId: ID.department,
-      });
-      prismaMock.position.findMany.mockResolvedValue([
-        { id: ID.childPosition, title: 'Comptable', teamId: ID.team },
-      ]);
-      await expect(
-        service.createPosition({
-          departmentId: ID.department,
-          teamId: ID.team,
-          title: 'COMPTABLE',
-        }),
-      ).rejects.toBeInstanceOf(ConflictException);
-    });
-  });
-
-  describe('modification d’un poste', () => {
-    it('refuse un rattachement qui créerait une boucle', async () => {
-      prismaMock.position.findUnique
-        .mockResolvedValueOnce({
-          departmentId: ID.department,
-          teamId: null,
-          parentPositionId: null,
-          title: 'Directeur',
-        })
-        .mockResolvedValueOnce({ departmentId: ID.department });
-      prismaMock.position.findMany.mockResolvedValue([
-        {
-          id: ID.position,
-          parentPositionId: null,
-          title: 'Directeur',
-          teamId: null,
-        },
-        {
-          id: ID.childPosition,
-          parentPositionId: ID.position,
-          title: 'Adjoint',
-          teamId: null,
-        },
-      ]);
-      await expect(
-        service.updatePosition(ID.position, {
-          parentPositionId: ID.childPosition,
-        }),
-      ).rejects.toThrow('boucle');
-    });
   });
 
   describe('suppression', () => {
-    it('refuse de supprimer un poste occupé', async () => {
-      prismaMock.position.findUnique.mockResolvedValue({ id: ID.position });
-      prismaMock.position.count.mockResolvedValue(0);
+    it('refuse de supprimer une équipe qui contient des employés', async () => {
+      prismaMock.team.findUnique.mockResolvedValue({ id: ID.team });
       prismaMock.employee.count.mockResolvedValue(2);
-      await expect(service.deletePosition(ID.position)).rejects.toThrow(
-        'occupé',
+      await expect(service.deleteTeam(ID.team)).rejects.toThrow(
+        'Des employés font encore partie de cette équipe',
       );
-      expect(prismaMock.position.delete).not.toHaveBeenCalled();
+      expect(prismaMock.team.delete).not.toHaveBeenCalled();
+    });
+
+    it('refuse de supprimer un département qui contient des employés', async () => {
+      prismaMock.team.count.mockResolvedValue(0);
+      prismaMock.employee.count.mockResolvedValue(1);
+      await expect(service.deleteDepartment(ID.department)).rejects.toThrow(
+        'Des employés sont encore affectés à ce département',
+      );
+      expect(prismaMock.department.delete).not.toHaveBeenCalled();
     });
 
     it('refuse de supprimer une branche qui contient des départements', async () => {
@@ -293,95 +199,37 @@ describe('OrganizationService', () => {
     });
   });
 
-  describe('affectation d’un poste à un employé', () => {
-    const position = {
-      id: ID.position,
-      title: 'Comptable',
-      departmentId: ID.department,
-      department: { name: 'Finance', branchId: ID.branch },
-    };
+  describe('organigramme', () => {
+    it('renvoie entreprises, branches, départements, équipes et employés rattachés', async () => {
+      prismaMock.employee.findMany.mockResolvedValue([
+        {
+          id: ID.employee,
+          firstName: 'Sara',
+          lastName: 'Kefi',
+          companyId: ID.company,
+          departmentId: ID.department,
+          teamId: ID.team,
+          user: {
+            roles: [{ role: { id: 'r1', code: 'DEV', name: 'Développeur' } }],
+          },
+        },
+      ]);
 
-    it('ajoute seulement le poste si le département est déjà celui de l’employé', async () => {
-      prismaMock.position.findUnique.mockResolvedValue(position);
-      transactionMock.employee.findUnique.mockResolvedValue({
-        id: ID.employee,
-        branchId: ID.branch,
-        positionId: null,
-        position: null,
-        departments: [{ departmentId: ID.department }],
-      });
+      const chart = await service.orgChart();
 
-      await service.assignEmployeePosition(ID.employee, ID.position, ID.actor);
-
-      expect(transactionMock.employeeDepartment.create).not.toHaveBeenCalled();
-      expect(transactionMock.employee.update).toHaveBeenCalledWith(
+      expect(Object.keys(chart).sort()).toEqual([
+        'branches',
+        'companies',
+        'departments',
+        'employees',
+        'teams',
+      ]);
+      expect(chart.employees[0]).toEqual(
         expect.objectContaining({
-          data: { positionId: ID.position, branchId: ID.branch },
+          teamId: ID.team,
+          departmentId: ID.department,
         }),
       );
-      expect(transactionMock.employeeHistory.create).toHaveBeenCalled();
-    });
-
-    it('ajoute le département du poste s’il est dans la même branche', async () => {
-      prismaMock.position.findUnique.mockResolvedValue(position);
-      transactionMock.employee.findUnique.mockResolvedValue({
-        id: ID.employee,
-        branchId: ID.branch,
-        positionId: null,
-        position: null,
-        departments: [{ departmentId: ID.otherDepartment }],
-      });
-
-      await service.assignEmployeePosition(ID.employee, ID.position, ID.actor);
-
-      expect(
-        transactionMock.employeeDepartment.deleteMany,
-      ).not.toHaveBeenCalled();
-      expect(transactionMock.employeeDepartment.create).toHaveBeenCalledWith({
-        data: {
-          employeeId: ID.employee,
-          departmentId: ID.department,
-          isPrimary: false,
-        },
-      });
-    });
-
-    it('remplace branche et départements si le poste est dans une autre branche', async () => {
-      prismaMock.position.findUnique.mockResolvedValue(position);
-      transactionMock.employee.findUnique.mockResolvedValue({
-        id: ID.employee,
-        branchId: ID.otherBranch,
-        positionId: null,
-        position: null,
-        departments: [{ departmentId: ID.otherDepartment }],
-      });
-
-      await service.assignEmployeePosition(ID.employee, ID.position, ID.actor);
-
-      expect(
-        transactionMock.employeeDepartment.deleteMany,
-      ).toHaveBeenCalledWith({
-        where: { employeeId: ID.employee },
-      });
-      expect(transactionMock.employeeDepartment.create).toHaveBeenCalledWith({
-        data: {
-          employeeId: ID.employee,
-          departmentId: ID.department,
-          isPrimary: true,
-        },
-      });
-      expect(transactionMock.employee.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: { positionId: ID.position, branchId: ID.branch },
-        }),
-      );
-    });
-
-    it('refuse un poste inconnu', async () => {
-      prismaMock.position.findUnique.mockResolvedValue(null);
-      await expect(
-        service.assignEmployeePosition(ID.employee, ID.position, ID.actor),
-      ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 });

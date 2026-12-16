@@ -3,7 +3,7 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
 
-/** Hiérarchie : Entreprise -> (Branche facultative) -> Département -> Équipe -> Poste. */
+/** Hiérarchie : Entreprise -> (Branche facultative) -> Département -> Équipe -> employés. */
 export interface Company {
   id: string;
   name: string;
@@ -35,38 +35,18 @@ export interface Team {
   department: { id: string; name: string };
 }
 
-export interface Position {
-  id: string;
-  title: string;
-  departmentId: string;
-  teamId?: string | null;
-  parentPositionId?: string | null;
-  department: { id: string; name: string };
-  team?: { id: string; name: string } | null;
-  parentPosition?: { id: string; title: string } | null;
-  employees: { id: string; firstName: string; lastName: string }[];
-  /** Missions du poste (gérées dans Rôles et permissions). */
-  responsibilities?: string[];
-  _count?: { permissions: number };
-}
-
 export interface Employee {
   id: string;
   employeeNumber: string;
   firstName: string;
   lastName: string;
   status: 'ACTIVE' | 'INACTIVE';
+  companyId?: string | null;
   branchId?: string | null;
-  positionId?: string | null;
-  position?: {
-    id: string;
-    title: string;
-    departmentId: string;
-    teamId?: string | null;
-    department: { id: string; name: string };
-    team?: { id: string; name: string } | null;
-  } | null;
-  departments?: { isPrimary: boolean; department: { id: string; name: string } }[];
+  departmentId?: string | null;
+  teamId?: string | null;
+  /** Poste = rôle du compte de l'employé. */
+  user?: { roles: { role: { id: string; code: string; name: string } }[] } | null;
 }
 
 export interface OrganizationChart {
@@ -74,7 +54,6 @@ export interface OrganizationChart {
   branches: Branch[];
   departments: Department[];
   teams: Team[];
-  positions: Position[];
   employees: Employee[];
 }
 
@@ -99,13 +78,6 @@ export interface DepartmentPayload {
 export interface TeamPayload {
   departmentId: string;
   name: string;
-}
-
-export interface PositionPayload {
-  departmentId: string;
-  teamId?: string | null;
-  parentPositionId?: string | null;
-  title: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -133,10 +105,6 @@ export class OrganizationApiService {
     return this.http.post<Team>(`${this.baseUrl}/teams`, payload);
   }
 
-  createPosition(payload: PositionPayload): Observable<Position> {
-    return this.http.post<Position>(`${this.baseUrl}/positions`, payload);
-  }
-
   updateCompany(id: string, payload: Partial<CompanyPayload>): Observable<Company> {
     return this.http.patch<Company>(`${this.baseUrl}/companies/${id}`, payload);
   }
@@ -153,20 +121,6 @@ export class OrganizationApiService {
     return this.http.patch<Team>(`${this.baseUrl}/teams/${id}`, payload);
   }
 
-  updatePosition(
-    id: string,
-    payload: { title?: string; teamId?: string | null; parentPositionId?: string | null },
-  ): Observable<Position> {
-    return this.http.patch<Position>(`${this.baseUrl}/positions/${id}`, payload);
-  }
-
-  /** Affecte un poste : le département (et la branche) du poste sont repris dans le dossier employé. */
-  assignEmployeePosition(employeeId: string, positionId: string): Observable<Employee> {
-    return this.http.patch<Employee>(`${this.baseUrl}/employees/${employeeId}/position`, {
-      positionId,
-    });
-  }
-
   deleteCompany(id: string): Observable<unknown> {
     return this.http.delete(`${this.baseUrl}/companies/${id}`);
   }
@@ -181,9 +135,5 @@ export class OrganizationApiService {
 
   deleteTeam(id: string): Observable<unknown> {
     return this.http.delete(`${this.baseUrl}/teams/${id}`);
-  }
-
-  deletePosition(id: string): Observable<unknown> {
-    return this.http.delete(`${this.baseUrl}/positions/${id}`);
   }
 }

@@ -4,18 +4,16 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EmployeeHistoryType, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateBranchDto,
   CreateCompanyDto,
   CreateDepartmentDto,
-  CreatePositionDto,
   CreateTeamDto,
   UpdateBranchDto,
   UpdateCompanyDto,
   UpdateDepartmentDto,
-  UpdatePositionDto,
   UpdateTeamDto,
 } from './dto/organization.dto';
 
@@ -32,39 +30,22 @@ const teamInclude = {
   department: { select: { id: true, name: true } },
 } satisfies Prisma.TeamInclude;
 
-const positionInclude = {
-  department: { select: { id: true, name: true } },
-  team: { select: { id: true, name: true } },
-  parentPosition: { select: { id: true, title: true } },
-  employees: {
-    where: { status: 'ACTIVE' },
-    select: { id: true, firstName: true, lastName: true },
-  },
-  _count: { select: { permissions: true } },
-} satisfies Prisma.PositionInclude;
-
+/** Employé tel qu'il apparaît dans l'organigramme : rattachement et poste (= rôle). */
 const employeeSelect = {
   id: true,
   employeeNumber: true,
   firstName: true,
   lastName: true,
   status: true,
+  companyId: true,
   branchId: true,
-  positionId: true,
-  position: {
+  departmentId: true,
+  teamId: true,
+  user: {
     select: {
-      id: true,
-      title: true,
-      departmentId: true,
-      teamId: true,
-      department: { select: { id: true, name: true } },
-      team: { select: { id: true, name: true } },
-    },
-  },
-  departments: {
-    select: {
-      isPrimary: true,
-      department: { select: { id: true, name: true } },
+      roles: {
+        select: { role: { select: { id: true, code: true, name: true } } },
+      },
     },
   },
 } satisfies Prisma.EmployeeSelect;
@@ -82,15 +63,16 @@ function sameName(a: string, b: string): boolean {
 }
 
 /**
- * Organisation : Entreprise -> (Branche facultative) -> Département -> Équipe -> Poste,
- * puis affectation des postes aux employés.
+ * Organisation : Entreprise -> (Branche facultative) -> Département -> Équipe.
+ * Les employés remplissent l'organigramme automatiquement : leur fiche (entreprise,
+ * branche, département, équipe) détermine où ils apparaissent.
  */
 @Injectable()
 export class OrganizationService {
   constructor(private readonly prisma: PrismaService) {}
 
   async orgChart() {
-    const [companies, branches, departments, teams, positions, employees] =
+    const [companies, branches, departments, teams, employees] =
       await Promise.all([
         this.prisma.company.findMany({ orderBy: { name: 'asc' } }),
         this.prisma.branch.findMany({
@@ -105,17 +87,13 @@ export class OrganizationService {
           include: teamInclude,
           orderBy: { name: 'asc' },
         }),
-        this.prisma.position.findMany({
-          include: positionInclude,
-          orderBy: { title: 'asc' },
-        }),
         this.prisma.employee.findMany({
           select: employeeSelect,
           orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
         }),
       ]);
 
-    return { companies, branches, departments, teams, positions, employees };
+    return { companies, branches, departments, teams, employees };
   }
 
   // ─── Création ───────────────────────────────────────────────────────────────
@@ -174,28 +152,6 @@ export class OrganizationService {
     return this.prisma.team.create({
       data: { departmentId: dto.departmentId, name: dto.name },
       include: teamInclude,
-    });
-  }
-
-  async createPosition(dto: CreatePositionDto) {
-    await this.requireDepartment(dto.departmentId);
-    const teamId = dto.teamId ?? null;
-    const parentPositionId = dto.parentPositionId ?? null;
-    await this.assertTeamInDepartment(teamId, dto.departmentId);
-    await this.assertParentInDepartment(
-      parentPositionId,
-      dto.departmentId,
-      null,
-    );
-    await this.assertPositionTitleFree(dto.departmentId, teamId, dto.title);
-    return this.prisma.position.create({
-      data: {
-        departmentId: dto.departmentId,
-        teamId,
-        parentPositionId,
-        title: dto.title,
-      },
-      include: positionInclude,
     });
   }
 
@@ -278,62 +234,23 @@ export class OrganizationService {
     });
   }
 
-  async updatePosition(id: string, dto: UpdatePositionDto) {
-    const position = await this.prisma.position.findUnique({
-      where: { id },
-      select: {
-        departmentId: true,
-        teamId: true,
-        parentPositionId: true,
-        title: true,
-      },
-    });
-    if (!position) {
-      throw new NotFoundException('Poste introuvable.');
-    }
-    const teamId =
-      dto.teamId !== undefined ? dto.teamId : (position.teamId ?? null);
-    const parentPositionId =
-      dto.parentPositionId !== undefined
-        ? dto.parentPositionId
-        : (position.parentPositionId ?? null);
-    const title = dto.title ?? position.title;
-
-    await this.assertTeamInDepartment(teamId, position.departmentId);
-    await this.assertParentInDepartment(
-      parentPositionId,
-      position.departmentId,
-      id,
-    );
-    await this.assertPositionTitleFree(
-      position.departmentId,
-      teamId,
-      title,
-      id,
-    );
-
-    return this.prisma.position.update({
-      where: { id },
-      data: {
-        ...(dto.title !== undefined ? { title: dto.title } : {}),
-        ...(dto.teamId !== undefined ? { teamId } : {}),
-        ...(dto.parentPositionId !== undefined ? { parentPositionId } : {}),
-      },
-      include: positionInclude,
-    });
-  }
-
   // ─── Suppression (refusée tant que l'élément contient d'autres éléments) ───
 
   async deleteCompany(id: string) {
     await this.requireCompany(id);
-    const [branches, departments] = await Promise.all([
+    const [branches, departments, employees] = await Promise.all([
       this.prisma.branch.count({ where: { companyId: id } }),
       this.prisma.department.count({ where: { companyId: id } }),
+      this.prisma.employee.count({ where: { companyId: id } }),
     ]);
     if (branches + departments > 0) {
       throw new ConflictException(
         'Cette entreprise contient encore des branches ou des départements : supprimez-les d’abord.',
+      );
+    }
+    if (employees > 0) {
+      throw new ConflictException(
+        'Des employés sont encore rattachés à cette entreprise.',
       );
     }
     return this.prisma.company.delete({ where: { id } });
@@ -366,14 +283,13 @@ export class OrganizationService {
 
   async deleteDepartment(id: string) {
     await this.requireDepartment(id);
-    const [teams, positions, employees] = await Promise.all([
+    const [teams, employees] = await Promise.all([
       this.prisma.team.count({ where: { departmentId: id } }),
-      this.prisma.position.count({ where: { departmentId: id } }),
-      this.prisma.employeeDepartment.count({ where: { departmentId: id } }),
+      this.prisma.employee.count({ where: { departmentId: id } }),
     ]);
-    if (teams + positions > 0) {
+    if (teams > 0) {
       throw new ConflictException(
-        'Ce département contient encore des équipes ou des postes : supprimez-les d’abord.',
+        'Ce département contient encore des équipes : supprimez-les d’abord.',
       );
     }
     if (employees > 0) {
@@ -392,141 +308,18 @@ export class OrganizationService {
     if (!team) {
       throw new NotFoundException('Équipe introuvable.');
     }
-    const positions = await this.prisma.position.count({
+    const employees = await this.prisma.employee.count({
       where: { teamId: id },
     });
-    if (positions > 0) {
+    if (employees > 0) {
       throw new ConflictException(
-        'Cette équipe contient encore des postes : supprimez-les d’abord.',
+        'Des employés font encore partie de cette équipe.',
       );
     }
     return this.prisma.team.delete({ where: { id } });
   }
 
-  async deletePosition(id: string) {
-    const position = await this.prisma.position.findUnique({
-      where: { id },
-      select: { id: true },
-    });
-    if (!position) {
-      throw new NotFoundException('Poste introuvable.');
-    }
-    const [children, employees] = await Promise.all([
-      this.prisma.position.count({ where: { parentPositionId: id } }),
-      this.prisma.employee.count({ where: { positionId: id } }),
-    ]);
-    if (employees > 0) {
-      throw new ConflictException(
-        'Ce poste est occupé : affectez d’abord ses employés à un autre poste.',
-      );
-    }
-    if (children > 0) {
-      throw new ConflictException(
-        'D’autres postes sont rattachés à ce poste : modifiez-les d’abord.',
-      );
-    }
-    // Les droits du poste disparaissent avec lui.
-    return this.prisma.$transaction(async (transaction) => {
-      await transaction.positionPermission.deleteMany({
-        where: { positionId: id },
-      });
-      return transaction.position.delete({ where: { id } });
-    });
-  }
-
   // ─── Affectation d'un poste à un employé ────────────────────────────────────
-
-  /**
-   * Affecte le poste et garde le dossier employé cohérent : le département du poste
-   * fait partie des départements de l'employé (ajouté s'il est dans la même branche,
-   * sinon l'affectation est remplacée par la branche et le département du poste).
-   */
-  async assignEmployeePosition(
-    employeeId: string,
-    positionId: string,
-    actorId: string,
-  ) {
-    const position = await this.prisma.position.findUnique({
-      where: { id: positionId },
-      select: {
-        id: true,
-        title: true,
-        departmentId: true,
-        department: { select: { name: true, branchId: true } },
-      },
-    });
-    if (!position) {
-      throw new NotFoundException('Poste introuvable.');
-    }
-
-    return this.prisma.$transaction(async (transaction) => {
-      const employee = await transaction.employee.findUnique({
-        where: { id: employeeId },
-        select: {
-          id: true,
-          branchId: true,
-          positionId: true,
-          position: { select: { title: true } },
-          departments: { select: { departmentId: true } },
-        },
-      });
-      if (!employee) {
-        throw new NotFoundException('Employé introuvable.');
-      }
-
-      const positionBranchId = position.department.branchId ?? null;
-      const departmentIds = employee.departments.map(
-        (item) => item.departmentId,
-      );
-      let branchId = employee.branchId ?? null;
-      let assignmentNote = '';
-
-      if (!departmentIds.includes(position.departmentId)) {
-        const sameBranch = branchId === positionBranchId;
-        if (departmentIds.length > 0 && sameBranch) {
-          await transaction.employeeDepartment.create({
-            data: {
-              employeeId,
-              departmentId: position.departmentId,
-              isPrimary: false,
-            },
-          });
-          assignmentNote = ` (département ${position.department.name} ajouté)`;
-        } else {
-          await transaction.employeeDepartment.deleteMany({
-            where: { employeeId },
-          });
-          await transaction.employeeDepartment.create({
-            data: {
-              employeeId,
-              departmentId: position.departmentId,
-              isPrimary: true,
-            },
-          });
-          branchId = positionBranchId;
-          assignmentNote = ` (affecté au département ${position.department.name})`;
-        }
-      }
-
-      const updated = await transaction.employee.update({
-        where: { id: employeeId },
-        data: { positionId, branchId },
-        select: employeeSelect,
-      });
-
-      if (employee.positionId !== positionId || assignmentNote) {
-        await transaction.employeeHistory.create({
-          data: {
-            employeeId,
-            actorId,
-            type: EmployeeHistoryType.POSITION_CHANGED,
-            description: `Changement de poste : ${employee.position?.title ?? 'Aucun poste'} → ${position.title}${assignmentNote}`,
-          },
-        });
-      }
-      return updated;
-    });
-  }
 
   // ─── Contrôles ──────────────────────────────────────────────────────────────
 
@@ -547,69 +340,6 @@ export class OrganizationService {
     });
     if (!department) {
       throw new NotFoundException('Département introuvable.');
-    }
-  }
-
-  private async assertTeamInDepartment(
-    teamId: string | null,
-    departmentId: string,
-  ): Promise<void> {
-    if (!teamId) return;
-    const team = await this.prisma.team.findUnique({
-      where: { id: teamId },
-      select: { departmentId: true },
-    });
-    if (!team) {
-      throw new NotFoundException('Équipe introuvable.');
-    }
-    if (team.departmentId !== departmentId) {
-      throw new BadRequestException(
-        'L’équipe doit appartenir au département du poste.',
-      );
-    }
-  }
-
-  /** Le poste de rattachement est du même département et ne crée pas de boucle. */
-  private async assertParentInDepartment(
-    parentPositionId: string | null,
-    departmentId: string,
-    positionId: string | null,
-  ): Promise<void> {
-    if (!parentPositionId) return;
-    if (parentPositionId === positionId) {
-      throw new BadRequestException(
-        'Un poste ne peut pas être rattaché à lui-même.',
-      );
-    }
-    const parent = await this.prisma.position.findUnique({
-      where: { id: parentPositionId },
-      select: { departmentId: true },
-    });
-    if (!parent) {
-      throw new NotFoundException('Poste de rattachement introuvable.');
-    }
-    if (parent.departmentId !== departmentId) {
-      throw new BadRequestException(
-        'Le poste de rattachement doit appartenir au même département.',
-      );
-    }
-    if (positionId) {
-      const positions = await this.prisma.position.findMany({
-        where: { departmentId },
-        select: { id: true, parentPositionId: true },
-      });
-      const parents = new Map(
-        positions.map((item) => [item.id, item.parentPositionId ?? null]),
-      );
-      let current: string | null = parentPositionId;
-      for (let depth = 0; current && depth <= positions.length; depth++) {
-        if (current === positionId) {
-          throw new BadRequestException(
-            'Ce rattachement créerait une boucle entre les postes.',
-          );
-        }
-        current = parents.get(current) ?? null;
-      }
     }
   }
 
@@ -676,28 +406,6 @@ export class OrganizationService {
       name,
       exceptId,
       'Une équipe porte déjà ce nom dans ce département.',
-    );
-  }
-
-  private async assertPositionTitleFree(
-    departmentId: string,
-    teamId: string | null,
-    title: string,
-    exceptId?: string,
-  ) {
-    const positions = await this.prisma.position.findMany({
-      where: { departmentId },
-      select: { id: true, title: true, teamId: true },
-    });
-    this.assertNameFree(
-      positions
-        .filter((item) => (item.teamId ?? null) === teamId)
-        .map((item) => ({ id: item.id, name: item.title })),
-      title,
-      exceptId,
-      teamId
-        ? 'Un poste porte déjà cet intitulé dans cette équipe.'
-        : 'Un poste porte déjà cet intitulé dans ce département.',
     );
   }
 

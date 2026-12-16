@@ -91,7 +91,7 @@ export class CreateEmployeeDto {
   @IsUUID('4')
   institutionId?: string | null;
 
-  // ── Compte ──
+  // ── Compte : le poste de l'employé est un rôle créé dans « Rôles et permissions » ──
   @IsUUID('4')
   roleId!: string;
 
@@ -117,27 +117,24 @@ export class CreateEmployeeDto {
   @IsUUID('4')
   contractTypeId!: string;
 
-  @IsUUID('4')
-  positionId!: string;
-
   @IsOptional()
   @IsUUID('4')
   qualificationId?: string | null;
 
-  // ── Affectation ──
+  // ── Affectation : entreprise > branche (facultative) > département > équipe ──
+  @IsUUID('4')
+  companyId!: string;
+
   @IsOptional()
   @IsUUID('4')
   branchId?: string | null;
 
-  @IsOptional()
-  @IsArray()
-  @ArrayUnique()
-  @IsUUID('4', { each: true })
-  departmentIds?: string[];
+  @IsUUID('4')
+  departmentId!: string;
 
   @IsOptional()
   @IsUUID('4')
-  primaryDepartmentId?: string | null;
+  teamId?: string | null;
 
   /** Facultatif : généré automatiquement (EMP-0001, EMP-0002...). */
   @IsOptional()
@@ -248,25 +245,23 @@ export class UpdateEmployeeDto {
 
   @IsOptional()
   @IsUUID('4')
-  positionId?: string | null;
+  qualificationId?: string | null;
 
   @IsOptional()
   @IsUUID('4')
-  qualificationId?: string | null;
+  companyId?: string | null;
 
   @IsOptional()
   @IsUUID('4')
   branchId?: string | null;
 
   @IsOptional()
-  @IsArray()
-  @ArrayUnique()
-  @IsUUID('4', { each: true })
-  departmentIds?: string[];
+  @IsUUID('4')
+  departmentId?: string | null;
 
   @IsOptional()
   @IsUUID('4')
-  primaryDepartmentId?: string | null;
+  teamId?: string | null;
 
   @IsOptional()
   @IsEnum(EmployeeStatus)
