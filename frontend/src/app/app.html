@@ -35,10 +35,10 @@
             Employés
           </a>
         }
-        @if (hasPermission('certificate.read')) {
-          <a routerLink="/certificates" routerLinkActive="active">
-            <span class="nav-icon">▤</span>
-            Attestations
+        @if (hasPermission('leave.read') || hasPermission('certificate.read')) {
+          <a routerLink="/requests" routerLinkActive="active">
+            <span class="nav-icon">✉</span>
+            Gestion des demandes
           </a>
         }
         @if (hasPermission('payroll.read')) {
@@ -57,12 +57,6 @@
           <a routerLink="/legal" routerLinkActive="active">
             <span class="nav-icon">§</span>
             Juridique
-          </a>
-        }
-        @if (hasPermission('leave.read')) {
-          <a routerLink="/leaves" routerLinkActive="active">
-            <span class="nav-icon">▣</span>
-            Congés
           </a>
         }
       </nav>

@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, permissionGuard } from './core/auth/auth.guards';
+import { authGuard, permissionGuard, requestsHomeGuard } from './core/auth/auth.guards';
 import { guestGuard } from './core/auth/guest.guard';
 import { DashboardComponent } from './features/dashboard/dashboard.component';
 import { LoginComponent } from './features/auth/login.component';
@@ -8,6 +8,7 @@ import { RolesComponent } from './features/roles/roles.component';
 import { EmployeesComponent } from './features/employees/employees.component';
 import { CertificatesComponent } from './features/certificates/certificates.component';
 import { PayrollComponent } from './features/payroll/payroll.component';
+import { RequestsComponent } from './features/requests/requests.component';
 
 export const routes: Routes = [
   {
@@ -38,22 +39,37 @@ export const routes: Routes = [
     data: { permission: 'payroll.read' },
   },
   {
-    path: 'certificates',
-    component: CertificatesComponent,
-    canActivate: [authGuard, permissionGuard],
-    data: { permission: 'certificate.read' },
+    path: 'requests',
+    component: RequestsComponent,
+    canActivate: [authGuard],
+    children: [
+      {
+        path: 'leaves',
+        component: LeavesComponent,
+        canActivate: [permissionGuard],
+        data: { permission: 'leave.read' },
+      },
+      {
+        path: 'certificates',
+        component: CertificatesComponent,
+        canActivate: [permissionGuard],
+        data: { permission: 'certificate.read' },
+      },
+      {
+        path: '',
+        pathMatch: 'full',
+        canActivate: [requestsHomeGuard],
+        children: [],
+      },
+    ],
   },
+  { path: 'leaves', redirectTo: 'requests/leaves', pathMatch: 'full' },
+  { path: 'certificates', redirectTo: 'requests/certificates', pathMatch: 'full' },
   {
     path: 'employees',
     component: EmployeesComponent,
     canActivate: [authGuard, permissionGuard],
     data: { permission: 'employee.read' },
-  },
-  {
-    path: 'leaves',
-    component: LeavesComponent,
-    canActivate: [authGuard, permissionGuard],
-    data: { permission: 'leave.read' },
   },
   {
     path: 'organization',

@@ -1,0 +1,9 @@
+<nav class="request-tabs" aria-label="Gestion des demandes">
+  @for (tab of tabs(); track tab.path) {
+    <a [routerLink]="tab.path" routerLinkActive="active" ariaCurrentWhenActive="page">
+      {{ tab.label }}
+    </a>
+  }
+</nav>
+
+<router-outlet />
