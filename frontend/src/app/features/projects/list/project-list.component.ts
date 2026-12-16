@@ -1,0 +1,364 @@
+import {
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
+import { AuthService } from '../../../core/auth/auth.service';
+import {
+  Project,
+  PROJECT_ROLE_LABELS,
+  PROJECT_STATUS_LABELS,
+  ProjectFilters,
+  ProjectOptions,
+  ProjectPayload,
+  ProjectRole,
+  ProjectsApiService,
+  ProjectStatus,
+} from '../../../core/projects/projects-api.service';
+
+const PAGE_SIZE = 10;
+
+/** Editable copy of a project in the form dialog. */
+interface ProjectForm {
+  name: string;
+  description: string;
+  status: ProjectStatus;
+  startDate: string;
+  endDate: string;
+  sprintDurationWeeks: number;
+  branchId: string;
+  departmentId: string;
+  teamId: string;
+  scrumMasterId: string;
+  productOwnerId: string;
+  team: { employeeId: string; role: ProjectRole }[];
+}
+
+function emptyForm(): ProjectForm {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    name: '',
+    description: '',
+    status: 'SCHEDULED',
+    startDate: today,
+    endDate: today,
+    sprintDurationWeeks: 2,
+    branchId: '',
+    departmentId: '',
+    teamId: '',
+    scrumMasterId: '',
+    productOwnerId: '',
+    team: [],
+  };
+}
+
+/** « Liste des projets »: filters, table, and the create / edit / archive dialogs. */
+@Component({
+  selector: 'app-project-list',
+  imports: [DatePipe, FormsModule],
+  templateUrl: './project-list.component.html',
+  styleUrls: ['../projects.shared.scss', './project-list.component.scss'],
+})
+export class ProjectListComponent implements OnInit {
+  private readonly api = inject(ProjectsApiService);
+  private readonly auth = inject(AuthService);
+  private readonly formDialog = viewChild<ElementRef<HTMLDialogElement>>('formDialog');
+  private readonly archiveDialog = viewChild<ElementRef<HTMLDialogElement>>('archiveDialog');
+
+  readonly statusLabels = PROJECT_STATUS_LABELS;
+  readonly roleLabels = PROJECT_ROLE_LABELS;
+  readonly statuses = Object.keys(PROJECT_STATUS_LABELS) as ProjectStatus[];
+  readonly teamRoles: ProjectRole[] = ['DEVELOPER', 'TESTER'];
+  readonly canManage = () => this.auth.hasPermission('project.manage');
+
+  readonly loading = signal(true);
+  readonly saving = signal(false);
+  readonly error = signal('');
+  readonly dialogError = signal('');
+  readonly success = signal('');
+  readonly projects = signal<Project[]>([]);
+  readonly options = signal<ProjectOptions | null>(null);
+  readonly page = signal(1);
+
+  filters: ProjectFilters = { name: '', status: '', from: '', to: '', archived: false };
+  form: ProjectForm = emptyForm();
+  readonly editingId = signal<string | null>(null);
+  readonly archiving = signal<Project | null>(null);
+  archiveReason = '';
+
+  readonly pageCount = computed(() => Math.max(1, Math.ceil(this.projects().length / PAGE_SIZE)));
+  readonly visible = computed(() => {
+    const start = (Math.min(this.page(), this.pageCount()) - 1) * PAGE_SIZE;
+    return this.projects().slice(start, start + PAGE_SIZE);
+  });
+
+  ngOnInit(): void {
+    this.load();
+  }
+
+  load(): void {
+    this.loading.set(true);
+    this.error.set('');
+    this.api.list(this.filters).subscribe({
+      next: (projects) => {
+        this.projects.set(projects);
+        this.page.set(1);
+        this.loading.set(false);
+      },
+      error: (error: unknown) => {
+        this.error.set(this.messageOf(error, 'Impossible de charger les projets.'));
+        this.loading.set(false);
+      },
+    });
+  }
+
+  hasFilters(): boolean {
+    const { name, status, from, to } = this.filters;
+    return !!(name || status || from || to);
+  }
+
+  resetFilters(): void {
+    this.filters = { name: '', status: '', from: '', to: '', archived: this.filters.archived };
+    this.load();
+  }
+
+  toggleArchived(): void {
+    this.filters = { ...this.filters, archived: !this.filters.archived };
+    this.load();
+  }
+
+  previousPage(): void {
+    this.page.update((page) => Math.max(1, page - 1));
+  }
+
+  nextPage(): void {
+    this.page.update((page) => Math.min(this.pageCount(), page + 1));
+  }
+
+  // ── Display helpers ──
+
+  memberName(project: Project, role: ProjectRole): string {
+    const member = project.members.find((item) => item.role === role);
+    return member ? `${member.employee.firstName} ${member.employee.lastName}` : '—';
+  }
+
+  organization(project: Project): string {
+    return [project.branch?.name, project.department?.name, project.team?.name]
+      .filter(Boolean)
+      .join(' › ');
+  }
+
+  employeeLabel(employee: { firstName: string; lastName: string; employeeNumber: string }): string {
+    return `${employee.lastName} ${employee.firstName} (${employee.employeeNumber})`;
+  }
+
+  // ── Create / edit dialog ──
+
+  readonly departments = () =>
+    (this.options()?.departments ?? []).filter(
+      (department) => !this.form.branchId || !department.branchId || department.branchId === this.form.branchId,
+    );
+
+  readonly teams = () =>
+    (this.options()?.teams ?? []).filter((team) => team.departmentId === this.form.departmentId);
+
+  /** Employees not yet used in another slot of the form. */
+  availableEmployees(current: string) {
+    const used = new Set(
+      [this.form.scrumMasterId, this.form.productOwnerId, ...this.form.team.map((item) => item.employeeId)].filter(
+        (id) => id && id !== current,
+      ),
+    );
+    return (this.options()?.employees ?? []).filter((employee) => !used.has(employee.id));
+  }
+
+  onBranchChange(): void {
+    if (!this.departments().some((department) => department.id === this.form.departmentId)) {
+      this.form.departmentId = '';
+      this.form.teamId = '';
+    }
+  }
+
+  onDepartmentChange(): void {
+    this.form.teamId = '';
+  }
+
+  addTeamMember(): void {
+    this.form.team = [...this.form.team, { employeeId: '', role: 'DEVELOPER' }];
+  }
+
+  removeTeamMember(index: number): void {
+    this.form.team = this.form.team.filter((_, position) => position !== index);
+  }
+
+  openCreate(): void {
+    this.form = emptyForm();
+    this.editingId.set(null);
+    this.openFormDialog();
+  }
+
+  openEdit(project: Project): void {
+    const find = (role: ProjectRole) => project.members.find((item) => item.role === role)?.employee.id ?? '';
+    this.form = {
+      name: project.name,
+      description: project.description ?? '',
+      status: project.status,
+      startDate: project.startDate.slice(0, 10),
+      endDate: project.endDate.slice(0, 10),
+      sprintDurationWeeks: project.sprintDurationWeeks,
+      branchId: project.branch?.id ?? '',
+      departmentId: project.department?.id ?? '',
+      teamId: project.team?.id ?? '',
+      scrumMasterId: find('SCRUM_MASTER'),
+      productOwnerId: find('PRODUCT_OWNER'),
+      team: project.members
+        .filter((item) => this.teamRoles.includes(item.role))
+        .map((item) => ({ employeeId: item.employee.id, role: item.role })),
+    };
+    this.editingId.set(project.id);
+    this.openFormDialog();
+  }
+
+  closeFormDialog(): void {
+    this.formDialog()?.nativeElement.close();
+  }
+
+  save(): void {
+    const payload = this.payload();
+    if (!payload) {
+      return;
+    }
+    const id = this.editingId();
+    this.saving.set(true);
+    this.dialogError.set('');
+    const request = id ? this.api.update(id, payload) : this.api.create(payload);
+    request.subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.closeFormDialog();
+        this.success.set(id ? 'Projet modifié.' : 'Projet créé.');
+        this.load();
+      },
+      error: (error: unknown) => {
+        this.saving.set(false);
+        this.dialogError.set(this.messageOf(error, "Le projet n'a pas pu être enregistré."));
+      },
+    });
+  }
+
+  // ── Archive / restore ──
+
+  openArchive(project: Project): void {
+    this.archiving.set(project);
+    this.archiveReason = '';
+    this.dialogError.set('');
+    this.archiveDialog()?.nativeElement.showModal();
+  }
+
+  closeArchiveDialog(): void {
+    this.archiveDialog()?.nativeElement.close();
+  }
+
+  confirmArchive(): void {
+    const project = this.archiving();
+    if (!project || this.archiveReason.trim().length < 3) {
+      this.dialogError.set('Indiquez un motif (3 caractères minimum).');
+      return;
+    }
+    this.saving.set(true);
+    this.api.archive(project.id, this.archiveReason.trim()).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.closeArchiveDialog();
+        this.success.set(`« ${project.name} » a été archivé.`);
+        this.load();
+      },
+      error: (error: unknown) => {
+        this.saving.set(false);
+        this.dialogError.set(this.messageOf(error, "Le projet n'a pas pu être archivé."));
+      },
+    });
+  }
+
+  restore(project: Project): void {
+    this.api.restore(project.id).subscribe({
+      next: () => {
+        this.success.set(`« ${project.name} » a été restauré.`);
+        this.load();
+      },
+      error: (error: unknown) =>
+        this.error.set(this.messageOf(error, "Le projet n'a pas pu être restauré.")),
+    });
+  }
+
+  private openFormDialog(): void {
+    this.dialogError.set('');
+    this.success.set('');
+    const show = () => this.formDialog()?.nativeElement.showModal();
+    if (this.options()) {
+      show();
+      return;
+    }
+    this.api.options().subscribe({
+      next: (options) => {
+        this.options.set(options);
+        show();
+      },
+      error: (error: unknown) =>
+        this.error.set(this.messageOf(error, 'Impossible de charger les employés et l’organisation.')),
+    });
+  }
+
+  /** Checks the form and builds the API payload; shows the first problem found. */
+  private payload(): ProjectPayload | null {
+    const form = this.form;
+    if (form.name.trim().length < 2) {
+      this.dialogError.set('Le nom du projet doit contenir au moins 2 caractères.');
+      return null;
+    }
+    if (!form.startDate || !form.endDate || form.endDate < form.startDate) {
+      this.dialogError.set('La date de fin doit être postérieure ou égale à la date de début.');
+      return null;
+    }
+    if (form.team.some((item) => !item.employeeId)) {
+      this.dialogError.set('Choisissez un employé pour chaque membre ou retirez la ligne vide.');
+      return null;
+    }
+    const members: ProjectPayload['members'] = [
+      ...(form.scrumMasterId ? [{ employeeId: form.scrumMasterId, role: 'SCRUM_MASTER' as const }] : []),
+      ...(form.productOwnerId ? [{ employeeId: form.productOwnerId, role: 'PRODUCT_OWNER' as const }] : []),
+      ...form.team,
+    ];
+    return {
+      name: form.name.trim(),
+      description: form.description.trim() || null,
+      status: form.status,
+      startDate: form.startDate,
+      endDate: form.endDate,
+      sprintDurationWeeks: Number(form.sprintDurationWeeks),
+      branchId: form.branchId || null,
+      departmentId: form.departmentId || null,
+      teamId: form.teamId || null,
+      members,
+    };
+  }
+
+  private messageOf(error: unknown, fallback: string): string {
+    if (error instanceof HttpErrorResponse) {
+      if (error.status === 409) {
+        return 'Un projet porte déjà ce nom.';
+      }
+      if (error.status === 403) {
+        return "Vous n'avez pas le droit d'effectuer cette action.";
+      }
+    }
+    return fallback;
+  }
+}

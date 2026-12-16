@@ -1,0 +1,95 @@
+<section class="page-heading">
+  <div>
+    <p class="section-kicker">Projets</p>
+    <h1>Dashboard projets</h1>
+    <p>Suivi et analyse des projets.</p>
+  </div>
+  <div class="heading-actions">
+    <button class="button button-secondary" type="button" (click)="load()" [disabled]="loading()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.7-2L20 12M4 12l2.7 5a7 7 0 0 0 11.7-2" /></svg>
+      Actualiser
+    </button>
+  </div>
+</section>
+
+@if (error()) {
+  <div class="notice notice-error" role="alert">{{ error() }}</div>
+}
+
+@if (summary(); as kpis) {
+  <section class="kpi-grid" aria-label="Résumé des projets">
+    <button class="summary-card kpi kpi-active" type="button" [class.selected]="cardFilter() === 'ACTIVE'" [attr.aria-pressed]="cardFilter() === 'ACTIVE'" (click)="toggleCard('ACTIVE')">
+      <span class="kpi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 6-6 4 4 8-8M15 7h6v6" /></svg></span>
+      <span class="kpi-text"><span>Projets actifs</span><strong>{{ kpis.active }}</strong><small>En cours de réalisation</small></span>
+    </button>
+    <button class="summary-card kpi kpi-scheduled" type="button" [class.selected]="cardFilter() === 'SCHEDULED'" [attr.aria-pressed]="cardFilter() === 'SCHEDULED'" (click)="toggleCard('SCHEDULED')">
+      <span class="kpi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg></span>
+      <span class="kpi-text"><span>Projets planifiés</span><strong>{{ kpis.scheduled }}</strong><small>À venir</small></span>
+    </button>
+    <button class="summary-card kpi kpi-delayed" type="button" [class.selected]="cardFilter() === 'DELAYED'" [attr.aria-pressed]="cardFilter() === 'DELAYED'" (click)="toggleCard('DELAYED')">
+      <span class="kpi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3zM12 10v4M12 17h.01" /></svg></span>
+      <span class="kpi-text"><span>En retard</span><strong>{{ kpis.delayed }}</strong><small>Attention requise</small></span>
+    </button>
+    <button class="summary-card kpi kpi-closed" type="button" [class.selected]="cardFilter() === 'CLOSED'" [attr.aria-pressed]="cardFilter() === 'CLOSED'" (click)="toggleCard('CLOSED')">
+      <span class="kpi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+      <span class="kpi-text"><span>Projets clôturés</span><strong>{{ kpis.closed }}</strong><small>Terminés</small></span>
+    </button>
+  </section>
+}
+
+<div class="search-box">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+  <input type="search" placeholder="Rechercher un projet…" aria-label="Rechercher un projet" [value]="search()" (input)="setSearch($any($event.target).value)" />
+</div>
+
+<p class="section-label">
+  Projets
+  @if (cardFilter()) {
+    <button class="clear-filter" type="button" (click)="toggleCard(cardFilter()!)">Afficher tous les projets</button>
+  }
+</p>
+
+@if (loading()) {
+  <div class="content-card loading-card"><span class="loading-dot"></span>Chargement des projets…</div>
+} @else if (filtered().length === 0) {
+  <div class="content-card empty-state">Aucun projet trouvé.</div>
+} @else {
+  <section class="project-grid">
+    @for (project of visible(); track project.id) {
+      <article class="project-card">
+        <header>
+          <h2 [title]="project.name">{{ project.name }}</h2>
+          @if (project.isDelayed) {
+            <span class="status-pill status-delayed">En retard</span>
+          } @else {
+            <span class="status-pill" [class]="'status-' + project.status">{{ statusLabels[project.status] }}</span>
+          }
+        </header>
+        <p class="project-meta">
+          <span class="role-badge">{{ myRole(project) }}</span>
+          {{ project.startDate | date: 'dd/MM/yyyy' }} – {{ project.endDate | date: 'dd/MM/yyyy' }}
+        </p>
+        @if (project.description) {
+          <p class="project-description">{{ project.description }}</p>
+        }
+        <div class="progress" role="progressbar" [attr.aria-valuenow]="project.progress" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="'Avancement de ' + project.name">
+          <span [style.width.%]="project.progress" [class.late]="project.isDelayed"></span>
+        </div>
+        <footer>
+          <span>{{ project.progress }} % de la période écoulée</span>
+          <span>{{ memberCount(project) }} membre(s)</span>
+        </footer>
+      </article>
+    }
+  </section>
+
+  @if (pageCount() > 1) {
+    <nav class="pagination" aria-label="Pages des projets">
+      <button class="button button-secondary" type="button" (click)="previousPage()" [disabled]="page() === 1">Précédent</button>
+      <span>Page <strong>{{ page() }}</strong> sur <strong>{{ pageCount() }}</strong></span>
+      <button class="button button-secondary" type="button" (click)="nextPage()" [disabled]="page() === pageCount()">Suivant</button>
+    </nav>
+  }
+}
+
+<p class="list-link"><a routerLink="../list">Voir la liste complète des projets →</a></p>

@@ -13,6 +13,7 @@ import { CertificatesModule } from './certificates/certificates.module';
 import { PayrollModule } from './payroll/payroll.module';
 import { AccountingModule } from './accounting/accounting.module';
 import { LegalModule } from './legal/legal.module';
+import { ProjectsModule } from './projects/projects.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { LegalModule } from './legal/legal.module';
     PayrollModule,
     AccountingModule,
     LegalModule,
+    ProjectsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

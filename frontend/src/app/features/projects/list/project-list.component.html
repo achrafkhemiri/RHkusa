@@ -1,0 +1,296 @@
+<section class="page-heading">
+  <div>
+    <p class="section-kicker">Projets</p>
+    <h1>Liste des projets</h1>
+    <p>Gérez et suivez l’avancement de vos projets.</p>
+  </div>
+  <div class="heading-actions">
+    @if (canManage()) {
+      <button class="button button-secondary" type="button" (click)="toggleArchived()" [attr.aria-pressed]="filters.archived">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4" /></svg>
+        {{ filters.archived ? 'Voir les projets en cours' : 'Voir les projets archivés' }}
+      </button>
+      @if (!filters.archived) {
+        <button class="button button-primary" type="button" (click)="openCreate()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Ajouter
+        </button>
+      }
+    }
+  </div>
+</section>
+
+@if (error()) {
+  <div class="notice notice-error" role="alert">{{ error() }}</div>
+}
+@if (success()) {
+  <div class="notice notice-success" role="status">{{ success() }}</div>
+}
+
+<form class="content-card filters" (ngSubmit)="load()">
+  <label class="field filter-name">
+    <span>Nom du projet</span>
+    <input type="search" name="name" [(ngModel)]="filters.name" placeholder="Rechercher par nom…" />
+  </label>
+  <label class="field">
+    <span>Statut</span>
+    <select name="status" [(ngModel)]="filters.status">
+      <option value="">Tous</option>
+      @for (status of statuses; track status) {
+        <option [value]="status">{{ statusLabels[status] }}</option>
+      }
+    </select>
+  </label>
+  <label class="field">
+    <span>Début</span>
+    <input type="date" name="from" [(ngModel)]="filters.from" />
+  </label>
+  <label class="field">
+    <span>Fin</span>
+    <input type="date" name="to" [(ngModel)]="filters.to" />
+  </label>
+  <div class="filter-actions">
+    <button class="button button-secondary" type="button" (click)="resetFilters()" [disabled]="!hasFilters()">Réinitialiser</button>
+    <button class="button button-primary" type="submit">Filtrer</button>
+  </div>
+</form>
+
+<div class="content-card table-card">
+  @if (loading()) {
+    <div class="loading-card"><span class="loading-dot"></span>Chargement des projets…</div>
+  } @else {
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Nom du projet</th>
+            <th scope="col">Organisation</th>
+            <th scope="col">Scrum Master</th>
+            <th scope="col">Début</th>
+            <th scope="col">Fin</th>
+            <th scope="col">Statut</th>
+            <th scope="col">Membres</th>
+            <th scope="col" class="actions-col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (project of visible(); track project.id) {
+            <tr>
+              <td>
+                <strong>{{ project.name }}</strong>
+                @if (project.isArchived && project.archivedReason) {
+                  <small class="muted">Archivé : {{ project.archivedReason }}</small>
+                }
+              </td>
+              <td>{{ organization(project) || '—' }}</td>
+              <td>{{ memberName(project, 'SCRUM_MASTER') }}</td>
+              <td>{{ project.startDate | date: 'dd MMM yyyy' }}</td>
+              <td>{{ project.endDate | date: 'dd MMM yyyy' }}</td>
+              <td>
+                <span class="status-pill" [class]="'status-' + project.status">{{ statusLabels[project.status] }}</span>
+                @if (project.isDelayed) {
+                  <span class="status-pill status-delayed">En retard</span>
+                }
+              </td>
+              <td>{{ project.members.length }}</td>
+              <td class="actions-col">
+                <div class="row-actions">
+                  @if (project.canEdit) {
+                    <button class="icon-button" type="button" (click)="openEdit(project)" [attr.aria-label]="'Modifier ' + project.name" title="Modifier">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
+                    </button>
+                  }
+                  @if (canManage()) {
+                    @if (project.isArchived) {
+                      <button class="icon-button" type="button" (click)="restore(project)" [attr.aria-label]="'Restaurer ' + project.name" title="Restaurer">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.7M4 4v4.7h4.7" /></svg>
+                      </button>
+                    } @else {
+                      <button class="icon-button danger" type="button" (click)="openArchive(project)" [attr.aria-label]="'Archiver ' + project.name" title="Archiver">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4" /></svg>
+                      </button>
+                    }
+                  }
+                </div>
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="8" class="empty-state">Aucun projet trouvé correspondant à vos critères.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>
+
+@if (pageCount() > 1) {
+  <nav class="pagination" aria-label="Pages des projets">
+    <button class="button button-secondary" type="button" (click)="previousPage()" [disabled]="page() === 1">Précédent</button>
+    <span>Page <strong>{{ page() }}</strong> sur <strong>{{ pageCount() }}</strong></span>
+    <button class="button button-secondary" type="button" (click)="nextPage()" [disabled]="page() === pageCount()">Suivant</button>
+  </nav>
+}
+
+<dialog #formDialog class="project-dialog" aria-labelledby="project-dialog-title">
+  <form class="dialog-card" (ngSubmit)="save()">
+    <header class="dialog-heading">
+      <div>
+        <p class="section-kicker">Projets</p>
+        <h2 id="project-dialog-title">{{ editingId() ? 'Modifier le projet' : 'Nouveau projet' }}</h2>
+      </div>
+      <button class="icon-button" type="button" (click)="closeFormDialog()" aria-label="Fermer la fenêtre" title="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+
+    @if (dialogError()) {
+      <div class="notice notice-error" role="alert">{{ dialogError() }}</div>
+    }
+
+    <div class="form-grid">
+      <label class="field span-2">
+        <span>Nom du projet *</span>
+        <input name="name" [(ngModel)]="form.name" required minlength="2" maxlength="120" />
+      </label>
+      <label class="field span-2">
+        <span>Description</span>
+        <textarea name="description" [(ngModel)]="form.description" maxlength="2000"></textarea>
+      </label>
+      <label class="field">
+        <span>Date de début *</span>
+        <input type="date" name="startDate" [(ngModel)]="form.startDate" required />
+      </label>
+      <label class="field">
+        <span>Date de fin *</span>
+        <input type="date" name="endDate" [(ngModel)]="form.endDate" [min]="form.startDate" required />
+      </label>
+      <label class="field">
+        <span>Statut</span>
+        <select name="status" [(ngModel)]="form.status">
+          @for (status of statuses; track status) {
+            <option [value]="status">{{ statusLabels[status] }}</option>
+          }
+        </select>
+      </label>
+      <label class="field">
+        <span>Durée d’un sprint (semaines)</span>
+        <input type="number" name="sprintDurationWeeks" [(ngModel)]="form.sprintDurationWeeks" min="1" max="8" required />
+      </label>
+
+      <p class="form-section span-2">Organisation</p>
+      <label class="field">
+        <span>Branche</span>
+        <select name="branchId" [(ngModel)]="form.branchId" (ngModelChange)="onBranchChange()">
+          <option value="">Aucune</option>
+          @for (branch of options()?.branches ?? []; track branch.id) {
+            <option [value]="branch.id">{{ branch.name }}</option>
+          }
+        </select>
+      </label>
+      <label class="field">
+        <span>Département</span>
+        <select name="departmentId" [(ngModel)]="form.departmentId" (ngModelChange)="onDepartmentChange()">
+          <option value="">Aucun</option>
+          @for (department of departments(); track department.id) {
+            <option [value]="department.id">{{ department.name }}</option>
+          }
+        </select>
+      </label>
+      <label class="field">
+        <span>Équipe</span>
+        <select name="teamId" [(ngModel)]="form.teamId" [disabled]="!form.departmentId">
+          <option value="">Aucune</option>
+          @for (team of teams(); track team.id) {
+            <option [value]="team.id">{{ team.name }}</option>
+          }
+        </select>
+      </label>
+
+      <p class="form-section span-2">Équipe projet</p>
+      <label class="field">
+        <span>Scrum Master</span>
+        <select name="scrumMasterId" [(ngModel)]="form.scrumMasterId">
+          <option value="">Aucun</option>
+          @for (employee of availableEmployees(form.scrumMasterId); track employee.id) {
+            <option [value]="employee.id">{{ employeeLabel(employee) }}</option>
+          }
+        </select>
+      </label>
+      <label class="field">
+        <span>Product Owner</span>
+        <select name="productOwnerId" [(ngModel)]="form.productOwnerId">
+          <option value="">Aucun</option>
+          @for (employee of availableEmployees(form.productOwnerId); track employee.id) {
+            <option [value]="employee.id">{{ employeeLabel(employee) }}</option>
+          }
+        </select>
+      </label>
+
+      <div class="span-2 team-list">
+        @for (member of form.team; track $index; let index = $index) {
+          <div class="team-row">
+            <label class="field">
+              <span>Membre {{ index + 1 }}</span>
+              <select [name]="'member-' + index" [(ngModel)]="member.employeeId">
+                <option value="">Choisir un employé…</option>
+                @for (employee of availableEmployees(member.employeeId); track employee.id) {
+                  <option [value]="employee.id">{{ employeeLabel(employee) }}</option>
+                }
+              </select>
+            </label>
+            <label class="field">
+              <span>Rôle</span>
+              <select [name]="'member-role-' + index" [(ngModel)]="member.role">
+                @for (role of teamRoles; track role) {
+                  <option [value]="role">{{ roleLabels[role] }}</option>
+                }
+              </select>
+            </label>
+            <button class="icon-button danger" type="button" (click)="removeTeamMember(index)" [attr.aria-label]="'Retirer le membre ' + (index + 1)" title="Retirer">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
+          </div>
+        }
+        <button class="button button-secondary add-member" type="button" (click)="addTeamMember()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Ajouter un membre
+        </button>
+      </div>
+    </div>
+
+    <footer class="dialog-footer">
+      <button class="button button-secondary" type="button" (click)="closeFormDialog()">Annuler</button>
+      <button class="button button-primary" type="submit" [disabled]="saving()">
+        {{ saving() ? 'Enregistrement…' : editingId() ? 'Enregistrer' : 'Créer le projet' }}
+      </button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog #archiveDialog class="project-dialog archive-dialog" aria-labelledby="archive-dialog-title">
+  <form class="dialog-card" (ngSubmit)="confirmArchive()">
+    <header class="dialog-heading">
+      <div>
+        <p class="section-kicker">Archivage</p>
+        <h2 id="archive-dialog-title">Archiver « {{ archiving()?.name }} » ?</h2>
+      </div>
+      <button class="icon-button" type="button" (click)="closeArchiveDialog()" aria-label="Fermer la fenêtre" title="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+    @if (dialogError()) {
+      <div class="notice notice-error" role="alert">{{ dialogError() }}</div>
+    }
+    <p class="muted">Le projet disparaîtra des listes. Vous pourrez le restaurer depuis « Voir les projets archivés ».</p>
+    <label class="field">
+      <span>Motif *</span>
+      <textarea name="reason" [(ngModel)]="archiveReason" required minlength="3" maxlength="500"></textarea>
+    </label>
+    <footer class="dialog-footer">
+      <button class="button button-secondary" type="button" (click)="closeArchiveDialog()">Annuler</button>
+      <button class="button button-danger" type="submit" [disabled]="saving()">Archiver</button>
+    </footer>
+  </form>
+</dialog>

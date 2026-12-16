@@ -54,6 +54,26 @@ export const routes: Routes = [
         import('./features/legal/legal.component').then((module) => module.LegalComponent),
     },
   ]),
+  sectionRoute('projects', [
+    {
+      label: 'Dashboard projet',
+      path: 'dashboard',
+      permission: 'project.read',
+      loadComponent: () =>
+        import('./features/projects/dashboard/project-dashboard.component').then(
+          (module) => module.ProjectDashboardComponent,
+        ),
+    },
+    {
+      label: 'Liste des projets',
+      path: 'list',
+      permission: 'project.read',
+      loadComponent: () =>
+        import('./features/projects/list/project-list.component').then(
+          (module) => module.ProjectListComponent,
+        ),
+    },
+  ]),
   { path: 'leaves', redirectTo: 'requests/leaves', pathMatch: 'full' },
   { path: 'certificates', redirectTo: 'requests/certificates', pathMatch: 'full' },
   { path: 'payroll', redirectTo: 'administration/payroll', pathMatch: 'full' },

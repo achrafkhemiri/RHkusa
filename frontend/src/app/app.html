@@ -35,6 +35,12 @@
             Gestion des demandes
           </a>
         }
+        @if (hasPermission('project.read')) {
+          <a routerLink="/projects" routerLinkActive="active">
+            <span class="nav-icon">◫</span>
+            Projets
+          </a>
+        }
         @if (hasPermission('payroll.read') || hasPermission('accounting.read') || hasPermission('legal.read')) {
           <a routerLink="/administration" routerLinkActive="active">
             <span class="nav-icon">€</span>

@@ -103,6 +103,19 @@ enum LegalDeadlineStatus {
   CANCELLED
 }
 
+enum ProjectStatus {
+  SCHEDULED
+  ACTIVE
+  CLOSED
+}
+
+enum ProjectRole {
+  SCRUM_MASTER
+  PRODUCT_OWNER
+  DEVELOPER
+  TESTER
+}
+
 model User {
   id                     String              @id @default(uuid()) @map("_id")
   email                  String              @unique
@@ -129,6 +142,7 @@ model User {
   createdLegalRecords    LegalRecord[]       @relation("LegalRecordCreator")
   uploadedLegalDocuments LegalDocument[]     @relation("LegalDocumentUploader")
   createdLegalDeadlines  LegalDeadline[]     @relation("LegalDeadlineCreator")
+  createdProjects        Project[]           @relation("ProjectCreator")
   createdAt              DateTime            @default(now())
   updatedAt              DateTime            @updatedAt
 }
@@ -173,56 +187,57 @@ model RolePermission {
 }
 
 model Employee {
-  id              String                  @id @default(uuid()) @map("_id")
-  employeeNumber  String                  @unique
+  id                 String                  @id @default(uuid()) @map("_id")
+  employeeNumber     String                  @unique
   // ── Informations personnelles ──
-  firstName       String
-  lastName        String
-  birthDate       DateTime?
-  cin             String?
-  email           String?
-  phone           String?
-  address         String?
-  status          EmployeeStatus          @default(ACTIVE)
+  firstName          String
+  lastName           String
+  birthDate          DateTime?
+  cin                String?
+  email              String?
+  phone              String?
+  address            String?
+  status             EmployeeStatus          @default(ACTIVE)
   // ── Formation ──
-  degreeLevelId   String?
-  degreeNameId    String?
-  institutionId   String?
+  degreeLevelId      String?
+  degreeNameId       String?
+  institutionId      String?
   // ── Compétences ──
-  skillDomainId   String?
+  skillDomainId      String?
   // ── Informations professionnelles ──
-  hiredAt         DateTime?
-  experienceId    String?
-  contractTypeId  String?
-  qualificationId String?
-  userId          String?                 @unique
+  hiredAt            DateTime?
+  experienceId       String?
+  contractTypeId     String?
+  qualificationId    String?
+  userId             String?                 @unique
   // ── Affectation : entreprise > branche (facultative) > département > équipe ──
-  companyId       String?
-  branchId        String?
-  departmentId    String?
-  teamId          String?
-  user            User?                   @relation(fields: [userId], references: [id])
-  degreeLevel     DegreeLevel?            @relation(fields: [degreeLevelId], references: [id])
-  degreeName      DegreeName?             @relation(fields: [degreeNameId], references: [id])
-  institution     Institution?            @relation(fields: [institutionId], references: [id])
-  skillDomain     SkillDomain?            @relation(fields: [skillDomainId], references: [id])
-  experience      Experience?             @relation(fields: [experienceId], references: [id])
-  contractType    ContractType?           @relation(fields: [contractTypeId], references: [id])
-  qualification   Qualification?          @relation(fields: [qualificationId], references: [id])
-  company         Company?                @relation(fields: [companyId], references: [id])
-  branch          Branch?                 @relation(fields: [branchId], references: [id])
-  department      Department?             @relation(fields: [departmentId], references: [id])
-  team            Team?                   @relation(fields: [teamId], references: [id])
-  skillCategories EmployeeSkillCategory[]
-  leaveRequests   LeaveRequest[]
-  leaveBalances   LeaveBalance[]
-  contracts       EmploymentContract[]
-  documents       EmployeeDocument[]
-  history         EmployeeHistory[]
-  salarySettings  SalarySetting[]
-  payrollEntries  PayrollEntry[]
-  createdAt       DateTime                @default(now())
-  updatedAt       DateTime                @updatedAt
+  companyId          String?
+  branchId           String?
+  departmentId       String?
+  teamId             String?
+  user               User?                   @relation(fields: [userId], references: [id])
+  degreeLevel        DegreeLevel?            @relation(fields: [degreeLevelId], references: [id])
+  degreeName         DegreeName?             @relation(fields: [degreeNameId], references: [id])
+  institution        Institution?            @relation(fields: [institutionId], references: [id])
+  skillDomain        SkillDomain?            @relation(fields: [skillDomainId], references: [id])
+  experience         Experience?             @relation(fields: [experienceId], references: [id])
+  contractType       ContractType?           @relation(fields: [contractTypeId], references: [id])
+  qualification      Qualification?          @relation(fields: [qualificationId], references: [id])
+  company            Company?                @relation(fields: [companyId], references: [id])
+  branch             Branch?                 @relation(fields: [branchId], references: [id])
+  department         Department?             @relation(fields: [departmentId], references: [id])
+  team               Team?                   @relation(fields: [teamId], references: [id])
+  skillCategories    EmployeeSkillCategory[]
+  leaveRequests      LeaveRequest[]
+  leaveBalances      LeaveBalance[]
+  contracts          EmploymentContract[]
+  documents          EmployeeDocument[]
+  history            EmployeeHistory[]
+  salarySettings     SalarySetting[]
+  payrollEntries     PayrollEntry[]
+  projectMemberships ProjectMember[]
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
 }
 
 model Company {
@@ -246,6 +261,7 @@ model Branch {
   company     Company      @relation(fields: [companyId], references: [id])
   departments Department[]
   employees   Employee[]
+  projects    Project[]
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
@@ -262,6 +278,7 @@ model Department {
   branch    Branch?    @relation(fields: [branchId], references: [id])
   teams     Team[]
   employees Employee[]
+  projects  Project[]
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
 
@@ -370,6 +387,7 @@ model Team {
   departmentId String
   department   Department @relation(fields: [departmentId], references: [id])
   employees    Employee[]
+  projects     Project[]
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
@@ -728,4 +746,46 @@ model LegalDeadline {
   updatedAt   DateTime            @updatedAt
 
   @@index([status, dueDate])
+}
+
+// ── Projets (repris de kusa-erp, sans sprints ni stories) ──
+model Project {
+  id                  String          @id @default(uuid()) @map("_id")
+  name                String          @unique
+  description         String?
+  status              ProjectStatus   @default(SCHEDULED)
+  startDate           DateTime
+  endDate             DateTime
+  // Durée d'un sprint en semaines
+  sprintDurationWeeks Int             @default(2)
+  isArchived          Boolean         @default(false)
+  archivedReason      String?
+  archivedAt          DateTime?
+  branchId            String?
+  departmentId        String?
+  teamId              String?
+  createdById         String
+  branch              Branch?         @relation(fields: [branchId], references: [id])
+  department          Department?     @relation(fields: [departmentId], references: [id])
+  team                Team?           @relation(fields: [teamId], references: [id])
+  createdBy           User            @relation("ProjectCreator", fields: [createdById], references: [id])
+  members             ProjectMember[]
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@index([isArchived, status])
+}
+
+// Un employé dans un projet, avec son rôle (un seul Scrum Master et un seul Product Owner par projet)
+model ProjectMember {
+  id         String      @id @default(uuid()) @map("_id")
+  projectId  String
+  employeeId String
+  role       ProjectRole
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employee   Employee    @relation(fields: [employeeId], references: [id])
+  createdAt  DateTime    @default(now())
+
+  @@unique([projectId, employeeId])
+  @@index([employeeId])
 }
