@@ -7,8 +7,13 @@ import { API_URL } from '../api';
 export interface Company {
   id: string;
   name: string;
+  /** Matricule fiscal normalisé (ex. 1234567A/A/M/000). */
+  taxId?: string | null;
   address?: string | null;
   phone?: string | null;
+  /** Le logo se lit avec getCompanyLogo (requête authentifiée). */
+  hasLogo?: boolean;
+  logoUpdatedAt?: string | null;
 }
 
 export interface Branch {
@@ -59,6 +64,7 @@ export interface OrganizationChart {
 
 export interface CompanyPayload {
   name: string;
+  taxId: string;
   address?: string | null;
   phone?: string | null;
 }
@@ -119,6 +125,20 @@ export class OrganizationApiService {
 
   updateTeam(id: string, payload: { name: string }): Observable<Team> {
     return this.http.patch<Team>(`${this.baseUrl}/teams/${id}`, payload);
+  }
+
+  uploadCompanyLogo(id: string, file: File): Observable<Company> {
+    const body = new FormData();
+    body.append('file', file);
+    return this.http.post<Company>(`${this.baseUrl}/companies/${id}/logo`, body);
+  }
+
+  deleteCompanyLogo(id: string): Observable<Company> {
+    return this.http.delete<Company>(`${this.baseUrl}/companies/${id}/logo`);
+  }
+
+  getCompanyLogo(id: string): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/companies/${id}/logo`, { responseType: 'blob' });
   }
 
   deleteCompany(id: string): Observable<unknown> {

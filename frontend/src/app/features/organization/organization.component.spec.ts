@@ -12,7 +12,9 @@ const BASE = `${API_URL}/organization`;
 
 function chart(): OrganizationChart {
   return {
-    companies: [{ id: 'co-kusa', name: 'Kusa', address: 'Tunis', phone: null }],
+    companies: [
+      { id: 'co-kusa', name: 'Kusa', taxId: '1234567A/A/M/000', address: 'Tunis', phone: null },
+    ],
     branches: [
       { id: 'br-sfax', name: 'Sfax', companyId: 'co-kusa', company: { id: 'co-kusa', name: 'Kusa' } },
     ],
@@ -143,14 +145,48 @@ describe('OrganizationComponent', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('.code-chip')).toBeNull();
   });
 
-  it('crée une entreprise avec son nom (sans code)', () => {
+  it('crée une entreprise avec son nom et son matricule fiscal', () => {
     component.openCreate('company');
-    component.entityForm.patchValue({ name: '  Kusa Group ', phone: '+216 70 000 000' });
+    component.entityForm.patchValue({
+      name: '  Kusa Group ',
+      taxId: ' 7654321B/A/M/000 ',
+      phone: '+216 70 000 000',
+    });
     component.saveEntity();
 
     const request = http.expectOne(`${BASE}/companies`);
     expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({ name: 'Kusa Group', address: null, phone: '+216 70 000 000' });
+    expect(request.request.body).toEqual({
+      name: 'Kusa Group',
+      taxId: '7654321B/A/M/000',
+      address: null,
+      phone: '+216 70 000 000',
+    });
+  });
+
+  it('exige un matricule fiscal valide à la création, sans appeler l’API', () => {
+    component.openCreate('company');
+    component.entityForm.patchValue({ name: 'Kusa Group' });
+    component.saveEntity();
+    expect(component.dialogError()).toContain('matricule fiscal');
+
+    component.entityForm.patchValue({ taxId: '12345' });
+    component.saveEntity();
+    expect(component.dialogError()).toContain('invalide');
+    http.expectNone(`${BASE}/companies`);
+  });
+
+  it('affiche chaque entreprise sous forme de carte avec son matricule et sa taille', () => {
+    expect(text('.company-card h3')).toEqual(['Kusa']);
+    expect(text('.company-card .tax-chip')).toEqual(['MF 1234567A/A/M/000']);
+    expect(text('.company-stats strong')).toEqual(['1', '2', '1', '3']);
+  });
+
+  it('filtre les entreprises par nom ou matricule (sans accents ni casse)', () => {
+    component.companySearch.set('1234567a');
+    expect(component.filteredCompanyCards().length).toBe(1);
+    component.companySearch.set('inconnue');
+    expect(component.filteredCompanyCards().length).toBe(0);
   });
 
   it('crée un département directement sous l’entreprise (sans branche)', () => {

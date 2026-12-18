@@ -34,13 +34,81 @@
     <article class="summary-card"><span class="summary-icon icon-rose" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" /><path d="M3 20v-1.5A4.5 4.5 0 0 1 7.5 14h3a4.5 4.5 0 0 1 4.5 4.5V20m2-11a3.5 3.5 0 0 1 0 6.8M20 20v-1.5a4 4 0 0 0-2.5-3.7" /></svg></span><div class="summary-content"><span class="summary-label">Employés placés</span><strong>{{ loading() ? '—' : assignedCount() + ' / ' + employees().length }}</strong></div></article>
   </section>
 
-  <section class="content-card tree-card">
+  @if (companies().length > 0) {
+    <section class="content-card companies-card" aria-labelledby="companies-title">
+      <header class="section-heading">
+        <div>
+          <p class="section-kicker">Vue d’ensemble</p>
+          <h2 id="companies-title">Entreprises</h2>
+          <p>Toutes les entreprises du groupe, avec leur matricule fiscal et leur taille.</p>
+        </div>
+        <label class="search-field company-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
+          <span class="visually-hidden">Rechercher une entreprise</span>
+          <input type="search" placeholder="Nom, matricule fiscal, adresse…" [value]="companySearch()" (input)="onCompanySearch($event)" />
+        </label>
+      </header>
+
+      <div class="company-grid">
+        @for (card of filteredCompanyCards(); track card.company.id) {
+          <article class="company-card" [class.is-selected]="selectedCompany()?.id === card.company.id">
+            <div class="company-identity">
+              @if (logoUrls()[card.company.id]; as logo) {
+                <img class="company-logo" [src]="logo" [alt]="'Logo de ' + card.company.name" />
+              } @else {
+                <span class="company-logo company-initials" aria-hidden="true">{{ companyInitials(card.company.name) }}</span>
+              }
+              <div class="company-title">
+                <h3>{{ card.company.name }}</h3>
+                @if (card.company.taxId) {
+                  <span class="tax-chip" title="Matricule fiscal">MF {{ card.company.taxId }}</span>
+                } @else {
+                  <span class="tax-chip tax-missing">Matricule fiscal non renseigné</span>
+                }
+              </div>
+            </div>
+
+            <dl class="company-details">
+              <div><dt>Adresse</dt><dd>{{ card.company.address || '—' }}</dd></div>
+              <div><dt>Téléphone</dt><dd>{{ card.company.phone || '—' }}</dd></div>
+            </dl>
+
+            <ul class="company-stats" aria-label="Taille de l’entreprise">
+              <li><strong>{{ card.branches }}</strong><span>Branches</span></li>
+              <li><strong>{{ card.departments }}</strong><span>Départements</span></li>
+              <li><strong>{{ card.teams }}</strong><span>Équipes</span></li>
+              <li><strong>{{ card.employees }}</strong><span>Employés</span></li>
+            </ul>
+
+            <footer class="company-actions">
+              <button class="button button-outline button-small" type="button" (click)="showOrgChart(card.company)">Voir l’organigramme</button>
+              @if (canManage()) {
+                <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'company', item: card.company, name: card.company.name }" />
+              }
+            </footer>
+          </article>
+        } @empty {
+          <p class="org-empty">Aucune entreprise ne correspond à « {{ companySearch() }} ».</p>
+        }
+      </div>
+    </section>
+  }
+
+  <section class="content-card tree-card" id="org-chart">
     <header class="section-heading">
       <div>
         <p class="section-kicker">Vue hiérarchique</p>
-        <h2>Organigramme</h2>
-        <p>Ajoutez entreprises, branches, départements et équipes avec les boutons « + » ; les employés apparaissent seuls sous leur équipe.</p>
+        <h2>Organigramme{{ selectedCompany() ? ' — ' + selectedCompany()!.name : '' }}</h2>
+        <p>Ajoutez branches, départements et équipes avec les boutons « + » ; les employés apparaissent seuls sous leur équipe.</p>
       </div>
+      @if (companies().length > 1) {
+        <div class="field company-select">
+          <label for="org-company">Entreprise affichée</label>
+          <select class="field-control" id="org-company" [value]="selectedCompany()?.id ?? ''" (change)="selectCompany($any($event.target).value)">
+            @for (company of companies(); track company.id) { <option [value]="company.id">{{ company.name }}</option> }
+          </select>
+        </div>
+      }
     </header>
     <ol class="level-legend" aria-label="Niveaux de la hiérarchie">
       <li><span class="level-dot level-company"></span>Entreprise</li>
@@ -63,15 +131,19 @@
       </div>
     } @else {
       <div class="org-tree">
-        @for (company of companies(); track company.id) {
+        @if (selectedCompany(); as company) {
           <article class="org-company">
             <div class="node node-company">
-              <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20h16M6 20V7l6-3 6 3v13M9 9h.01M15 9h.01M9 12h.01M15 12h.01M10 20v-4h4v4" /></svg></span>
+              @if (logoUrls()[company.id]; as logo) {
+                <img class="node-icon node-logo" [src]="logo" alt="" />
+              } @else {
+                <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20h16M6 20V7l6-3 6 3v13M9 9h.01M15 9h.01M9 12h.01M15 12h.01M10 20v-4h4v4" /></svg></span>
+              }
               <div class="node-copy">
                 <span class="node-kind">Entreprise</span>
                 <strong>{{ company.name }}</strong>
-                @if (company.address || company.phone) {
-                  <small>{{ company.address }}{{ company.address && company.phone ? ' · ' : '' }}{{ company.phone }}</small>
+                @if (company.taxId || company.address || company.phone) {
+                  <small>{{ company.taxId ? 'MF ' + company.taxId : '' }}{{ company.taxId && (company.address || company.phone) ? ' · ' : '' }}{{ company.address }}{{ company.address && company.phone ? ' · ' : '' }}{{ company.phone }}</small>
                 }
               </div>
               @if (canManage()) {
@@ -198,10 +270,37 @@
                 </select>
               </div>
             }
+            @if (state.kind === 'company') {
+              <div class="logo-picker">
+                @if (dialogLogoUrl(state); as logo) {
+                  <img class="company-logo" [src]="logo" alt="Aperçu du logo" />
+                } @else {
+                  <span class="company-logo company-initials" aria-hidden="true">{{ entityForm.controls.name.value.trim() ? companyInitials(entityForm.controls.name.value) : 'Logo' }}</span>
+                }
+                <div class="logo-picker-copy">
+                  <span class="logo-picker-label">Logo <span>(facultatif)</span></span>
+                  <span class="field-hint">PNG, JPEG ou WebP, 2 Mo maximum.</span>
+                  <div class="logo-picker-actions">
+                    <label class="button button-outline button-small" for="entity-logo">{{ dialogLogoUrl(state) ? 'Changer' : 'Choisir une image' }}</label>
+                    <input class="visually-hidden" id="entity-logo" type="file" accept="image/png,image/jpeg,image/webp" (change)="onLogoSelected($event)" />
+                    @if (dialogLogoUrl(state)) {
+                      <button class="button button-quiet button-small" type="button" (click)="removeDialogLogo()">Retirer</button>
+                    }
+                  </div>
+                </div>
+              </div>
+            }
             <div class="field">
               <label for="entity-name">Nom</label>
               <input class="field-control" id="entity-name" formControlName="name" maxlength="120" [placeholder]="state.kind === 'company' ? 'Ex. Kusa' : state.kind === 'branch' ? 'Ex. Agence de Tunis' : state.kind === 'department' ? 'Ex. Finance' : 'Ex. Paie'" />
             </div>
+            @if (state.kind === 'company') {
+              <div class="field">
+                <label for="entity-tax-id">Matricule fiscal @if (state.mode === 'create') { <span>(obligatoire)</span> }</label>
+                <input class="field-control" id="entity-tax-id" formControlName="taxId" maxlength="30" placeholder="1234567A/A/M/000" autocomplete="off" />
+                <span class="field-hint">7 chiffres et une lettre clé, puis code TVA / catégorie / établissement.</span>
+              </div>
+            }
             @if (state.kind === 'company' || state.kind === 'branch') {
               <div class="field">
                 <label for="entity-address">Adresse <span>(facultative)</span></label>

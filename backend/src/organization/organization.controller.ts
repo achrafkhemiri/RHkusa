@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -7,8 +8,15 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Res,
+  StreamableFile,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
+import { createReadStream } from 'node:fs';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
@@ -22,7 +30,10 @@ import {
   UpdateDepartmentDto,
   UpdateTeamDto,
 } from './dto/organization.dto';
-import { OrganizationService } from './organization.service';
+import { LogoUpload, OrganizationService } from './organization.service';
+
+const MAX_LOGO_SIZE = 2 * 1024 * 1024;
+const LOGO_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 @Controller('organization')
 @UseGuards(AccessTokenGuard, PermissionsGuard)
@@ -39,6 +50,54 @@ export class OrganizationController {
   @RequirePermissions('organization.manage')
   createCompany(@Body() dto: CreateCompanyDto) {
     return this.organizationService.createCompany(dto);
+  }
+
+  @Post('companies/:id/logo')
+  @RequirePermissions('organization.manage')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_LOGO_SIZE, files: 1 },
+      fileFilter: (_request, file, callback) => {
+        if (!LOGO_MIME_TYPES.has(file.mimetype)) {
+          callback(
+            new BadRequestException(
+              'Le logo doit être une image PNG, JPEG ou WebP de 2 Mo maximum.',
+            ),
+            false,
+          );
+          return;
+        }
+        callback(null, true);
+      },
+    }),
+  )
+  uploadCompanyLogo(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @UploadedFile() file: LogoUpload | undefined,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Choisissez une image pour le logo.');
+    }
+    return this.organizationService.setCompanyLogo(id, file);
+  }
+
+  @Delete('companies/:id/logo')
+  @RequirePermissions('organization.manage')
+  removeCompanyLogo(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.organizationService.removeCompanyLogo(id);
+  }
+
+  @Get('companies/:id/logo')
+  @RequirePermissions('organization.read')
+  async companyLogo(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    const logo = await this.organizationService.companyLogoFile(id);
+    response.setHeader('Content-Type', logo.mimeType);
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cache-Control', 'private, max-age=300');
+    return new StreamableFile(createReadStream(logo.path));
   }
 
   @Post('branches')

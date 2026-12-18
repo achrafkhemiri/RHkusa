@@ -82,6 +82,59 @@ svg { fill: none; height: 1.1rem; stroke: currentColor; stroke-linecap: round; s
 .error { background: #fff6f5; border-color: #f3d2ce; color: #9b332d; }
 .success { background: #f1fbf6; border-color: #bfe6d0; color: #17603f; }
 
+// ─── Entreprises (cartes) ──────────────────────────────────────────────────
+.company-search { flex: 0 1 22rem; margin: 0; min-width: 14rem; }
+.company-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); }
+.company-grid > .org-empty { grid-column: 1 / -1; }
+.company-card {
+  background: #fff; border: 1px solid #e4e9f2; border-radius: 0.95rem; display: grid; gap: 0.95rem;
+  padding: 1.05rem 1.1rem; transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.company-card:hover { border-color: #cdd7ea; box-shadow: 0 10px 26px rgb(23 35 61 / 6%); }
+.company-card.is-selected { border-color: #9fb3ec; box-shadow: 0 0 0 3px rgb(71 105 231 / 10%); }
+.company-identity { align-items: center; display: flex; gap: 0.85rem; min-width: 0; }
+.company-logo {
+  background: #fff; border: 1px solid #e4e9f2; border-radius: 0.8rem; flex: 0 0 auto; height: 3.4rem;
+  object-fit: contain; padding: 0.25rem; width: 3.4rem;
+}
+.company-initials {
+  align-items: center; background: linear-gradient(135deg, #e6ecff, #f2edff); border-color: transparent; color: #3d5fce;
+  display: inline-flex; font-size: 1.05rem; font-weight: 780; justify-content: center; letter-spacing: 0.02em;
+}
+.company-title { display: grid; gap: 0.35rem; justify-items: start; min-width: 0; }
+.company-title h3 { color: #1a2740; font-size: 1.02rem; font-weight: 740; margin: 0; overflow-wrap: anywhere; }
+.tax-chip {
+  background: #f1f4fa; border-radius: 999px; color: #34425d; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.72rem; font-weight: 650; padding: 0.15rem 0.55rem;
+}
+.tax-missing { background: #fff5e7; color: #a26414; font-family: inherit; }
+.company-details { display: grid; gap: 0.4rem; margin: 0; }
+.company-details div { display: grid; gap: 0.6rem; grid-template-columns: 5.5rem minmax(0, 1fr); }
+.company-details dt { color: #8a95a8; font-size: 0.74rem; font-weight: 650; }
+.company-details dd { color: #34425d; font-size: 0.8rem; margin: 0; overflow-wrap: anywhere; }
+.company-stats {
+  background: #f8faff; border: 1px solid #edf1f8; border-radius: 0.75rem; display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0.55rem 0.3rem;
+}
+.company-stats li { display: grid; justify-items: center; min-width: 0; }
+.company-stats li + li { border-left: 1px solid #e6ebf4; }
+.company-stats strong { color: #1b2943; font-size: 1.1rem; font-weight: 760; }
+.company-stats span { color: #7a879d; font-size: 0.66rem; font-weight: 620; }
+.company-actions { align-items: center; display: flex; gap: 0.4rem; }
+.company-actions .button { margin-right: auto; }
+.company-select { min-width: 14rem; }
+
+// ─── Logo dans la fenêtre ───────────────────────────────────────────────────
+.logo-picker { align-items: center; background: #f8faff; border: 1px dashed #d3dcec; border-radius: 0.8rem; display: flex; gap: 0.9rem; padding: 0.75rem; }
+.logo-picker .company-logo { font-size: 0.8rem; height: 4rem; width: 4rem; }
+.logo-picker-copy { display: grid; gap: 0.3rem; min-width: 0; }
+.logo-picker-label { color: #34425d; font-size: 0.78rem; font-weight: 680; }
+.logo-picker-label span { color: #8a95a8; font-weight: 500; }
+.logo-picker-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.15rem; }
+.logo-picker-actions label.button { cursor: pointer; }
+.logo-picker-actions:has(input:focus-visible) label.button { outline: 3px solid rgb(71 105 231 / 25%); outline-offset: 2px; }
+.node-logo { background: #fff; border: 1px solid #dfe6fa; object-fit: contain; padding: 0.1rem; }
+
 // ─── Légende des niveaux (une couleur par niveau) ──────────────────────────
 .level-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; list-style: none; margin: 0 0 1.1rem; padding: 0; }
 .level-legend li { align-items: center; color: #526078; display: inline-flex; font-size: 0.78rem; font-weight: 620; gap: 0.4rem; }
@@ -202,4 +255,5 @@ td { color: #43506a; font-size: 0.83rem; }
   .node-actions { margin-left: 0; width: 100%; }
   .form-grid { grid-template-columns: 1fr; }
   .section-heading { flex-direction: column; }
+  .company-search, .company-select { flex-basis: auto; min-width: 0; width: 100%; }
 }

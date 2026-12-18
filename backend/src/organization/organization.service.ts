@@ -5,6 +5,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateBranchDto,
@@ -16,6 +19,7 @@ import {
   UpdateDepartmentDto,
   UpdateTeamDto,
 } from './dto/organization.dto';
+import { normalizeTaxId, taxIdRoot } from './tax-id';
 
 const branchInclude = {
   company: { select: { id: true, name: true } },
@@ -67,8 +71,53 @@ function sameName(a: string, b: string): boolean {
  * Les employés remplissent l'organigramme automatiquement : leur fiche (entreprise,
  * branche, département, équipe) détermine où ils apparaissent.
  */
+const MAX_LOGO_SIZE = 2 * 1024 * 1024;
+const LOGO_FORMATS = new Map([
+  ['image/png', '.png'],
+  ['image/jpeg', '.jpg'],
+  ['image/webp', '.webp'],
+]);
+
+export type LogoUpload = {
+  buffer: Buffer;
+  mimetype: string;
+  size: number;
+};
+
+/** Vérifie que le contenu correspond bien au type annoncé (PNG, JPEG ou WebP). */
+function validLogoSignature(file: LogoUpload): boolean {
+  const bytes = file.buffer;
+  if (!bytes?.length || bytes.length !== file.size) return false;
+  if (file.mimetype === 'image/png') {
+    return bytes
+      .subarray(0, 8)
+      .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  }
+  if (file.mimetype === 'image/jpeg') {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  return (
+    bytes.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    bytes.subarray(8, 12).toString('ascii') === 'WEBP'
+  );
+}
+
+/** L'emplacement du fichier reste côté serveur ; le client sait seulement s'il y a un logo. */
+function presentCompany<
+  T extends { logoStorageKey: string | null; logoMimeType: string | null },
+>(company: T) {
+  const { logoStorageKey, logoMimeType, ...rest } = company;
+  return { ...rest, hasLogo: Boolean(logoStorageKey && logoMimeType) };
+}
+
 @Injectable()
 export class OrganizationService {
+  private readonly logosDirectory = join(
+    process.cwd(),
+    'storage',
+    'company-logos',
+  );
+
   constructor(private readonly prisma: PrismaService) {}
 
   async orgChart() {
@@ -93,20 +142,31 @@ export class OrganizationService {
         }),
       ]);
 
-    return { companies, branches, departments, teams, employees };
+    return {
+      companies: companies.map(presentCompany),
+      branches,
+      departments,
+      teams,
+      employees,
+    };
   }
 
   // ─── Création ───────────────────────────────────────────────────────────────
 
   async createCompany(dto: CreateCompanyDto) {
     await this.assertCompanyNameFree(dto.name);
-    return this.prisma.company.create({
-      data: {
-        name: dto.name,
-        address: dto.address ?? null,
-        phone: dto.phone ?? null,
-      },
-    });
+    const taxId = normalizeTaxId(dto.taxId);
+    await this.assertTaxIdFree(taxId);
+    return presentCompany(
+      await this.prisma.company.create({
+        data: {
+          name: dto.name,
+          taxId,
+          address: dto.address ?? null,
+          phone: dto.phone ?? null,
+        },
+      }),
+    );
   }
 
   async createBranch(dto: CreateBranchDto) {
@@ -162,14 +222,22 @@ export class OrganizationService {
     if (dto.name !== undefined) {
       await this.assertCompanyNameFree(dto.name, id);
     }
-    return this.prisma.company.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.address !== undefined ? { address: dto.address } : {}),
-        ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
-      },
-    });
+    const taxId =
+      dto.taxId !== undefined ? normalizeTaxId(dto.taxId) : undefined;
+    if (taxId) {
+      await this.assertTaxIdFree(taxId, id);
+    }
+    return presentCompany(
+      await this.prisma.company.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name } : {}),
+          ...(taxId ? { taxId } : {}),
+          ...(dto.address !== undefined ? { address: dto.address } : {}),
+          ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
+        },
+      }),
+    );
   }
 
   async updateBranch(id: string, dto: UpdateBranchDto) {
@@ -253,7 +321,84 @@ export class OrganizationService {
         'Des employés sont encore rattachés à cette entreprise.',
       );
     }
-    return this.prisma.company.delete({ where: { id } });
+    const company = await this.prisma.company.delete({ where: { id } });
+    await this.removeLogoFile(company.logoStorageKey);
+    return presentCompany(company);
+  }
+
+  // ─── Logo de l'entreprise ───────────────────────────────────────────────────
+
+  async setCompanyLogo(id: string, file: LogoUpload) {
+    const company = await this.prisma.company.findUnique({
+      where: { id },
+      select: { logoStorageKey: true },
+    });
+    if (!company) {
+      throw new NotFoundException('Entreprise introuvable.');
+    }
+    const extension = LOGO_FORMATS.get(file.mimetype);
+    if (!extension || file.size > MAX_LOGO_SIZE || !validLogoSignature(file)) {
+      throw new BadRequestException(
+        'Le logo doit être une image PNG, JPEG ou WebP de 2 Mo maximum.',
+      );
+    }
+    const storageKey = `${randomUUID()}${extension}`;
+    await mkdir(this.logosDirectory, { recursive: true });
+    await writeFile(join(this.logosDirectory, storageKey), file.buffer, {
+      flag: 'wx',
+      mode: 0o600,
+    });
+    const updated = await this.prisma.company.update({
+      where: { id },
+      data: {
+        logoStorageKey: storageKey,
+        logoMimeType: file.mimetype,
+        logoUpdatedAt: new Date(),
+      },
+    });
+    await this.removeLogoFile(company.logoStorageKey);
+    return presentCompany(updated);
+  }
+
+  async removeCompanyLogo(id: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id },
+      select: { logoStorageKey: true },
+    });
+    if (!company) {
+      throw new NotFoundException('Entreprise introuvable.');
+    }
+    const updated = await this.prisma.company.update({
+      where: { id },
+      data: { logoStorageKey: null, logoMimeType: null, logoUpdatedAt: null },
+    });
+    await this.removeLogoFile(company.logoStorageKey);
+    return presentCompany(updated);
+  }
+
+  async companyLogoFile(
+    id: string,
+  ): Promise<{ path: string; mimeType: string }> {
+    const company = await this.prisma.company.findUnique({
+      where: { id },
+      select: { logoStorageKey: true, logoMimeType: true },
+    });
+    if (!company?.logoStorageKey || !company.logoMimeType) {
+      throw new NotFoundException('Cette entreprise n’a pas de logo.');
+    }
+    return {
+      path: join(this.logosDirectory, basename(company.logoStorageKey)),
+      mimeType: company.logoMimeType,
+    };
+  }
+
+  private async removeLogoFile(storageKey: string | null): Promise<void> {
+    if (!storageKey) return;
+    try {
+      await unlink(join(this.logosDirectory, basename(storageKey)));
+    } catch {
+      // Fichier déjà absent : rien à faire.
+    }
   }
 
   async deleteBranch(id: string) {
@@ -340,6 +485,25 @@ export class OrganizationService {
     });
     if (!department) {
       throw new NotFoundException('Département introuvable.');
+    }
+  }
+
+  /** Un matricule fiscal (identifiant unique : 7 chiffres + clé) ne désigne qu'une entreprise. */
+  private async assertTaxIdFree(taxId: string, exceptId?: string) {
+    const companies = await this.prisma.company.findMany({
+      where: { taxId: { not: null } },
+      select: { id: true, taxId: true },
+    });
+    const clash = companies.find(
+      (company) =>
+        company.id !== exceptId &&
+        company.taxId &&
+        taxIdRoot(company.taxId) === taxIdRoot(taxId),
+    );
+    if (clash) {
+      throw new ConflictException(
+        'Une entreprise utilise déjà ce matricule fiscal.',
+      );
     }
   }
 

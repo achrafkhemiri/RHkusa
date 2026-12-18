@@ -1,7 +1,17 @@
-import { NgTemplateOutlet } from '@angular/common';
-import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
+import {
+  Component,
+  ElementRef,
+  OnDestroy,
+  OnInit,
+  PLATFORM_ID,
+  ViewChild,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Observable } from 'rxjs';
+import { Observable, catchError, map, of, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { apiErrorMessage } from '../../core/http-error';
 import {
@@ -36,14 +46,33 @@ const KIND_LABELS: Record<EntityKind, { feminine: boolean; noun: string }> = {
 
 const NAME_VALIDATORS = [Validators.required, Validators.minLength(2), Validators.maxLength(120)];
 
+/** Matricule fiscal tunisien : 7 chiffres + lettre clé, puis éventuellement TVA / catégorie / établissement. */
+const TAX_ID = /^(\d{7})([A-HJ-NP-TV-Z])(?:([ABDNP])([MPCNE])(\d{3}))?$/;
+export function isValidTaxId(raw: string): boolean {
+  return TAX_ID.test(raw.toUpperCase().replace(/[\s./-]/g, ''));
+}
+
+const LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const MAX_LOGO_SIZE = 2 * 1024 * 1024;
+
+/** Carte d'une entreprise dans la vue « Entreprises ». */
+export interface CompanyCard {
+  company: Company;
+  branches: number;
+  departments: number;
+  teams: number;
+  employees: number;
+}
+
 @Component({
   selector: 'app-organization',
   imports: [NgTemplateOutlet, ReactiveFormsModule],
   templateUrl: './organization.component.html',
   styleUrl: './organization.component.scss',
 })
-export class OrganizationComponent implements OnInit {
+export class OrganizationComponent implements OnInit, OnDestroy {
   private readonly api = inject(OrganizationApiService);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   readonly auth = inject(AuthService);
   @ViewChild('entityDialog') private entityDialog?: ElementRef<HTMLDialogElement>;
 
@@ -59,12 +88,25 @@ export class OrganizationComponent implements OnInit {
   readonly dialogError = signal('');
   readonly entityDialogState = signal<EntityDialogState | null>(null);
 
+  /** Recherche dans la liste des entreprises (nom, matricule, adresse, téléphone). */
+  readonly companySearch = signal('');
+  /** Entreprise affichée dans l'organigramme (la première par défaut). */
+  readonly selectedCompanyId = signal<string | null>(null);
+  /** URL locales (blob) des logos, par entreprise. */
+  readonly logoUrls = signal<Record<string, string>>({});
+
+  /** Logo choisi dans la fenêtre : fichier à envoyer, aperçu, ou retrait demandé. */
+  readonly logoFile = signal<File | null>(null);
+  readonly logoPreview = signal<string | null>(null);
+  readonly logoRemoved = signal(false);
+
   readonly canManage = () => this.auth.hasPermission('organization.manage');
 
   readonly entityForm = new FormGroup({
     name: new FormControl('', { nonNullable: true, validators: NAME_VALIDATORS }),
     address: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(300)] }),
     phone: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(30)] }),
+    taxId: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(30)] }),
     branchId: new FormControl('', { nonNullable: true }),
   });
 
@@ -73,8 +115,44 @@ export class OrganizationComponent implements OnInit {
     () => this.employees().filter((employee) => Boolean(employee.departmentId)).length,
   );
 
+  readonly companyCards = computed<CompanyCard[]>(() => {
+    const departments = this.departments();
+    return this.companies().map((company) => {
+      const departmentIds = new Set(
+        departments.filter((item) => item.companyId === company.id).map((item) => item.id),
+      );
+      return {
+        company,
+        branches: this.branches().filter((item) => item.companyId === company.id).length,
+        departments: departmentIds.size,
+        teams: this.teams().filter((item) => departmentIds.has(item.departmentId)).length,
+        employees: this.employees().filter((item) => item.companyId === company.id).length,
+      };
+    });
+  });
+
+  readonly filteredCompanyCards = computed(() => {
+    const query = normalize(this.companySearch());
+    if (!query) return this.companyCards();
+    return this.companyCards().filter(({ company }) =>
+      [company.name, company.taxId, company.address, company.phone].some((value) =>
+        normalize(value ?? '').includes(query),
+      ),
+    );
+  });
+
+  readonly selectedCompany = computed<Company | null>(() => {
+    const companies = this.companies();
+    return companies.find((item) => item.id === this.selectedCompanyId()) ?? companies[0] ?? null;
+  });
+
   ngOnInit(): void {
     this.load();
+  }
+
+  ngOnDestroy(): void {
+    this.revokeLogoUrls();
+    this.setLogoPreview(null);
   }
 
   load(): void {
@@ -83,6 +161,7 @@ export class OrganizationComponent implements OnInit {
     this.api.getOrgChart().subscribe({
       next: (chart: OrganizationChart) => {
         this.companies.set(chart.companies);
+        this.loadLogos(chart.companies);
         this.branches.set(chart.branches);
         this.departments.set(chart.departments);
         this.teams.set(chart.teams);
@@ -94,6 +173,86 @@ export class OrganizationComponent implements OnInit {
         this.loading.set(false);
       },
     });
+  }
+
+  // ─── Entreprises ────────────────────────────────────────────────────────────
+
+  onCompanySearch(event: Event): void {
+    this.companySearch.set((event.target as HTMLInputElement).value);
+  }
+
+  selectCompany(id: string): void {
+    this.selectedCompanyId.set(id || null);
+  }
+
+  /** Affiche l'organigramme de l'entreprise et y fait défiler la page. */
+  showOrgChart(company: Company): void {
+    this.selectedCompanyId.set(company.id);
+    if (this.isBrowser) {
+      requestAnimationFrame(() =>
+        document.getElementById('org-chart')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      );
+    }
+  }
+
+  companyInitials(name: string): string {
+    const words = name.trim().split(/\s+/).filter(Boolean);
+    const letters = words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2);
+    return letters.toLocaleUpperCase();
+  }
+
+  /** Les logos sont protégés par le jeton : on les lit en blob puis on les affiche via une URL locale. */
+  private loadLogos(companies: Company[]): void {
+    this.revokeLogoUrls();
+    if (!this.isBrowser) return;
+    for (const company of companies.filter((item) => item.hasLogo)) {
+      this.api.getCompanyLogo(company.id).subscribe({
+        next: (blob) =>
+          this.logoUrls.update((urls) => ({ ...urls, [company.id]: URL.createObjectURL(blob) })),
+        error: () => undefined,
+      });
+    }
+  }
+
+  private revokeLogoUrls(): void {
+    for (const url of Object.values(this.logoUrls())) URL.revokeObjectURL(url);
+    this.logoUrls.set({});
+  }
+
+  // ─── Logo dans la fenêtre ───────────────────────────────────────────────────
+
+  onLogoSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    input.value = '';
+    if (!file) return;
+    if (!LOGO_TYPES.has(file.type) || file.size > MAX_LOGO_SIZE) {
+      this.dialogError.set('Le logo doit être une image PNG, JPEG ou WebP de 2 Mo maximum.');
+      return;
+    }
+    this.dialogError.set('');
+    this.logoFile.set(file);
+    this.logoRemoved.set(false);
+    this.setLogoPreview(URL.createObjectURL(file));
+  }
+
+  removeDialogLogo(): void {
+    this.logoFile.set(null);
+    this.logoRemoved.set(true);
+    this.setLogoPreview(null);
+  }
+
+  /** Aperçu affiché : nouveau fichier choisi, sinon logo actuel (sauf s'il est retiré). */
+  dialogLogoUrl(state: EntityDialogState): string | null {
+    if (this.logoPreview()) return this.logoPreview();
+    if (this.logoRemoved() || !state.id) return null;
+    return this.logoUrls()[state.id] ?? null;
+  }
+
+  private setLogoPreview(url: string | null): void {
+    const previous = this.logoPreview();
+    if (previous && this.isBrowser) URL.revokeObjectURL(previous);
+    this.logoPreview.set(url);
   }
 
   // ─── Arbre ──────────────────────────────────────────────────────────────────
@@ -153,6 +312,7 @@ export class OrganizationComponent implements OnInit {
       name: company.name,
       address: company.address ?? '',
       phone: company.phone ?? '',
+      taxId: company.taxId ?? '',
     });
   }
 
@@ -223,13 +383,44 @@ export class OrganizationComponent implements OnInit {
     }
     const value = this.entityForm.getRawValue();
     const name = value.name.trim();
+    const taxId = value.taxId.trim();
+    if (state.kind === 'company') {
+      if (!taxId && state.mode === 'create') {
+        this.dialogError.set('Saisissez le matricule fiscal de l’entreprise.');
+        return;
+      }
+      if (taxId && !isValidTaxId(taxId)) {
+        this.dialogError.set(
+          'Matricule fiscal invalide : 7 chiffres et une lettre clé, par exemple 1234567A/A/M/000.',
+        );
+        return;
+      }
+    }
     const optional = (text: string) => text.trim() || null;
+    let logoFailed = false;
     const request = this.entityRequest(state, {
       name,
+      taxId,
       address: optional(value.address),
       phone: optional(value.phone),
       branchId: value.branchId || null,
-    });
+    }).pipe(
+      switchMap((saved) => {
+        const logo = state.kind === 'company' ? this.logoRequest(saved as Company) : null;
+        if (!logo) return of(saved);
+        // L'entreprise est enregistrée même si l'envoi du logo échoue.
+        return logo.pipe(
+          map(() => saved),
+          catchError((error: unknown) => {
+            logoFailed = true;
+            this.error.set(
+              apiErrorMessage(error, 'L’entreprise est enregistrée, mais le logo n’a pas pu être envoyé.'),
+            );
+            return of(saved);
+          }),
+        );
+      }),
+    );
 
     this.saving.set(true);
     this.dialogError.set('');
@@ -238,6 +429,10 @@ export class OrganizationComponent implements OnInit {
         this.saving.set(false);
         this.closeEntityDialog();
         const { feminine, noun } = KIND_LABELS[state.kind];
+        if (logoFailed) {
+          this.load();
+          return;
+        }
         this.success.set(
           state.mode === 'edit'
             ? 'Les modifications ont été enregistrées.'
@@ -256,6 +451,7 @@ export class OrganizationComponent implements OnInit {
     state: EntityDialogState,
     value: {
       name: string;
+      taxId: string;
       address: string | null;
       phone: string | null;
       branchId: string | null;
@@ -264,8 +460,16 @@ export class OrganizationComponent implements OnInit {
     const id = state.mode === 'edit' ? state.id : undefined;
     switch (state.kind) {
       case 'company': {
-        const payload = { name: value.name, address: value.address, phone: value.phone };
-        return id ? this.api.updateCompany(id, payload) : this.api.createCompany(payload);
+        const payload = {
+          name: value.name,
+          taxId: value.taxId,
+          address: value.address,
+          phone: value.phone,
+        };
+        if (!id) return this.api.createCompany(payload);
+        // Un matricule laissé vide sur une ancienne entreprise n'est pas envoyé.
+        const { taxId, ...rest } = payload;
+        return this.api.updateCompany(id, taxId ? payload : rest);
       }
       case 'branch':
         return id
@@ -290,6 +494,14 @@ export class OrganizationComponent implements OnInit {
     }
   }
 
+  /** Envoi ou retrait du logo après l'enregistrement de l'entreprise. */
+  private logoRequest(company: Company): Observable<unknown> | null {
+    const file = this.logoFile();
+    if (file) return this.api.uploadCompanyLogo(company.id, file);
+    if (this.logoRemoved() && company.hasLogo) return this.api.deleteCompanyLogo(company.id);
+    return null;
+  }
+
   closeEntityDialog(): void {
     const dialog = this.entityDialog?.nativeElement;
     if (dialog?.open) dialog.close();
@@ -299,6 +511,13 @@ export class OrganizationComponent implements OnInit {
   onEntityDialogClosed(): void {
     this.entityDialogState.set(null);
     this.dialogError.set('');
+    this.resetDialogLogo();
+  }
+
+  private resetDialogLogo(): void {
+    this.logoFile.set(null);
+    this.logoRemoved.set(false);
+    this.setLogoPreview(null);
   }
 
   onDialogBackdropClick(event: MouseEvent): void {
@@ -310,8 +529,10 @@ export class OrganizationComponent implements OnInit {
       name: '',
       address: '',
       phone: '',
+      taxId: '',
       branchId: '',
     });
+    this.resetDialogLogo();
     this.entityDialogState.set(state);
     this.dialogError.set('');
     this.success.set('');
@@ -392,4 +613,13 @@ export class OrganizationComponent implements OnInit {
   initials(employee: { firstName: string; lastName: string }): string {
     return `${employee.firstName.charAt(0)}${employee.lastName.charAt(0)}`.toLocaleUpperCase();
   }
+}
+
+/** Comparaison de recherche sans casse ni accents. */
+function normalize(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase()
+    .trim();
 }

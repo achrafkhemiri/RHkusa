@@ -30,6 +30,12 @@ export class CreateCompanyDto {
   @MaxLength(120)
   name!: string;
 
+  /** Matricule fiscal ; format vérifié et normalisé par le service. */
+  @Transform(trim)
+  @IsString()
+  @MaxLength(30)
+  taxId!: string;
+
   @IsOptional()
   @Transform(trimOrNull)
   @IsString()
@@ -95,6 +101,12 @@ export class UpdateCompanyDto {
   @MinLength(2)
   @MaxLength(120)
   name?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(30)
+  taxId?: string;
 
   @IsOptional()
   @Transform(trimOrNull)

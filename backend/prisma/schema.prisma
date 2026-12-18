@@ -248,15 +248,21 @@ model Employee {
 }
 
 model Company {
-  id          String       @id @default(uuid()) @map("_id")
-  name        String
-  address     String?
-  phone       String?
-  branches    Branch[]
-  departments Department[]
-  employees   Employee[]
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id             String       @id @default(uuid()) @map("_id")
+  name           String
+  // Matricule fiscal (ex. 1234567A/A/M/000), unique quand il est renseigné (vérifié par le service)
+  taxId          String?
+  address        String?
+  phone          String?
+  // Logo stocké dans storage/company-logos
+  logoStorageKey String?
+  logoMimeType   String?
+  logoUpdatedAt  DateTime?
+  branches       Branch[]
+  departments    Department[]
+  employees      Employee[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 }
 
 /// Facultative : un département peut dépendre directement de l'entreprise.

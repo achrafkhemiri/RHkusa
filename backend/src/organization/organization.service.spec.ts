@@ -82,11 +82,62 @@ describe('OrganizationService', () => {
   });
 
   describe('création sans code', () => {
-    it('crée une entreprise avec son nom seulement', async () => {
-      await service.createCompany({ name: 'Kusa' });
-      expect(prismaMock.company.create).toHaveBeenCalledWith({
-        data: { name: 'Kusa', address: null, phone: null },
+    it('crée une entreprise avec son nom et son matricule fiscal normalisé', async () => {
+      await service.createCompany({
+        name: 'Kusa',
+        taxId: '1234567 a / a / m / 000',
       });
+      expect(prismaMock.company.create).toHaveBeenCalledWith({
+        data: {
+          name: 'Kusa',
+          taxId: '1234567A/A/M/000',
+          address: null,
+          phone: null,
+        },
+      });
+    });
+
+    it('refuse un matricule fiscal mal formé', async () => {
+      await expect(
+        service.createCompany({ name: 'Kusa', taxId: '12345A' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('refuse un matricule fiscal déjà utilisé, même avec un autre établissement', async () => {
+      prismaMock.company.findMany.mockResolvedValue([
+        { id: ID.otherCompany, name: 'Autre', taxId: '1234567A/A/M/000' },
+      ]);
+      await expect(
+        service.createCompany({ name: 'Kusa', taxId: '1234567A/A/M/001' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('n’expose pas l’emplacement du logo', async () => {
+      prismaMock.company.findMany.mockResolvedValue([
+        {
+          id: ID.company,
+          name: 'Kusa',
+          logoStorageKey: 'abc.png',
+          logoMimeType: 'image/png',
+        },
+      ]);
+      const chart = await service.orgChart();
+      expect(chart.companies[0]).toEqual(
+        expect.objectContaining({ id: ID.company, hasLogo: true }),
+      );
+      expect(chart.companies[0]).not.toHaveProperty('logoStorageKey');
+    });
+
+    it('refuse un logo dont le contenu n’est pas une image', async () => {
+      prismaMock.company.findUnique.mockResolvedValue({ logoStorageKey: null });
+      const buffer = Buffer.from('<svg onload="alert(1)"></svg>');
+      await expect(
+        service.setCompanyLogo(ID.company, {
+          buffer,
+          mimetype: 'image/png',
+          size: buffer.length,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('refuse un nom d’entreprise déjà utilisé (casse et accents ignorés)', async () => {
@@ -94,7 +145,7 @@ describe('OrganizationService', () => {
         { id: ID.otherCompany, name: 'Société Kusa' },
       ]);
       await expect(
-        service.createCompany({ name: 'societe  KUSA' }),
+        service.createCompany({ name: 'societe  KUSA', taxId: '7654321B' }),
       ).rejects.toBeInstanceOf(ConflictException);
     });
 
