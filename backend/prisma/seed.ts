@@ -39,6 +39,7 @@ const permissions = [
   ['legal.manage', 'Manage legal records, documents and deadlines'],
   ['project.read', 'View own projects and the project dashboard'],
   ['project.manage', 'Create, edit and archive all projects'],
+  ['project.self', 'See own projects and tasks, update own task status'],
   ['training.read', 'View the training catalog, own enrollments and requests'],
   ['training.manage', 'Manage courses, enrollments and training requests'],
   [
@@ -266,6 +267,7 @@ async function seed() {
       code === 'employee.read' ||
       code === 'notification.read' ||
       code === 'project.read' ||
+      code === 'project.self' ||
       code === 'training.read'
     ) {
       await prisma.rolePermission.upsert({

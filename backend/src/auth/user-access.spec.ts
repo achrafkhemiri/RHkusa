@@ -55,6 +55,7 @@ describe('toAuthenticatedUser', () => {
       'leave.read',
       'leave.request',
       'notification.read',
+      'project.self',
     ]);
     expect(lead.permissions).not.toContain('leave.manage');
   });

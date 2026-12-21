@@ -45,7 +45,7 @@
             <span class="nav-label">Gestion des demandes</span>
           </a>
         }
-        @if (hasPermission('project.read')) {
+        @if (hasPermission('project.read') || hasPermission('project.self')) {
           <a routerLink="/projects" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Projets' : null">
             <span class="nav-icon">◫</span>
             <span class="nav-label">Projets</span>

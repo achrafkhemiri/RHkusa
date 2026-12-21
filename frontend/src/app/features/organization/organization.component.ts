@@ -20,6 +20,7 @@ import {
   Department,
   Employee,
   OrganizationApiService,
+  CompanyProject,
   OrganizationChart,
   Team,
 } from '../../core/organization/organization-api.service';
@@ -62,6 +63,7 @@ export interface CompanyCard {
   departments: number;
   teams: number;
   employees: number;
+  projects: CompanyProject[];
 }
 
 @Component({
@@ -81,6 +83,12 @@ export class OrganizationComponent implements OnInit, OnDestroy {
   readonly departments = signal<Department[]>([]);
   readonly teams = signal<Team[]>([]);
   readonly employees = signal<Employee[]>([]);
+  readonly projects = signal<CompanyProject[]>([]);
+  readonly projectStatusLabels: Record<CompanyProject['status'], string> = {
+    SCHEDULED: 'Planifié',
+    ACTIVE: 'Actif',
+    CLOSED: 'Clôturé',
+  };
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly error = signal('');
@@ -129,6 +137,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
         departments: departmentIds.size,
         teams: this.teams().filter((item) => departmentIds.has(item.departmentId)).length,
         employees: this.employees().filter((item) => item.companyId === company.id).length,
+        projects: this.projects().filter((item) => item.companyId === company.id),
       };
     });
   });
@@ -168,6 +177,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
         this.departments.set(chart.departments);
         this.teams.set(chart.teams);
         this.employees.set(chart.employees);
+        this.projects.set(chart.projects ?? []);
         this.loading.set(false);
       },
       error: () => {

@@ -121,7 +121,7 @@ export class OrganizationService {
   constructor(private readonly prisma: PrismaService) {}
 
   async orgChart() {
-    const [companies, branches, departments, teams, employees] =
+    const [companies, branches, departments, teams, employees, projects] =
       await Promise.all([
         this.prisma.company.findMany({ orderBy: { name: 'asc' } }),
         this.prisma.branch.findMany({
@@ -140,6 +140,20 @@ export class OrganizationService {
           select: employeeSelect,
           orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
         }),
+        // Projets actifs rattachés à une entreprise, pour les cartes « Entreprises ».
+        this.prisma.project.findMany({
+          where: { isArchived: false, companyId: { not: null } },
+          select: {
+            id: true,
+            name: true,
+            status: true,
+            startDate: true,
+            endDate: true,
+            companyId: true,
+            _count: { select: { members: true, tasks: true } },
+          },
+          orderBy: { endDate: 'asc' },
+        }),
       ]);
 
     return {
@@ -148,6 +162,11 @@ export class OrganizationService {
       departments,
       teams,
       employees,
+      projects: projects.map(({ _count, ...project }) => ({
+        ...project,
+        memberCount: _count.members,
+        taskCount: _count.tasks,
+      })),
     };
   }
 

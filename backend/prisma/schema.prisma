@@ -60,6 +60,7 @@ enum NotificationType {
   PROJECT_MEMBER_ADDED
   CERTIFICATE_REQUEST_SUBMITTED
   CERTIFICATE_REQUEST_DECIDED
+  PROJECT_TASK_ASSIGNED
 }
 
 enum PayrollPeriodStatus {
@@ -121,6 +122,18 @@ enum ProjectRole {
   TESTER
 }
 
+enum ProjectTaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+enum ProjectTaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
 model User {
   id                     String              @id @default(uuid()) @map("_id")
   email                  String              @unique
@@ -149,6 +162,7 @@ model User {
   uploadedLegalDocuments LegalDocument[]     @relation("LegalDocumentUploader")
   createdLegalDeadlines  LegalDeadline[]     @relation("LegalDeadlineCreator")
   createdProjects        Project[]           @relation("ProjectCreator")
+  createdProjectTasks    ProjectTask[]       @relation("ProjectTaskCreator")
   createdCourses         Course[]            @relation("CourseCreator")
   courseAudiences        CourseAudience[]
   courseEnrollments      CourseEnrollment[]
@@ -248,6 +262,7 @@ model Employee {
   salarySettings     SalarySetting[]
   payrollEntries     PayrollEntry[]
   projectMemberships ProjectMember[]
+  assignedTasks      ProjectTask[]
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
 }
@@ -834,11 +849,34 @@ model Project {
   team                Team?           @relation(fields: [teamId], references: [id])
   createdBy           User            @relation("ProjectCreator", fields: [createdById], references: [id])
   members             ProjectMember[]
+  tasks               ProjectTask[]
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @updatedAt
 
   @@index([isArchived, status])
   @@index([companyId])
+}
+
+/// Tâche d'un projet, assignée à un membre : elle apparaît dans « Mes projets et tâches » de l'employé.
+model ProjectTask {
+  id                 String              @id @default(uuid()) @map("_id")
+  projectId          String
+  title              String
+  description        String?
+  status             ProjectTaskStatus   @default(TODO)
+  priority           ProjectTaskPriority @default(MEDIUM)
+  dueDate            DateTime?
+  assigneeEmployeeId String?
+  completedAt        DateTime?
+  createdById        String
+  project            Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee           Employee?           @relation(fields: [assigneeEmployeeId], references: [id])
+  createdBy          User                @relation("ProjectTaskCreator", fields: [createdById], references: [id])
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@index([projectId, status])
+  @@index([assigneeEmployeeId, status])
 }
 
 // Un employé dans un projet, avec son rôle (un seul Scrum Master et un seul Product Owner par projet)

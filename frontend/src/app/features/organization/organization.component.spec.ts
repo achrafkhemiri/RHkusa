@@ -179,7 +179,7 @@ describe('OrganizationComponent', () => {
   it('affiche chaque entreprise sous forme de carte avec son matricule et sa taille', () => {
     expect(text('.company-card h3')).toEqual(['Kusa']);
     expect(text('.company-card .tax-chip')).toEqual(['MF 1234567A/A/M/000']);
-    expect(text('.company-stats strong')).toEqual(['1', '2', '1', '3']);
+    expect(text('.company-stats strong')).toEqual(['1', '2', '1', '3', '0']);
   });
 
   it('filtre les entreprises par nom ou matricule (sans accents ni casse)', () => {

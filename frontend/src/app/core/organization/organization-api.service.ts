@@ -58,12 +58,25 @@ export interface Employee {
   user?: { roles: { role: { id: string; code: string; name: string } }[] } | null;
 }
 
+/** Projet actif rattaché à une entreprise (cartes « Entreprises »). */
+export interface CompanyProject {
+  id: string;
+  name: string;
+  status: 'SCHEDULED' | 'ACTIVE' | 'CLOSED';
+  startDate: string;
+  endDate: string;
+  companyId: string;
+  memberCount: number;
+  taskCount: number;
+}
+
 export interface OrganizationChart {
   companies: Company[];
   branches: Branch[];
   departments: Department[];
   teams: Team[];
   employees: Employee[];
+  projects?: CompanyProject[];
 }
 
 export interface CompanyPayload {

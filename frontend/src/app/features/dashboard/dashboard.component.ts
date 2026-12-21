@@ -37,6 +37,12 @@ import { AuthService } from '../../core/auth/auth.service';
           <span class="shortcut-icon" aria-hidden="true">☰</span>
           <span><strong>Mes congés</strong><small>Soldes, suivi de vos demandes et calendrier.</small></span>
         </a>
+        @if (auth.hasPermission('project.self')) {
+          <a class="shortcut" routerLink="/projects/my-work">
+            <span class="shortcut-icon" aria-hidden="true">✓</span>
+            <span><strong>Mes projets et tâches</strong><small>Vos projets, les tâches qui vous sont assignées et leur avancement.</small></span>
+          </a>
+        }
       </section>
     }
   `,

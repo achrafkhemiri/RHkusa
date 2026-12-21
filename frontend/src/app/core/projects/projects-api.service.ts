@@ -78,6 +78,75 @@ export interface ProjectOptions {
   teams: { id: string; name: string; departmentId: string }[];
 }
 
+export type ProjectTaskStatus = 'TODO' | 'IN_PROGRESS' | 'DONE';
+export type ProjectTaskPriority = 'LOW' | 'MEDIUM' | 'HIGH';
+
+export const TASK_STATUS_LABELS: Record<ProjectTaskStatus, string> = {
+  TODO: 'À faire',
+  IN_PROGRESS: 'En cours',
+  DONE: 'Terminée',
+};
+
+export const TASK_PRIORITY_LABELS: Record<ProjectTaskPriority, string> = {
+  LOW: 'Basse',
+  MEDIUM: 'Moyenne',
+  HIGH: 'Haute',
+};
+
+export interface ProjectTask {
+  id: string;
+  projectId: string;
+  title: string;
+  description?: string | null;
+  status: ProjectTaskStatus;
+  priority: ProjectTaskPriority;
+  dueDate?: string | null;
+  completedAt?: string | null;
+  assigneeEmployeeId?: string | null;
+  assignee?: ProjectEmployee | null;
+  project: { id: string; name: string; status: ProjectStatus; company?: { id: string; name: string } | null };
+  canEdit?: boolean;
+  canChangeStatus: boolean;
+}
+
+export interface ProjectTaskBoard {
+  project: { id: string; name: string };
+  canEdit: boolean;
+  members: { employeeId: string; name: string; role: ProjectRole }[];
+  tasks: ProjectTask[];
+}
+
+export interface ProjectTaskPayload {
+  title: string;
+  description?: string | null;
+  priority: ProjectTaskPriority;
+  dueDate?: string | null;
+  assigneeEmployeeId?: string | null;
+  status?: ProjectTaskStatus;
+}
+
+/** Projet vu depuis le compte de l'employé. */
+export interface MyProject {
+  id: string;
+  name: string;
+  description?: string | null;
+  status: ProjectStatus;
+  startDate: string;
+  endDate: string;
+  company?: { id: string; name: string } | null;
+  role: ProjectRole;
+  canEditTasks: boolean;
+  taskCount: number;
+  doneCount: number;
+  myOpenTasks: number;
+}
+
+export interface MyProjectWork {
+  hasEmployee: boolean;
+  projects: MyProject[];
+  tasks: ProjectTask[];
+}
+
 export interface ProjectFilters {
   name?: string;
   status?: ProjectStatus | '';
@@ -137,5 +206,29 @@ export class ProjectsApiService {
 
   restore(id: string): Observable<Project> {
     return this.http.post<Project>(`${this.baseUrl}/${id}/restore`, {});
+  }
+
+  myWork(): Observable<MyProjectWork> {
+    return this.http.get<MyProjectWork>(`${this.baseUrl}/my-work`);
+  }
+
+  tasks(projectId: string): Observable<ProjectTaskBoard> {
+    return this.http.get<ProjectTaskBoard>(`${this.baseUrl}/${projectId}/tasks`);
+  }
+
+  createTask(projectId: string, payload: ProjectTaskPayload): Observable<ProjectTask> {
+    return this.http.post<ProjectTask>(`${this.baseUrl}/${projectId}/tasks`, payload);
+  }
+
+  updateTask(taskId: string, payload: Partial<ProjectTaskPayload>): Observable<ProjectTask> {
+    return this.http.patch<ProjectTask>(`${this.baseUrl}/tasks/${taskId}`, payload);
+  }
+
+  updateTaskStatus(taskId: string, status: ProjectTaskStatus): Observable<ProjectTask> {
+    return this.http.patch<ProjectTask>(`${this.baseUrl}/tasks/${taskId}/status`, { status });
+  }
+
+  deleteTask(taskId: string): Observable<{ id: string }> {
+    return this.http.delete<{ id: string }>(`${this.baseUrl}/tasks/${taskId}`);
   }
 }

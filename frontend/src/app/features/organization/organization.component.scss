@@ -114,7 +114,7 @@ svg { fill: none; height: 1.1rem; stroke: currentColor; stroke-linecap: round; s
 .company-details dd { color: #34425d; font-size: 0.8rem; margin: 0; overflow-wrap: anywhere; }
 .company-stats {
   background: #f8faff; border: 1px solid #edf1f8; border-radius: 0.75rem; display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0.55rem 0.3rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0.55rem 0.3rem;
 }
 .company-stats li { display: grid; justify-items: center; min-width: 0; }
 .company-stats li + li { border-left: 1px solid #e6ebf4; }
@@ -257,3 +257,17 @@ td { color: #43506a; font-size: 0.83rem; }
   .section-heading { flex-direction: column; }
   .company-search, .company-select { flex-basis: auto; min-width: 0; width: 100%; }
 }
+
+// Projets rattachés à l'entreprise
+.company-projects { border-top: 1px dashed #e6ebf4; display: grid; gap: 0.4rem; padding-top: 0.7rem; }
+.company-projects-title { color: #4f5d78; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.05em; margin: 0; text-transform: uppercase; }
+.company-projects ul { display: grid; gap: 0.35rem; list-style: none; margin: 0; padding: 0; }
+.company-projects li { align-items: center; background: #f7f9fc; border-radius: 0.55rem; display: grid; gap: 0 0.5rem; grid-template-columns: minmax(0, 1fr) auto; padding: 0.4rem 0.6rem; }
+.company-projects .project-name { color: #1b2943; font-size: 0.8rem; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.company-projects .project-meta { color: #8390a6; font-size: 0.68rem; grid-column: 1; }
+.company-projects .project-status { border-radius: 999px; font-size: 0.65rem; font-weight: 700; grid-column: 2; grid-row: 1 / span 2; padding: 0.12rem 0.5rem; }
+.company-projects .status-SCHEDULED { background: #edf2ff; color: #4164da; }
+.company-projects .status-ACTIVE { background: #eaf8f1; color: #16895e; }
+.company-projects .status-CLOSED { background: #eef0f4; color: #66738a; }
+.company-projects-more,
+.company-projects-empty { color: #8a96ad; font-size: 0.72rem; margin: 0; }

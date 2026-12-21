@@ -73,6 +73,15 @@ export const routes: Routes = [
           (module) => module.ProjectListComponent,
         ),
     },
+    {
+      label: 'Mes projets et tâches',
+      path: 'my-work',
+      permission: 'project.self',
+      loadComponent: () =>
+        import('./features/projects/my-work/my-project-work.component').then(
+          (module) => module.MyProjectWorkComponent,
+        ),
+    },
   ]),
   sectionRoute('training', [
     {

@@ -95,6 +95,9 @@
               <td>{{ project.members.length }}</td>
               <td class="actions-col">
                 <div class="row-actions">
+                  <button class="icon-button" type="button" (click)="tasksDialog().open(project.id)" [attr.aria-label]="'Tâches de ' + project.name" title="Tâches">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" /></svg>
+                  </button>
                   @if (project.canEdit) {
                     <button class="icon-button" type="button" (click)="openEdit(project)" [attr.aria-label]="'Modifier ' + project.name" title="Modifier">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
@@ -315,3 +318,5 @@
     </footer>
   </form>
 </dialog>
+
+<app-project-tasks-dialog />

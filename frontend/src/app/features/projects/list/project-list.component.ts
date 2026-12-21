@@ -22,6 +22,7 @@ import {
   ProjectsApiService,
   ProjectStatus,
 } from '../../../core/projects/projects-api.service';
+import { ProjectTasksDialogComponent } from '../tasks/project-tasks-dialog.component';
 
 const PAGE_SIZE = 10;
 
@@ -64,7 +65,7 @@ function emptyForm(): ProjectForm {
 /** « Liste des projets »: filters, table, and the create / edit / archive dialogs. */
 @Component({
   selector: 'app-project-list',
-  imports: [DatePipe, FormsModule],
+  imports: [DatePipe, FormsModule, ProjectTasksDialogComponent],
   templateUrl: './project-list.component.html',
   styleUrls: ['../../../shared/page.scss', './project-list.component.scss'],
 })
@@ -73,6 +74,7 @@ export class ProjectListComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly formDialog = viewChild<ElementRef<HTMLDialogElement>>('formDialog');
   private readonly archiveDialog = viewChild<ElementRef<HTMLDialogElement>>('archiveDialog');
+  readonly tasksDialog = viewChild.required(ProjectTasksDialogComponent);
 
   readonly statusLabels = PROJECT_STATUS_LABELS;
   readonly roleLabels = PROJECT_ROLE_LABELS;

@@ -56,6 +56,7 @@ describe('OrganizationService', () => {
       delete: jest.fn(),
     },
     employee: { count: jest.fn(), findMany: jest.fn() },
+    project: { findMany: jest.fn().mockResolvedValue([]) },
   };
 
   beforeEach(async () => {
@@ -273,6 +274,7 @@ describe('OrganizationService', () => {
         'companies',
         'departments',
         'employees',
+        'projects',
         'teams',
       ]);
       expect(chart.employees[0]).toEqual(

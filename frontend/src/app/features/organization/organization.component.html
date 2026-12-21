@@ -78,7 +78,28 @@
               <li><strong>{{ card.departments }}</strong><span>Départements</span></li>
               <li><strong>{{ card.teams }}</strong><span>Équipes</span></li>
               <li><strong>{{ card.employees }}</strong><span>Employés</span></li>
+              <li><strong>{{ card.projects.length }}</strong><span>Projets</span></li>
             </ul>
+
+            <div class="company-projects">
+              <p class="company-projects-title">Projets de l’entreprise</p>
+              @if (card.projects.length) {
+                <ul>
+                  @for (project of card.projects.slice(0, 4); track project.id) {
+                    <li>
+                      <span class="project-name" [title]="project.name">{{ project.name }}</span>
+                      <span class="project-meta">{{ project.memberCount }} membre(s) · {{ project.taskCount }} tâche(s)</span>
+                      <span class="project-status" [class]="'project-status status-' + project.status">{{ projectStatusLabels[project.status] }}</span>
+                    </li>
+                  }
+                </ul>
+                @if (card.projects.length > 4) {
+                  <p class="company-projects-more">+ {{ card.projects.length - 4 }} autre(s) projet(s)</p>
+                }
+              } @else {
+                <p class="company-projects-empty">Aucun projet pour le moment.</p>
+              }
+            </div>
 
             <footer class="company-actions">
               <button class="button button-outline button-small" type="button" (click)="showOrgChart(card.company)">Voir l’organigramme</button>

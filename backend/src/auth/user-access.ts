@@ -21,13 +21,14 @@ export type UserWithAccess = Prisma.UserGetPayload<{
 
 /**
  * Libre-service de tout employé actif, quel que soit son rôle :
- * consulter ses congés et soldes, demander un congé ou une attestation, recevoir ses notifications.
+ * consulter ses congés et soldes, demander un congé ou une attestation, suivre ses projets et ses tâches, recevoir ses notifications.
  * La demande suit ensuite le circuit de validation (Configuration › Workflows : RH / admin…).
  */
 export const EMPLOYEE_SELF_SERVICE_PERMISSIONS = [
   'leave.read',
   'leave.request',
   'certificate.request',
+  'project.self',
   'notification.read',
 ] as const;
 
