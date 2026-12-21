@@ -132,8 +132,14 @@ export class LeavesController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
+    @Query('leaveTypeId') leaveTypeId?: string,
   ) {
-    return this.leavesService.estimateRequest(user.id, startDate, endDate);
+    return this.leavesService.estimateRequest(
+      user.id,
+      startDate,
+      endDate,
+      leaveTypeId || undefined,
+    );
   }
 
   @Post('requests')

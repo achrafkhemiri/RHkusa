@@ -94,7 +94,15 @@ interface CalendarCell {
           <label for="request-start">Date de début</label><input id="request-start" type="date" formControlName="startDate" />
           <label for="request-end">Date de fin</label><input id="request-end" type="date" formControlName="endDate" />
           <label for="request-reason">Motif</label><textarea id="request-reason" formControlName="reason" rows="3" placeholder="Ajoutez un motif ou une précision utile"></textarea>
-          <p class="day-preview">Durée estimée <strong>{{ previewDays() ?? '…' }} jour(s) ouvré(s)</strong></p>
+          <p class="day-preview">Durée estimée <strong>{{ previewDays() ?? '…' }} jour(s) ouvré(s)</strong>
+            @if (availableDays() !== null) { <span class="available">· Solde disponible <strong>{{ formatDays(availableDays()!) }}</strong></span> }
+          </p>
+          @if (overBalanceDays() > 0) {
+            <p class="over-balance" role="status">
+              ⚠ Cette demande dépasse votre solde de <strong>{{ formatDays(overBalanceDays()) }}</strong>.
+              Elle sera envoyée pour validation ; si elle est approuvée, votre solde deviendra négatif.
+            </p>
+          }
           <div class="dialog-actions">
             <button class="button button-primary" type="submit" [disabled]="requestForm.invalid || saving() || !hasEmployee()">{{ saving() ? 'Envoi…' : 'Envoyer la demande' }}</button>
             <button class="button button-quiet" type="button" (click)="closeRequestDialog()">Annuler</button>
@@ -102,50 +110,6 @@ interface CalendarCell {
         </form>
       </section>
       </dialog>
-
-      <section class="panel balance-panel">
-        <header class="section-heading">
-          <div><h2>Soldes disponibles</h2><p class="helper-text">Droits de congé pour l’année {{ selectedYear() }}.</p></div>
-          <span class="count-badge">{{ balances().length }} solde{{ balances().length === 1 ? '' : 's' }}</span>
-        </header>
-        @if (balances().length === 0) {
-          <div class="empty-state balance-empty">
-            <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8v8m-4-4h8"/><circle cx="12" cy="12" r="9"/></svg></span>
-            <h3>Aucun solde configuré pour {{ selectedYear() }}</h3>
-            <p>{{ canConfigure() ? 'Saisissez les droits de vos collaborateurs ; le calcul automatique des types se règle dans Configuration (administrateur).' : 'Contactez votre responsable RH pour configurer vos droits de congé.' }}</p>
-            @if (canConfigure()) {
-              <button class="button button-primary" type="button" (click)="openAdminDialog('balances')">Configurer les soldes</button>
-            }
-          </div>
-        } @else {
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  @if (seesAllBalances()) { <th>Employé</th> }
-                  <th>Type</th>
-                  <th>Droit acquis</th>
-                  <th>Utilisé</th>
-                  <th>Disponible</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (balance of balances(); track balance.id) {
-                  <tr>
-                    @if (seesAllBalances()) {
-                      <td>{{ employeeName(balance.employee) }}</td>
-                    }
-                    <td>{{ balance.leaveType.name }}@if (ruleLabel(balance.leaveType); as rule) { <small class="balance-detail">{{ rule }}</small> }</td>
-                    <td>{{ formatDays(balance.entitledDays) }}@if (balanceDetail(balance); as detail) { <small class="balance-detail">{{ detail }}</small> }</td>
-                    <td>{{ formatDays(balance.usedDays) }}</td>
-                    <td><strong>{{ formatDays(balance.entitledDays - balance.usedDays) }}</strong></td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        }
-      </section>
 
       <section class="panel">
         @if (!isManager() && toApprove().length > 0) {
@@ -168,7 +132,9 @@ interface CalendarCell {
                       <td>{{ employeeName(request.employee) }}</td>
                       <td>{{ request.leaveType.name }}</td>
                       <td>{{ formatDate(request.startDate) }} — {{ formatDate(request.endDate) }}</td>
-                      <td>{{ request.requestedDays }} j</td>
+                      <td>{{ request.requestedDays }} j
+                        @if (request.overBalanceDays) { <small class="over-tag">⚠ +{{ formatDays(request.overBalanceDays) }} au-delà du solde</small> }
+                      </td>
                       <td>{{ request.reason }}</td>
                       <td>{{ request.currentStepLabel }}</td>
                       <td class="actions">
@@ -222,7 +188,9 @@ interface CalendarCell {
                     }
                     <td>{{ request.leaveType.name }}</td>
                     <td>{{ formatDate(request.startDate) }} — {{ formatDate(request.endDate) }}</td>
-                    <td>{{ request.requestedDays }} j</td>
+                    <td>{{ request.requestedDays }} j
+                      @if (request.overBalanceDays && request.status === 'PENDING') { <small class="over-tag">⚠ +{{ formatDays(request.overBalanceDays) }} au-delà du solde</small> }
+                    </td>
                     <td>{{ request.reason }}</td>
                     <td>
                       <span [class]="statusClass(request.status)">
@@ -294,6 +262,50 @@ interface CalendarCell {
             </div>
           }
         </div>
+      </section>
+
+      <section class="panel balance-panel">
+        <header class="section-heading">
+          <div><h2>Soldes disponibles</h2><p class="helper-text">Droits de congé pour l’année {{ selectedYear() }}.</p></div>
+          <span class="count-badge">{{ balances().length }} solde{{ balances().length === 1 ? '' : 's' }}</span>
+        </header>
+        @if (balances().length === 0) {
+          <div class="empty-state balance-empty">
+            <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8v8m-4-4h8"/><circle cx="12" cy="12" r="9"/></svg></span>
+            <h3>Aucun solde configuré pour {{ selectedYear() }}</h3>
+            <p>{{ canConfigure() ? 'Saisissez les droits de vos collaborateurs ; le calcul automatique des types se règle dans Configuration (administrateur).' : 'Contactez votre responsable RH pour configurer vos droits de congé.' }}</p>
+            @if (canConfigure()) {
+              <button class="button button-primary" type="button" (click)="openAdminDialog('balances')">Configurer les soldes</button>
+            }
+          </div>
+        } @else {
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  @if (seesAllBalances()) { <th>Employé</th> }
+                  <th>Type</th>
+                  <th>Droit acquis</th>
+                  <th>Utilisé</th>
+                  <th>Disponible</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (balance of balances(); track balance.id) {
+                  <tr>
+                    @if (seesAllBalances()) {
+                      <td>{{ employeeName(balance.employee) }}</td>
+                    }
+                    <td>{{ balance.leaveType.name }}@if (ruleLabel(balance.leaveType); as rule) { <small class="balance-detail">{{ rule }}</small> }</td>
+                    <td>{{ formatDays(balance.entitledDays) }}@if (balanceDetail(balance); as detail) { <small class="balance-detail">{{ detail }}</small> }</td>
+                    <td>{{ formatDays(balance.usedDays) }}</td>
+                    <td><strong>{{ formatDays(balance.entitledDays - balance.usedDays) }}</strong></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
       </section>
       @if (canConfigure()) {
         <dialog #adminDialog class="leave-admin-dialog" aria-labelledby="admin-dialog-title" (click)="onAdminDialogBackdropClick($event)">
@@ -637,6 +649,9 @@ interface CalendarCell {
     .admin-tabs button { background: transparent; border: 1px solid transparent; border-radius: 0.55rem; color: #748097; cursor: pointer; font-size: 0.8rem; font-weight: 640; min-height: 2.2rem; padding: 0.45rem 0.8rem; }
     .admin-tabs button.is-active { background: #fff; border-color: #e7ebf2; box-shadow: 0 1px 3px rgb(23 35 61 / 7%); color: #263b73; }
     .admin-tabs button span { color: #8994a6; font-size: 0.72rem; margin-left: 0.2rem; }
+    .over-tag { background: #fff4de; border-radius: 999px; color: #9a6400; display: inline-block; font-size: 0.72rem; font-weight: 700; margin-top: 0.25rem; padding: 0.1rem 0.5rem; white-space: nowrap; }
+    .over-balance { background: #fff8eb; border: 1px solid #f3d39b; border-radius: 0.6rem; color: #7a4f00; font-size: 0.84rem; line-height: 1.45; margin: 0; padding: 0.65rem 0.8rem; }
+    .day-preview .available { color: #4d5b75; margin-left: 0.3rem; }
     .approval-box { background: #fffaf0; border: 1px solid #f3dcb2; border-radius: 0.9rem; margin-bottom: 1.2rem; padding: 1rem; }
     .config-hint { background: #f4f7ff; border: 1px solid #dbe4ff; border-radius: 0.65rem; color: #34425d; font-size: 0.8rem; margin: 0; padding: 0.65rem 0.8rem; }
     .dialog-heading { align-items: flex-start; display: flex; gap: 1rem; justify-content: space-between; margin-bottom: 1.2rem; }
@@ -874,24 +889,35 @@ export class LeavesComponent implements OnInit {
 
   /** Durée calculée par le serveur (horaire de l'entreprise de l'employé, jours fériés). */
   readonly previewDays = signal<number | null>(0);
+  readonly availableDays = signal<number | null>(null);
+  readonly overBalanceDays = signal(0);
   /** Faux si le compte connecté n'a pas de fiche employé active. */
   readonly hasEmployee = signal(true);
 
   private refreshEstimate(): void {
-    const { startDate, endDate } = this.requestForm.getRawValue();
+    const { startDate, endDate, leaveTypeId } = this.requestForm.getRawValue();
     const today = new Date().toISOString().slice(0, 10);
     const complete = Boolean(startDate && endDate && endDate >= startDate);
     if (!complete) this.previewDays.set(0);
     else this.previewDays.set(null);
-    this.estimate$.next(complete ? { startDate, endDate } : { startDate: today, endDate: today, ignoreDays: true });
+    this.availableDays.set(null);
+    this.overBalanceDays.set(0);
+    this.estimate$.next(
+      complete ? { startDate, endDate, leaveTypeId } : { startDate: today, endDate: today, ignoreDays: true },
+    );
   }
 
-  private readonly estimate$ = new Subject<{ startDate: string; endDate: string; ignoreDays?: boolean }>();
+  private readonly estimate$ = new Subject<{
+    startDate: string;
+    endDate: string;
+    leaveTypeId?: string;
+    ignoreDays?: boolean;
+  }>();
   private readonly estimateSubscription = this.estimate$
     .pipe(
       debounceTime(250),
       switchMap((range) =>
-        this.api.estimateRequest(range.startDate, range.endDate).pipe(
+        this.api.estimateRequest(range.startDate, range.endDate, range.leaveTypeId || undefined).pipe(
           map((result) => ({ ...result, ignoreDays: range.ignoreDays })),
           catchError(() => of(null)),
         ),
@@ -904,7 +930,11 @@ export class LeavesComponent implements OnInit {
         return;
       }
       this.hasEmployee.set(result.hasEmployee);
-      if (!result.ignoreDays) this.previewDays.set(result.days);
+      if (!result.ignoreDays) {
+        this.previewDays.set(result.days);
+        this.availableDays.set(result.availableDays ?? null);
+        this.overBalanceDays.set(result.overBalanceDays ?? 0);
+      }
     });
 
   private readonly estimateOnChange = this.requestForm.valueChanges

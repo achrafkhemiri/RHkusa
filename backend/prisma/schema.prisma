@@ -482,6 +482,8 @@ model LeaveRequest {
   startDate     DateTime
   endDate       DateTime
   requestedDays Int
+  // Jours au-delà du solde disponible à la demande : envoyée aux valideurs avec une alerte
+  overBalanceDays Float            @default(0)
   reason        String
   status        LeaveRequestStatus @default(PENDING)
   reviewerId    String?

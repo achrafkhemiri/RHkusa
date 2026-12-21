@@ -320,9 +320,15 @@ export class LeavesService {
    */
   async syncAccruedBalances(year: number, scope: BalanceScope = {}) {
     const today = this.now();
-    if (year > today.getUTCFullYear()) return;
+    const currentYear = today.getUTCFullYear();
+    if (year > currentYear + 1) return;
 
+    // Droit annuel fixe (types manuels) : connu d'avance, on peut donc poser
+    // un congé sur l'année suivante (ex. congé maternité de janvier).
     await this.createManualBalances(year, scope);
+
+    // Types calculés : les jours de l'année suivante ne sont pas encore acquis.
+    if (year > currentYear) return;
 
     const types = await this.prisma.leaveType.findMany({
       where: {
@@ -497,10 +503,15 @@ export class LeavesService {
    * Durée d'une demande avant envoi : jours travaillés selon l'horaire de l'entreprise
    * de l'employé connecté (ses jours de repos), hors jours fériés.
    */
-  async estimateRequest(userId: string, startDate: string, endDate: string) {
+  async estimateRequest(
+    userId: string,
+    startDate: string,
+    endDate: string,
+    leaveTypeId?: string,
+  ) {
     const employee = await this.prisma.employee.findUnique({
       where: { userId },
-      select: { status: true, companyId: true },
+      select: { id: true, status: true, companyId: true },
     });
     const hasEmployee = employee?.status === EmployeeStatus.ACTIVE;
     const start = this.parseDate(startDate);
@@ -513,7 +524,27 @@ export class LeavesService {
             end,
             hasEmployee ? employee.companyId : null,
           );
-    return { days, hasEmployee };
+    // Solde du type choisi (null : type non déduit d'un solde, ou pas de fiche employé).
+    let availableDays: number | null = null;
+    let overBalanceDays = 0;
+    if (hasEmployee && leaveTypeId && days > 0) {
+      const leaveType = await this.prisma.leaveType.findUnique({
+        where: { id: leaveTypeId },
+        select: { id: true, tracksBalance: true },
+      });
+      if (leaveType?.tracksBalance) {
+        const check = await this.balanceCheck(
+          employee.id,
+          leaveType.id,
+          start,
+          end,
+          employee.companyId,
+        );
+        availableDays = check.availableDays;
+        overBalanceDays = check.overBalanceDays;
+      }
+    }
+    return { days, hasEmployee, availableDays, overBalanceDays };
   }
 
   async createRequest(userId: string, dto: CreateLeaveRequestDto) {
@@ -561,23 +592,18 @@ export class LeavesService {
       );
     }
 
-    if (leaveType.tracksBalance) {
-      for (const bucket of await this.dayBuckets(
-        startDate,
-        endDate,
-        employee.companyId,
-      )) {
-        await this.syncAccruedBalances(bucket.year, {
-          employeeIds: [employee.id],
-          leaveTypeIds: [leaveType.id],
-        });
-      }
-      await this.assertAvailableBalance(
-        employee.id,
-        leaveType.id,
-        await this.dayBuckets(startDate, endDate, employee.companyId),
-      );
-    }
+    // Dépassement du solde : la demande part quand même, avec une alerte pour les valideurs.
+    const overBalanceDays = leaveType.tracksBalance
+      ? (
+          await this.balanceCheck(
+            employee.id,
+            leaveType.id,
+            startDate,
+            endDate,
+            employee.companyId,
+          )
+        ).overBalanceDays
+      : 0;
 
     // Circuit de validation (Configuration › Workflows), figé pour cette demande.
     const approvalSteps = await this.workflows.startFlow(
@@ -595,6 +621,7 @@ export class LeavesService {
           startDate,
           endDate,
           requestedDays,
+          overBalanceDays,
           reason: dto.reason.trim(),
           approvalSteps,
           currentStep: firstStep,
@@ -607,7 +634,11 @@ export class LeavesService {
         {
           type: NotificationType.LEAVE_REQUEST_SUBMITTED,
           title: 'Nouvelle demande de congé',
-          message: `${request.employee.firstName} ${request.employee.lastName} a soumis une demande de ${request.leaveType.name} : à vous de la valider.`,
+          message: `${request.employee.firstName} ${request.employee.lastName} a soumis une demande de ${request.leaveType.name} : à vous de la valider.${
+            overBalanceDays > 0
+              ? ` Attention : elle dépasse son solde de ${overBalanceDays.toLocaleString('fr-FR')} j.`
+              : ''
+          }`,
           entityId: request.id,
         },
       );
@@ -906,12 +937,25 @@ export class LeavesService {
     return employee;
   }
 
-  private async assertAvailableBalance(
+  /**
+   * Solde disponible sur les années de la période et jours qui le dépassent
+   * (soldes mis à jour au préalable, y compris le droit fixe de l'année suivante).
+   */
+  private async balanceCheck(
     employeeId: string,
     leaveTypeId: string,
-    buckets: DayBucket[],
-  ): Promise<void> {
+    startDate: Date,
+    endDate: Date,
+    companyId: string | null,
+  ): Promise<{ availableDays: number; overBalanceDays: number }> {
+    const buckets = await this.dayBuckets(startDate, endDate, companyId);
+    let availableDays = 0;
+    let overBalanceDays = 0;
     for (const bucket of buckets) {
+      await this.syncAccruedBalances(bucket.year, {
+        employeeIds: [employeeId],
+        leaveTypeIds: [leaveTypeId],
+      });
       const balance = await this.prisma.leaveBalance.findUnique({
         where: {
           employeeId_leaveTypeId_year: {
@@ -924,12 +968,13 @@ export class LeavesService {
       const available = balance
         ? roundDays(balance.entitledDays - balance.usedDays)
         : 0;
-      if (available < bucket.days) {
-        throw new BadRequestException(
-          `Solde insuffisant pour ${bucket.year} : ${bucket.days} jour(s) demandé(s), ${available} disponible(s).`,
-        );
-      }
+      availableDays += Math.max(0, available);
+      overBalanceDays += Math.max(0, bucket.days - Math.max(0, available));
     }
+    return {
+      availableDays: roundDays(availableDays),
+      overBalanceDays: roundDays(overBalanceDays),
+    };
   }
 
   private async consumeBalance(
@@ -948,20 +993,21 @@ export class LeavesService {
           },
         },
       });
-      const available = balance
-        ? roundDays(balance.entitledDays - balance.usedDays)
-        : 0;
-      if (!balance || available < bucket.days) {
-        throw new BadRequestException(
-          `Solde insuffisant pour ${bucket.year} : ${bucket.days} jour(s) demandé(s), ${available} disponible(s).`,
-        );
+      // Approuvée par le valideur même au-delà du solde : le solde peut devenir négatif.
+      if (!balance) {
+        await transaction.leaveBalance.create({
+          data: {
+            employeeId,
+            leaveTypeId,
+            year: bucket.year,
+            entitledDays: 0,
+            usedDays: bucket.days,
+          },
+        });
+        continue;
       }
       const updated = await transaction.leaveBalance.updateMany({
-        where: {
-          id: balance.id,
-          usedDays: balance.usedDays,
-          entitledDays: { gte: balance.usedDays + bucket.days },
-        },
+        where: { id: balance.id, usedDays: balance.usedDays },
         data: { usedDays: { increment: bucket.days } },
       });
       if (updated.count !== 1) {

@@ -149,13 +149,39 @@ describe('LeavesService — calcul automatique des soldes', () => {
     expect(prismaMock.leaveBalance.create).not.toHaveBeenCalled();
   });
 
-  it('ignore les années futures et les types manuels', async () => {
-    await service.syncAccruedBalances(2027);
+  it('ignore les années au-delà de l’année suivante et les types manuels', async () => {
+    await service.syncAccruedBalances(2028);
     expect(prismaMock.leaveType.findMany).not.toHaveBeenCalled();
 
     prismaMock.leaveType.findMany.mockResolvedValue([]);
     await service.syncAccruedBalances(2026);
     expect(prismaMock.employee.findMany).not.toHaveBeenCalled();
+  });
+
+  it('année suivante : crée le droit fixe des types manuels, pas les calculs automatiques', async () => {
+    const maternity = {
+      ...annualType,
+      id: 'type-maternity',
+      accrualMethod: LeaveAccrualMethod.MANUAL,
+      accrualDays: 90,
+    };
+    prismaMock.leaveType.findMany.mockResolvedValueOnce([maternity]);
+    prismaMock.leaveBalance.findMany.mockResolvedValue([]);
+
+    await service.syncAccruedBalances(2027);
+
+    expect(prismaMock.leaveBalance.create).toHaveBeenCalledTimes(1);
+    expect(prismaMock.leaveBalance.create).toHaveBeenCalledWith({
+      data: {
+        employeeId: 'emp-1',
+        leaveTypeId: 'type-maternity',
+        year: 2027,
+        entitledDays: 90,
+        adjustmentDays: 90,
+      },
+    });
+    // Une seule recherche de types : celle des types manuels.
+    expect(prismaMock.leaveType.findMany).toHaveBeenCalledTimes(1);
   });
 
   it('une saisie RH sur un type automatique devient un ajustement', async () => {

@@ -113,6 +113,42 @@ describe('LeavesService', () => {
     );
   });
 
+  it('accepte une demande au-delà du solde et prévient les valideurs du dépassement', async () => {
+    prismaMock.leaveType.findUnique.mockResolvedValue({
+      id: 'leave-type-id',
+      code: 'MATERNITY',
+      isActive: true,
+      tracksBalance: true,
+    });
+    jest.spyOn(service, 'syncAccruedBalances').mockResolvedValue(undefined);
+    // 2 jours ouvrés demandés (11 et 14 décembre), 1,5 disponible.
+    prismaMock.leaveBalance.findUnique.mockResolvedValue({
+      id: 'balance-id',
+      entitledDays: 3,
+      usedDays: 1.5,
+    });
+
+    await service.createRequest('user-id', {
+      leaveTypeId: 'leave-type-id',
+      startDate: '2026-12-11',
+      endDate: '2026-12-14',
+      reason: 'Dépassement',
+    });
+
+    expect(createRequestMock.mock.calls[0]?.[0].data).toEqual(
+      expect.objectContaining({ requestedDays: 2, overBalanceDays: 0.5 }),
+    );
+    expect(workflowsMock.notifyApprovers).toHaveBeenCalledWith(
+      transactionMock,
+      expect.anything(),
+      expect.objectContaining({
+        message: expect.stringContaining(
+          'dépasse son solde de 0,5 j',
+        ) as string,
+      }),
+    );
+  });
+
   it('rejects a period containing only weekend days', async () => {
     await expect(
       service.createRequest('user-id', {

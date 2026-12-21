@@ -63,6 +63,8 @@ export interface LeaveRequest {
   startDate: string;
   endDate: string;
   requestedDays: number;
+  /** Jours au-delà du solde disponible au moment de la demande. */
+  overBalanceDays?: number;
   reason: string;
   status: LeaveRequestStatus;
   reviewerNote?: string | null;
@@ -76,6 +78,15 @@ export interface LeaveRequest {
   currentStepLabel?: string | null;
   /** Vrai si c'est à l'utilisateur connecté de valider l'étape en cours. */
   canDecide?: boolean;
+}
+
+export interface LeaveEstimate {
+  days: number;
+  hasEmployee: boolean;
+  /** Solde disponible du type choisi (null : type non déduit d'un solde). */
+  availableDays?: number | null;
+  /** Jours au-delà du solde : la demande part avec une alerte pour les valideurs. */
+  overBalanceDays?: number;
 }
 
 export interface ApprovalStep {
@@ -151,9 +162,9 @@ export class LeavesApiService {
   }
 
   /** Jours travaillés de la période selon l'horaire de l'entreprise de l'employé connecté. */
-  estimateRequest(startDate: string, endDate: string): Observable<{ days: number; hasEmployee: boolean }> {
-    return this.http.get<{ days: number; hasEmployee: boolean }>(`${this.baseUrl}/requests/estimate`, {
-      params: { startDate, endDate },
+  estimateRequest(startDate: string, endDate: string, leaveTypeId?: string): Observable<LeaveEstimate> {
+    return this.http.get<LeaveEstimate>(`${this.baseUrl}/requests/estimate`, {
+      params: leaveTypeId ? { startDate, endDate, leaveTypeId } : { startDate, endDate },
     });
   }
 
