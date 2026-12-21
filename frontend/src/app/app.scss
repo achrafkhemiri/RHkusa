@@ -20,6 +20,85 @@
   padding: 1.35rem 1rem;
 }
 
+// ── Repli de la barre latérale (bouton rond sur son bord droit) ──
+.sidebar {
+  position: relative;
+  transition: flex-basis 0.2s ease, padding 0.2s ease;
+}
+
+.sidebar-toggle {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #dce1eb;
+  border-radius: 50%;
+  box-shadow: 0 2px 8px rgba(23, 33, 58, 0.18);
+  color: #34405a;
+  cursor: pointer;
+  display: flex;
+  height: 2rem;
+  justify-content: center;
+  padding: 0;
+  position: absolute;
+  right: -1rem;
+  top: 3.25rem;
+  transition: background 0.15s, color 0.15s;
+  width: 2rem;
+  z-index: 5;
+}
+
+.sidebar-toggle:hover {
+  background: #eef2fb;
+  color: #3156d3;
+}
+
+.sidebar-toggle:focus-visible {
+  outline: 2px solid #4769e7;
+  outline-offset: 2px;
+}
+
+.sidebar-toggle svg {
+  fill: none;
+  height: 1rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.2;
+  transition: transform 0.2s ease;
+  width: 1rem;
+}
+
+.sidebar.is-collapsed {
+  flex-basis: 76px;
+  padding: 1.35rem 0.75rem;
+}
+
+.sidebar.is-collapsed .sidebar-toggle svg {
+  transform: rotate(180deg);
+}
+
+.sidebar.is-collapsed .brand {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.sidebar.is-collapsed .brand > span:last-child,
+.sidebar.is-collapsed .nav-label {
+  display: none;
+}
+
+.sidebar.is-collapsed nav a {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.sidebar.is-collapsed .sidebar-footer {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
 .brand {
   align-items: center;
   color: white;
@@ -171,7 +250,8 @@ nav a.active {
   }
 
   .brand small,
-  .sidebar-footer {
+  .sidebar-footer,
+  .sidebar-toggle {
     display: none;
   }
 

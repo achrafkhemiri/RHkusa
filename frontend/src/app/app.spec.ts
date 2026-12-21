@@ -47,4 +47,31 @@ describe('App', () => {
   it('cache « Configuration » aux comptes sans config.manage', () => {
     expect(sidebarFor(['role.read']).some((label) => label.includes('Configuration'))).toBeFalse();
   });
+
+  it('replie et déplie la barre latérale avec le bouton rond, et garde le choix', () => {
+    localStorage.removeItem('rh.sidebarCollapsed');
+    TestBed.overrideProvider(AuthService, {
+      useValue: {
+        user: signal({ email: 'admin@kusa.local', roleNames: [], mustChangePassword: false, permissions: [] }),
+        accessToken: signal('token'),
+      },
+    });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const sidebar = element.querySelector('.sidebar') as HTMLElement;
+    const toggle = element.querySelector('.sidebar-toggle') as HTMLButtonElement;
+
+    expect(sidebar.classList).not.toContain('is-collapsed');
+    toggle.click();
+    fixture.detectChanges();
+    expect(sidebar.classList).toContain('is-collapsed');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(localStorage.getItem('rh.sidebarCollapsed')).toBe('1');
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(sidebar.classList).not.toContain('is-collapsed');
+    localStorage.removeItem('rh.sidebarCollapsed');
+  });
 });

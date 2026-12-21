@@ -2,6 +2,14 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { NotificationType, Prisma, UserStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
+/**
+ * Non lue : readAt vaut null ou n'existe pas. Avec MongoDB, Prisma n'écrit pas les champs
+ * facultatifs absents à la création, et « readAt: null » seul ne trouve pas ces documents.
+ */
+const UNREAD = {
+  OR: [{ readAt: null }, { readAt: { isSet: false } }],
+} satisfies Prisma.NotificationWhereInput;
+
 @Injectable()
 export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -16,13 +24,13 @@ export class NotificationsService {
 
   unreadCount(userId: string) {
     return this.prisma.notification.count({
-      where: { userId, readAt: null },
+      where: { userId, ...UNREAD },
     });
   }
 
   async markRead(notificationId: string, userId: string) {
     await this.prisma.notification.updateMany({
-      where: { id: notificationId, userId, readAt: null },
+      where: { id: notificationId, userId, ...UNREAD },
       data: { readAt: new Date() },
     });
     const notification = await this.prisma.notification.findFirst({
@@ -36,7 +44,7 @@ export class NotificationsService {
 
   async markAllRead(userId: string) {
     const result = await this.prisma.notification.updateMany({
-      where: { userId, readAt: null },
+      where: { userId, ...UNREAD },
       data: { readAt: new Date() },
     });
     return { updated: result.count };

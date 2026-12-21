@@ -1,7 +1,7 @@
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { switchMap, timer } from 'rxjs';
+import { EMPTY, catchError, switchMap, timer } from 'rxjs';
 import {
   AppNotification,
   NotificationsApiService,
@@ -14,13 +14,18 @@ import {
       <button
         class="notification-toggle"
         type="button"
-        aria-label="Ouvrir les notifications"
+        [attr.aria-label]="unreadCount() > 0 ? 'Notifications : ' + unreadCount() + ' non lue(s)' : 'Notifications'"
+        [title]="unreadCount() > 0 ? unreadCount() + ' notification(s) non lue(s)' : 'Notifications'"
         [attr.aria-expanded]="open()"
+        [class.has-unread]="unreadCount() > 0"
         (click)="toggle()"
       >
-        Notifications
+        <svg class="bell" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+        </svg>
         @if (unreadCount() > 0) {
-          <span class="badge">{{ unreadCount() > 99 ? '99+' : unreadCount() }}</span>
+          <span class="badge" aria-hidden="true">{{ unreadCount() > 99 ? '99+' : unreadCount() }}</span>
         }
       </button>
 
@@ -28,14 +33,9 @@ import {
         <section class="notification-panel" aria-label="Notifications">
           <div class="panel-heading">
             <strong>Notifications</strong>
-            <button
-              type="button"
-              class="text-button"
-              (click)="markAllRead()"
-              [disabled]="unreadCount() === 0"
-            >
-              Tout marquer comme lu
-            </button>
+            @if (newCount() > 0) {
+              <span class="unread-label">{{ newCount() }} nouvelle{{ newCount() > 1 ? 's' : '' }}</span>
+            }
           </div>
           @if (error()) {
             <p class="notification-error" role="alert">{{ error() }}</p>
@@ -72,27 +72,67 @@ import {
       align-items: center;
       background: #fff;
       border: 1px solid #dce1eb;
-      border-radius: 0.5rem;
+      border-radius: 0.6rem;
       color: #34405a;
       cursor: pointer;
-      display: flex;
-      font: inherit;
-      gap: 0.45rem;
-      min-height: 2.45rem;
-      padding: 0.45rem 0.7rem;
+      display: inline-flex;
+      height: 2.6rem;
+      justify-content: center;
+      position: relative;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+      width: 2.6rem;
+    }
+    .notification-toggle:hover,
+    .notification-toggle[aria-expanded='true'] {
+      background: #f3f6fd;
+      border-color: #c9d6fa;
+      color: #2d4bb3;
+    }
+    .bell {
+      fill: none;
+      height: 1.3rem;
+      stroke: currentColor;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-width: 1.9;
+      width: 1.3rem;
+    }
+    .has-unread .bell {
+      animation: ring 0.9s ease-in-out 1;
+      transform-origin: 50% 10%;
+    }
+    @keyframes ring {
+      0%, 100% { transform: rotate(0); }
+      20% { transform: rotate(14deg); }
+      40% { transform: rotate(-12deg); }
+      60% { transform: rotate(8deg); }
+      80% { transform: rotate(-4deg); }
     }
     .badge {
       align-items: center;
-      background: #b42318;
+      background: #e11d48;
+      border: 2px solid #fff;
       border-radius: 999px;
       color: #fff;
       display: inline-flex;
-      font-size: 0.72rem;
+      font-size: 0.68rem;
       font-weight: 700;
+      height: 1.25rem;
       justify-content: center;
-      min-height: 1.25rem;
+      line-height: 1;
       min-width: 1.25rem;
-      padding: 0 0.25rem;
+      padding: 0 0.3rem;
+      position: absolute;
+      right: -0.45rem;
+      top: -0.45rem;
+    }
+    .unread-label {
+      background: #ffe4e8;
+      border-radius: 999px;
+      color: #be123c;
+      font-size: 0.72rem;
+      margin-left: 0.4rem;
+      padding: 0.1rem 0.5rem;
     }
     .notification-panel {
       background: #fff;
@@ -113,18 +153,6 @@ import {
       display: flex;
       justify-content: space-between;
       padding: 0.8rem 0.9rem;
-    }
-    .text-button {
-      background: transparent;
-      border: 0;
-      color: #3658d4;
-      cursor: pointer;
-      font: inherit;
-      font-size: 0.78rem;
-    }
-    .text-button:disabled {
-      cursor: default;
-      opacity: 0.5;
     }
     .notification-list {
       display: grid;
@@ -172,6 +200,8 @@ export class NotificationCenterComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly unreadCount = signal(0);
+  /** Non lues au moment de l'ouverture du panneau (surlignées « nouvelles »). */
+  readonly newCount = signal(0);
   readonly items = signal<AppNotification[]>([]);
   readonly open = signal(false);
   readonly loading = signal(false);
@@ -180,7 +210,8 @@ export class NotificationCenterComponent implements OnInit {
   ngOnInit(): void {
     timer(0, 30_000)
       .pipe(
-        switchMap(() => this.api.unreadCount()),
+        // Une erreur passagère ne doit pas arrêter l'actualisation du compteur.
+        switchMap(() => this.api.unreadCount().pipe(catchError(() => EMPTY))),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
@@ -195,32 +226,29 @@ export class NotificationCenterComponent implements OnInit {
     if (shouldOpen) this.load();
   }
 
+  /**
+   * Ouvrir le panneau vaut lecture : les notifications non lues sont marquées comme lues
+   * côté serveur et le compteur repasse à 0. Elles restent surlignées « nouvelles »
+   * le temps de cette ouverture.
+   */
   load(): void {
     this.loading.set(true);
     this.error.set('');
     this.api.list().subscribe({
-      next: (items) => this.items.set(items),
+      next: (items) => {
+        this.items.set(items);
+        const unread = items.filter((item) => !item.readAt).length;
+        this.newCount.set(unread);
+        if (unread > 0 || this.unreadCount() > 0) this.markAllRead();
+      },
       error: () => this.error.set('Les notifications n’ont pas pu être chargées.'),
       complete: () => this.loading.set(false),
     });
   }
 
   openNotification(item: AppNotification): void {
-    this.api.markRead(item.id).subscribe({
-      next: () => {
-        this.items.update((items) =>
-          items.map((notification) =>
-            notification.id === item.id
-              ? { ...notification, readAt: new Date().toISOString() }
-              : notification,
-          ),
-        );
-        this.unreadCount.update((count) => Math.max(0, count - (item.readAt ? 0 : 1)));
-        this.open.set(false);
-        void this.router.navigateByUrl(this.targetUrl(item.type));
-      },
-      error: () => this.error.set('Cette notification n’a pas pu être marquée comme lue.'),
-    });
+    this.open.set(false);
+    void this.router.navigateByUrl(this.targetUrl(item.type));
   }
 
   /** Page a notification leads to, from its type. */
@@ -243,15 +271,9 @@ export class NotificationCenterComponent implements OnInit {
     return '/requests/leaves';
   }
 
-  markAllRead(): void {
+  private markAllRead(): void {
     this.api.markAllRead().subscribe({
-      next: () => {
-        const now = new Date().toISOString();
-        this.items.update((items) =>
-          items.map((item) => (item.readAt ? item : { ...item, readAt: now })),
-        );
-        this.unreadCount.set(0);
-      },
+      next: () => this.unreadCount.set(0),
       error: () => this.error.set('Les notifications n’ont pas pu être marquées comme lues.'),
     });
   }

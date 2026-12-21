@@ -1,69 +1,79 @@
 @if (auth.user(); as user) {
   <div class="application-shell">
-    <aside class="sidebar">
+    <aside class="sidebar" [class.is-collapsed]="sidebarCollapsed()">
+      <button
+        class="sidebar-toggle"
+        type="button"
+        (click)="toggleSidebar()"
+        [attr.aria-label]="sidebarCollapsed() ? 'Déplier le menu' : 'Replier le menu'"
+        [title]="sidebarCollapsed() ? 'Déplier le menu' : 'Replier le menu'"
+        [attr.aria-expanded]="!sidebarCollapsed()"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
+      </button>
       <a class="brand" routerLink="/">
         <span class="brand-mark">RH</span>
         <span>Gestion RH<small>ESPACE ENTREPRISE</small></span>
       </a>
 
       <nav aria-label="Navigation principale" [hidden]="user.mustChangePassword">
-        <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+        <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" [attr.title]="sidebarCollapsed() ? 'Tableau de bord' : null">
           <span class="nav-icon">⌂</span>
-          Tableau de bord
+          <span class="nav-label">Tableau de bord</span>
         </a>
         @if (hasPermission('role.read')) {
-          <a routerLink="/roles" routerLinkActive="active">
+          <a routerLink="/roles" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Rôles et permissions' : null">
             <span class="nav-icon">⚙</span>
-            Rôles et permissions
+            <span class="nav-label">Rôles et permissions</span>
           </a>
         }
         @if (hasPermission('organization.read')) {
-          <a routerLink="/organization" routerLinkActive="active">
+          <a routerLink="/organization" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Organisation' : null">
             <span class="nav-icon">▦</span>
-            Organisation
+            <span class="nav-label">Organisation</span>
           </a>
         }
         @if (hasPermission('employee.read')) {
-          <a routerLink="/employees" routerLinkActive="active">
+          <a routerLink="/employees" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Employés' : null">
             <span class="nav-icon">♙</span>
-            Employés
+            <span class="nav-label">Employés</span>
           </a>
         }
         @if (hasPermission('leave.read') || hasPermission('certificate.read') || hasPermission('certificate.request')) {
-          <a routerLink="/requests" routerLinkActive="active">
+          <a routerLink="/requests" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Gestion des demandes' : null">
             <span class="nav-icon">✉</span>
-            Gestion des demandes
+            <span class="nav-label">Gestion des demandes</span>
           </a>
         }
         @if (hasPermission('project.read')) {
-          <a routerLink="/projects" routerLinkActive="active">
+          <a routerLink="/projects" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Projets' : null">
             <span class="nav-icon">◫</span>
-            Projets
+            <span class="nav-label">Projets</span>
           </a>
         }
         @if (hasPermission('training.read')) {
-          <a routerLink="/training" routerLinkActive="active">
+          <a routerLink="/training" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Formation' : null">
             <span class="nav-icon">✎</span>
-            Formation
+            <span class="nav-label">Formation</span>
           </a>
         }
         @if (hasPermission('payroll.read') || hasPermission('accounting.read') || hasPermission('legal.read')) {
-          <a routerLink="/administration" routerLinkActive="active">
+          <a routerLink="/administration" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Gestion administrative et financière' : null">
             <span class="nav-icon">€</span>
-            Gestion administrative et financière
+            <span class="nav-label">Gestion administrative et financière</span>
           </a>
         }
         @if (hasPermission('config.manage')) {
-          <a routerLink="/configuration" routerLinkActive="active">
+          <a routerLink="/configuration" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Configuration' : null">
             <span class="nav-icon">⚙</span>
-            Configuration
+            <span class="nav-label">Configuration</span>
           </a>
         }
       </nav>
 
       <div class="sidebar-footer">
         <span class="online-dot"></span>
-        Connexion sécurisée
+        <span class="nav-label">Connexion sécurisée</span>
       </div>
     </aside>
 
