@@ -79,7 +79,21 @@
             <p class="preview">{{ preview() }}</p>
             <p class="muted">Le solde de chaque employé actif se met à jour automatiquement, à partir de son mois d’embauche. Les corrections faites dans « Soldes » s’ajoutent au calcul.</p>
           } @else {
-            <p class="muted">Le solde de chaque employé est saisi dans l’onglet « Soldes ».</p>
+            <div class="grid">
+              <label>Droit annuel attribué à chaque employé (jours)
+                <input type="number" formControlName="manualDays" min="0" max="366" step="0.5" placeholder="Ex. 26" />
+              </label>
+            </div>
+            @if (form.controls.manualDays.invalid) {
+              <small class="field-error">Entre 0 et 366 jours.</small>
+            }
+            <p class="muted">
+              @if (form.controls.manualDays.value) {
+                Chaque employé actif reçoit {{ form.controls.manualDays.value }} j par année. Le solde d’un employé peut ensuite être corrigé dans l’onglet « Soldes ».
+              } @else {
+                Laissez vide pour saisir le solde de chaque employé dans l’onglet « Soldes ».
+              }
+            </p>
           }
         </fieldset>
       }

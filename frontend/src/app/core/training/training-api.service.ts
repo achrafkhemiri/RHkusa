@@ -166,6 +166,10 @@ export interface CourseRequest {
   course?: { id: string; title: string; courseType: CourseType } | null;
   requester: Person;
   reviewer?: Person | null;
+  /** Étape en attente (Configuration › Workflows), ex. « Chef d’équipe ». */
+  currentStepLabel?: string | null;
+  /** Vrai si c'est à l'utilisateur connecté de décider. */
+  canDecide?: boolean;
 }
 
 export interface ManagerOverview {

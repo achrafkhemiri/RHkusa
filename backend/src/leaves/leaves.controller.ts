@@ -28,6 +28,7 @@ import {
   SetLeaveBalanceDto,
   UpdateLeaveTypeDto,
 } from './dto/leave.dto';
+import { CONFIG_MANAGE } from '../configuration/configuration.permissions';
 import { LeavesService } from './leaves.service';
 
 @Controller('leaves')
@@ -40,18 +41,19 @@ export class LeavesController {
   types(@CurrentUser() user: AuthenticatedUser) {
     return this.leavesService.listTypes(
       user.permissions.includes('leave.manage') ||
-        user.permissions.includes('leave.configure'),
+        user.permissions.includes('leave.configure') ||
+        user.permissions.includes(CONFIG_MANAGE),
     );
   }
 
   @Post('types')
-  @RequirePermissions('leave.configure')
+  @RequirePermissions(CONFIG_MANAGE)
   createType(@Body() dto: CreateLeaveTypeDto) {
     return this.leavesService.createType(dto);
   }
 
   @Patch('types/:id')
-  @RequirePermissions('leave.configure')
+  @RequirePermissions(CONFIG_MANAGE)
   updateType(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateLeaveTypeDto,
@@ -60,7 +62,7 @@ export class LeavesController {
   }
 
   @Delete('types/:id')
-  @RequirePermissions('leave.configure')
+  @RequirePermissions(CONFIG_MANAGE)
   deleteType(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.leavesService.deleteType(id);
   }
@@ -107,13 +109,31 @@ export class LeavesController {
   @Get('requests/mine')
   @RequirePermissions('leave.read')
   myRequests(@CurrentUser() user: AuthenticatedUser) {
-    return this.leavesService.myRequests(user.id);
+    return this.leavesService.myRequests(user);
   }
 
   @Get('requests')
   @RequirePermissions('leave.manage')
-  requests() {
-    return this.leavesService.listRequests();
+  requests(@CurrentUser() user: AuthenticatedUser) {
+    return this.leavesService.listRequests(user);
+  }
+
+  /** Demandes dont l'étape en cours revient à l'utilisateur (chef d'équipe, manager, RH…). */
+  @Get('requests/to-approve')
+  @RequirePermissions('leave.read')
+  requestsToApprove(@CurrentUser() user: AuthenticatedUser) {
+    return this.leavesService.requestsToApprove(user);
+  }
+
+  /** Durée estimée (jours travaillés de l'entreprise de l'employé) et présence d'une fiche employé. */
+  @Get('requests/estimate')
+  @RequirePermissions('leave.request')
+  estimateRequest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('startDate') startDate: string,
+    @Query('endDate') endDate: string,
+  ) {
+    return this.leavesService.estimateRequest(user.id, startDate, endDate);
   }
 
   @Post('requests')
@@ -125,14 +145,15 @@ export class LeavesController {
     return this.leavesService.createRequest(user.id, dto);
   }
 
+  /** Le droit de décider dépend de l'étape en cours (vérifié par le service). */
   @Patch('requests/:id/decision')
-  @RequirePermissions('leave.manage')
+  @RequirePermissions('leave.read')
   decideRequest(
     @Param('id', new ParseUUIDPipe()) id: string,
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: ReviewLeaveRequestDto,
   ) {
-    return this.leavesService.decideRequest(id, user.id, dto);
+    return this.leavesService.decideRequest(id, user, dto);
   }
 
   @Patch('requests/:id/cancel')

@@ -15,11 +15,20 @@ import {
   NotificationType,
   Prisma,
   UserStatus,
+  WorkflowRequestType,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { tndToMillimes } from '../common/money';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  ApprovalStepState,
+  ROLE_LABELS,
+  applyDecision,
+  canActOnStep,
+  currentStepIndex,
+} from '../workflows/approval-flow';
+import { WorkflowsService } from '../workflows/workflows.service';
 import {
   CategoryDto,
   CourseAudienceDto,
@@ -82,6 +91,7 @@ export class TrainingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly workflows: WorkflowsService,
   ) {}
 
   // ── Overview ──
@@ -641,9 +651,19 @@ export class TrainingService {
       }
     }
 
+    // Circuit de validation (Configuration › Workflows › Formations).
+    const approvalSteps = await this.workflows.startFlow(
+      WorkflowRequestType.TRAINING,
+      null,
+      user.id,
+    );
+    const firstStep = currentStepIndex(approvalSteps);
+
     return this.prisma.$transaction(async (tx) => {
       const request = await tx.courseRequest.create({
         data: {
+          approvalSteps,
+          currentStep: firstStep,
           userId: user.id,
           courseId: dto.courseId ?? null,
           justification: this.optionalText(dto.justification),
@@ -655,7 +675,7 @@ export class TrainingService {
         },
         include: requestInclude,
       });
-      await this.notifications.notifyRole(tx, 'HR_MANAGER', {
+      await this.workflows.notifyApprovers(tx, approvalSteps[firstStep], {
         type: NotificationType.TRAINING_REQUEST_SUBMITTED,
         title: 'Nouvelle demande de formation',
         message: `${this.personName(request.requester)} demande la formation « ${
@@ -667,11 +687,15 @@ export class TrainingService {
     });
   }
 
-  listRequests(user: AuthenticatedUser, scope: 'mine' | 'pending' = 'mine') {
-    if (scope === 'pending' && !this.canManage(user)) {
-      throw new ForbiddenException('Only training managers review requests');
-    }
-    return this.prisma.courseRequest.findMany({
+  /**
+   * mine : mes demandes. pending : les demandes en attente — toutes pour les RH,
+   * sinon celles dont l'étape en cours revient à l'utilisateur (chef d'équipe, manager).
+   */
+  async listRequests(
+    user: AuthenticatedUser,
+    scope: 'mine' | 'pending' = 'mine',
+  ) {
+    const requests = await this.prisma.courseRequest.findMany({
       where:
         scope === 'pending'
           ? { status: CourseRequestStatus.PENDING }
@@ -679,6 +703,32 @@ export class TrainingService {
       include: requestInclude,
       orderBy: { createdAt: 'desc' },
     });
+    const withApproval = requests.map((request) =>
+      this.withApproval(request, user),
+    );
+    return scope === 'pending' && !this.canManage(user)
+      ? withApproval.filter((request) => request.canDecide)
+      : withApproval;
+  }
+
+  private withApproval<
+    T extends {
+      status: CourseRequestStatus;
+      userId: string;
+      approvalSteps: ApprovalStepState[];
+    },
+  >(request: T, user: AuthenticatedUser) {
+    const steps = this.workflows.stepsOf(request);
+    const step =
+      request.status === CourseRequestStatus.PENDING
+        ? steps[currentStepIndex(steps)]
+        : undefined;
+    return {
+      ...request,
+      approvalSteps: steps,
+      currentStepLabel: step ? ROLE_LABELS[step.role] : null,
+      canDecide: canActOnStep(step, user, request.userId, TRAINING_MANAGE),
+    };
   }
 
   /** Decided requests, newest decision first. */
@@ -730,9 +780,61 @@ export class TrainingService {
       throw new BadRequestException('This request has already been handled');
     }
     if (request.userId === reviewer.id) {
-      throw new ForbiddenException('You cannot decide on your own request');
+      throw new ForbiddenException(
+        'Vous ne pouvez pas valider votre propre demande.',
+      );
     }
     const approve = dto.action === 'APPROVE';
+    const steps = this.workflows.stepsOf(request);
+    const stepIndex = currentStepIndex(steps);
+    if (
+      !canActOnStep(steps[stepIndex], reviewer, request.userId, TRAINING_MANAGE)
+    ) {
+      throw new ForbiddenException(
+        `Cette étape revient à : ${steps[stepIndex] ? ROLE_LABELS[steps[stepIndex].role] : 'personne'}.`,
+      );
+    }
+    const result = applyDecision(
+      steps,
+      reviewer.id,
+      approve,
+      this.optionalText(dto.comment),
+    );
+
+    // Accord intermédiaire : l'étape suivante est prévenue, la demande reste en attente.
+    if (!result.outcome && result.next) {
+      const next = result.next;
+      return this.prisma.$transaction(async (tx) => {
+        const moved = await tx.courseRequest.updateMany({
+          where: {
+            id,
+            status: CourseRequestStatus.PENDING,
+            currentStep: request.currentStep,
+          },
+          data: {
+            approvalSteps: result.steps,
+            currentStep: currentStepIndex(result.steps),
+          },
+        });
+        if (moved.count !== 1) {
+          throw new ConflictException(
+            'Cette demande vient d’être traitée ; rechargez la page.',
+          );
+        }
+        await this.workflows.notifyApprovers(tx, next, {
+          type: NotificationType.TRAINING_REQUEST_SUBMITTED,
+          title: 'Demande de formation à valider',
+          message:
+            'Une demande de formation validée à l’étape précédente attend votre décision.',
+          entityId: id,
+        });
+        return tx.courseRequest.findUniqueOrThrow({
+          where: { id },
+          include: requestInclude,
+        });
+      });
+    }
+
     if (approve && request.course) {
       if (request.course.isArchived) {
         throw new BadRequestException('The course is archived');
@@ -760,6 +862,8 @@ export class TrainingService {
           reviewerId: reviewer.id,
           reviewComment: this.optionalText(dto.comment),
           reviewedAt: new Date(),
+          approvalSteps: result.steps,
+          currentStep: steps.length,
         },
         include: requestInclude,
       });

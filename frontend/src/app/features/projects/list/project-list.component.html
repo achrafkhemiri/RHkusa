@@ -180,18 +180,27 @@
       </label>
 
       <p class="form-section span-2">Organisation</p>
+      <label class="field span-2">
+        <span>Entreprise *</span>
+        <select name="companyId" [(ngModel)]="form.companyId" (ngModelChange)="onCompanyChange()" required>
+          <option value="">Choisir l’entreprise du projet…</option>
+          @for (company of options()?.companies ?? []; track company.id) {
+            <option [value]="company.id">{{ company.name }}</option>
+          }
+        </select>
+      </label>
       <label class="field">
         <span>Branche</span>
-        <select name="branchId" [(ngModel)]="form.branchId" (ngModelChange)="onBranchChange()">
+        <select name="branchId" [(ngModel)]="form.branchId" (ngModelChange)="onBranchChange()" [disabled]="!form.companyId">
           <option value="">Aucune</option>
-          @for (branch of options()?.branches ?? []; track branch.id) {
+          @for (branch of branches(); track branch.id) {
             <option [value]="branch.id">{{ branch.name }}</option>
           }
         </select>
       </label>
       <label class="field">
         <span>Département</span>
-        <select name="departmentId" [(ngModel)]="form.departmentId" (ngModelChange)="onDepartmentChange()">
+        <select name="departmentId" [(ngModel)]="form.departmentId" (ngModelChange)="onDepartmentChange()" [disabled]="!form.companyId">
           <option value="">Aucun</option>
           @for (department of departments(); track department.id) {
             <option [value]="department.id">{{ department.name }}</option>
@@ -200,7 +209,7 @@
       </label>
       <label class="field">
         <span>Équipe</span>
-        <select name="teamId" [(ngModel)]="form.teamId" [disabled]="!form.departmentId">
+        <select name="teamId" [(ngModel)]="form.teamId" (ngModelChange)="onTeamChange()" [disabled]="!form.departmentId">
           <option value="">Aucune</option>
           @for (team of teams(); track team.id) {
             <option [value]="team.id">{{ team.name }}</option>
@@ -209,6 +218,18 @@
       </label>
 
       <p class="form-section span-2">Équipe projet</p>
+      <p class="scope-hint span-2">
+        @if (!form.companyId) {
+          Choisissez d’abord l’entreprise : seuls ses employés pourront être ajoutés au projet.
+        } @else if (scopedEmployees().length === 0) {
+          Aucun employé actif n’est affecté à <strong>{{ scopeLabel() }}</strong>. Affectez-les depuis leur fiche employé.
+        } @else {
+          {{ scopedEmployees().length }} employé{{ scopedEmployees().length > 1 ? 's' : '' }} affecté{{ scopedEmployees().length > 1 ? 's' : '' }} à <strong>{{ scopeLabel() }}</strong> peu{{ scopedEmployees().length > 1 ? 'vent' : 't' }} être ajouté{{ scopedEmployees().length > 1 ? 's' : '' }}. Chaque membre recevra une notification.
+        }
+      </p>
+      @if (scopeNotice()) {
+        <p class="scope-hint scope-warning span-2" role="status">{{ scopeNotice() }}</p>
+      }
       <label class="field">
         <span>Scrum Master</span>
         <select name="scrumMasterId" [(ngModel)]="form.scrumMasterId">
@@ -253,7 +274,7 @@
             </button>
           </div>
         }
-        <button class="button button-secondary add-member" type="button" (click)="addTeamMember()">
+        <button class="button button-secondary add-member" type="button" (click)="addTeamMember()" [disabled]="!form.companyId">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
           Ajouter un membre
         </button>

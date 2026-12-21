@@ -9,6 +9,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AccessTokenGuard } from '../auth/access-token.guard';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import { CurrentUser } from '../auth/current-user.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { CreateRoleDto } from './dto/create-role.dto';
@@ -34,8 +36,8 @@ export class RolesController {
 
   @Post()
   @RequirePermissions('role.create')
-  create(@Body() dto: CreateRoleDto) {
-    return this.rolesService.create(dto);
+  create(@Body() dto: CreateRoleDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.rolesService.create(dto, user.id);
   }
 
   @Put(':id/permissions')
@@ -43,7 +45,8 @@ export class RolesController {
   updatePermissions(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateRolePermissionsDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.rolesService.updatePermissions(id, dto.permissionIds);
+    return this.rolesService.updatePermissions(id, dto.permissionIds, user.id);
   }
 }

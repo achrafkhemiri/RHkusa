@@ -18,6 +18,7 @@ import {
   usernameBase,
 } from '../common/username';
 import { DEFAULT_EMPLOYEE_PASSWORD } from '../common/default-password';
+import { assertMayChangeConfigAccess } from '../configuration/configuration.permissions';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from '../users/users.service';
 import {
@@ -439,6 +440,9 @@ export class EmployeesService {
 
     await this.assertUniqueIdentity({ email, cin, phone, username });
     await this.requireRole(dto.roleId);
+    await assertMayChangeConfigAccess(this.prisma, actorId, {
+      assignedRoleIds: [dto.roleId],
+    });
     for (const field of REFERENCE_FIELDS) {
       const id = dto[field];
       if (id) {

@@ -57,6 +57,7 @@ enum NotificationType {
   LEGAL_DEADLINE_DUE
   TRAINING_REQUEST_SUBMITTED
   TRAINING_REQUEST_DECIDED
+  PROJECT_MEMBER_ADDED
 }
 
 enum PayrollPeriodStatus {
@@ -263,6 +264,7 @@ model Company {
   employees      Employee[]
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
+  projects       Project[]
 }
 
 /// Facultative : un département peut dépendre directement de l'entreprise.
@@ -283,18 +285,20 @@ model Branch {
 
 /// Entreprise -> (Branche facultative) -> Département -> Équipe -> Employés.
 model Department {
-  id              String           @id @default(uuid()) @map("_id")
-  name            String
-  companyId       String
-  branchId        String?
-  company         Company          @relation(fields: [companyId], references: [id])
-  branch          Branch?          @relation(fields: [branchId], references: [id])
-  teams           Team[]
-  employees       Employee[]
-  projects        Project[]
-  courseAudiences CourseAudience[]
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  id                String           @id @default(uuid()) @map("_id")
+  name              String
+  companyId         String
+  branchId          String?
+  // Manager du département : valide l'étape « Manager » des workflows
+  managerEmployeeId String?
+  company           Company          @relation(fields: [companyId], references: [id])
+  branch            Branch?          @relation(fields: [branchId], references: [id])
+  teams             Team[]
+  employees         Employee[]
+  projects          Project[]
+  courseAudiences   CourseAudience[]
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
 
   @@index([companyId, branchId])
 }
@@ -399,6 +403,8 @@ model Team {
   id              String           @id @default(uuid()) @map("_id")
   name            String
   departmentId    String
+  // Chef d'équipe : valide l'étape « Chef d'équipe » des workflows
+  leadEmployeeId  String?
   department      Department       @relation(fields: [departmentId], references: [id])
   employees       Employee[]
   projects        Project[]
@@ -477,6 +483,9 @@ model LeaveRequest {
   reviewerId    String?
   reviewerNote  String?
   reviewedAt    DateTime?
+  // Circuit de validation figé à la création (vide = ancienne demande, validée par les RH)
+  approvalSteps ApprovalStep[]
+  currentStep   Int                @default(0)
   employee      Employee           @relation(fields: [employeeId], references: [id])
   leaveType     LeaveType          @relation(fields: [leaveTypeId], references: [id])
   reviewer      User?              @relation("LeaveRequestReviewer", fields: [reviewerId], references: [id])
@@ -776,10 +785,13 @@ model Project {
   isArchived          Boolean         @default(false)
   archivedReason      String?
   archivedAt          DateTime?
+  // Entreprise du projet : les membres sont choisis parmi ses employés
+  companyId           String?
   branchId            String?
   departmentId        String?
   teamId              String?
   createdById         String
+  company             Company?        @relation(fields: [companyId], references: [id])
   branch              Branch?         @relation(fields: [branchId], references: [id])
   department          Department?     @relation(fields: [departmentId], references: [id])
   team                Team?           @relation(fields: [teamId], references: [id])
@@ -789,6 +801,7 @@ model Project {
   updatedAt           DateTime        @updatedAt
 
   @@index([isArchived, status])
+  @@index([companyId])
 }
 
 // Un employé dans un projet, avec son rôle (un seul Scrum Master et un seul Product Owner par projet)
@@ -959,6 +972,8 @@ model CourseRequest {
   reviewerId              String?
   reviewComment           String?
   reviewedAt              DateTime?
+  approvalSteps           ApprovalStep[]
+  currentStep             Int                 @default(0)
   course                  Course?             @relation(fields: [courseId], references: [id], onDelete: Cascade)
   requester               User                @relation("CourseRequester", fields: [userId], references: [id])
   reviewer                User?               @relation("CourseRequestReviewer", fields: [reviewerId], references: [id])
@@ -967,4 +982,107 @@ model CourseRequest {
 
   @@index([userId, status])
   @@index([status, createdAt])
+}
+
+// ── Configuration (reprise de kusa-erp, réservée à l'administrateur) ──
+
+// Jour férié : annuel (même jour chaque année) ou à date unique (fêtes religieuses)
+model PublicHoliday {
+  id          String   @id @default(uuid()) @map("_id")
+  name        String
+  // Minuit UTC ; pour un jour annuel seuls le mois et le jour comptent
+  date        DateTime
+  isRecurring Boolean  @default(true)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([isActive, date])
+}
+
+// Horaires différents pour un jour précis de la semaine (ex. samedi matin)
+type WorkScheduleDayOverride {
+  day                String
+  startTime          String
+  endTime            String
+  hasDoubleSession   Boolean @default(false)
+  afternoonStartTime String?
+  afternoonEndTime   String?
+}
+
+// Plan d'horaire : un horaire standard (toute l'année) et des horaires spéciaux datés (été, Ramadan)
+model WorkSchedule {
+  id                 String                    @id @default(uuid()) @map("_id")
+  name               String
+  // Entreprise concernée (ses jours de repos) ; vide = horaire général, pour toutes les entreprises
+  companyId          String?
+  isStandard         Boolean                   @default(false)
+  // Obligatoires pour un horaire spécial, vides pour l'horaire standard
+  startDate          DateTime?
+  endDate            DateTime?
+  // MONDAY … SUNDAY
+  workingDays        String[]
+  startTime          String
+  endTime            String
+  hasDoubleSession   Boolean                   @default(false)
+  afternoonStartTime String?
+  afternoonEndTime   String?
+  dayOverrides       WorkScheduleDayOverride[]
+  // Si deux horaires spéciaux se chevauchent, le plus prioritaire s'applique
+  priority           Int                       @default(0)
+  isActive           Boolean                   @default(true)
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  @@index([isActive, isStandard])
+  @@index([companyId])
+}
+
+// ── Workflows de validation (reprise de kusa-erp, section Configuration) ──
+
+enum WorkflowRequestType {
+  LEAVE
+  TRAINING
+}
+
+// Ordre fixe : chef d'équipe, puis manager, puis RH, puis administrateur
+enum WorkflowStepRole {
+  TEAM_LEAD
+  MANAGER
+  HR
+  ADMIN
+}
+
+enum ApprovalStepStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SKIPPED
+}
+
+type WorkflowStep {
+  role  WorkflowStepRole
+  order Int
+}
+
+// Circuit d'un type de demande ; subTypeCode = code du type de congé (null = circuit global)
+model WorkflowConfig {
+  id          String              @id @default(uuid()) @map("_id")
+  requestType WorkflowRequestType
+  subTypeCode String?
+  steps       WorkflowStep[]
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@index([requestType, subTypeCode])
+}
+
+// Étape d'une demande : le valideur nommé (chef d'équipe, manager) ou un groupe (RH, administrateurs)
+type ApprovalStep {
+  role           WorkflowStepRole
+  approverUserId String?
+  status         ApprovalStepStatus @default(PENDING)
+  decidedById    String?
+  decidedAt      DateTime?
+  note           String?
 }

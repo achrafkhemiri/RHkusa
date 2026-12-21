@@ -33,6 +33,7 @@ interface ProjectForm {
   startDate: string;
   endDate: string;
   sprintDurationWeeks: number;
+  companyId: string;
   branchId: string;
   departmentId: string;
   teamId: string;
@@ -50,6 +51,7 @@ function emptyForm(): ProjectForm {
     startDate: today,
     endDate: today,
     sprintDurationWeeks: 2,
+    companyId: '',
     branchId: '',
     departmentId: '',
     teamId: '',
@@ -150,7 +152,7 @@ export class ProjectListComponent implements OnInit {
   }
 
   organization(project: Project): string {
-    return [project.branch?.name, project.department?.name, project.team?.name]
+    return [project.company?.name, project.branch?.name, project.department?.name, project.team?.name]
       .filter(Boolean)
       .join(' › ');
   }
@@ -161,22 +163,65 @@ export class ProjectListComponent implements OnInit {
 
   // ── Create / edit dialog ──
 
+  /** Message affiché quand un changement de périmètre retire des membres. */
+  readonly scopeNotice = signal('');
+
+  readonly branches = () =>
+    (this.options()?.branches ?? []).filter((branch) => branch.companyId === this.form.companyId);
+
   readonly departments = () =>
     (this.options()?.departments ?? []).filter(
-      (department) => !this.form.branchId || !department.branchId || department.branchId === this.form.branchId,
+      (department) =>
+        department.companyId === this.form.companyId &&
+        (!this.form.branchId || department.branchId === this.form.branchId),
     );
 
   readonly teams = () =>
     (this.options()?.teams ?? []).filter((team) => team.departmentId === this.form.departmentId);
 
-  /** Employees not yet used in another slot of the form. */
+  /** Employés affectés à l'entreprise du projet et, s'ils sont choisis, à sa branche, son département et son équipe. */
+  scopedEmployees() {
+    const { companyId, branchId, departmentId, teamId } = this.form;
+    if (!companyId) return [];
+    return (this.options()?.employees ?? []).filter(
+      (employee) =>
+        employee.companyId === companyId &&
+        (!branchId || employee.branchId === branchId) &&
+        (!departmentId || employee.departmentId === departmentId) &&
+        (!teamId || employee.teamId === teamId),
+    );
+  }
+
+  /** Périmètre lisible, ex. « Kusa › Finance › Paie ». */
+  scopeLabel(): string {
+    const options = this.options();
+    const name = (items: { id: string; name: string }[] | undefined, id: string) =>
+      items?.find((item) => item.id === id)?.name;
+    return [
+      name(options?.companies, this.form.companyId),
+      name(options?.branches, this.form.branchId),
+      name(options?.departments, this.form.departmentId),
+      name(options?.teams, this.form.teamId),
+    ]
+      .filter(Boolean)
+      .join(' › ');
+  }
+
+  /** Employees in scope not yet used in another slot of the form. */
   availableEmployees(current: string) {
     const used = new Set(
       [this.form.scrumMasterId, this.form.productOwnerId, ...this.form.team.map((item) => item.employeeId)].filter(
         (id) => id && id !== current,
       ),
     );
-    return (this.options()?.employees ?? []).filter((employee) => !used.has(employee.id));
+    return this.scopedEmployees().filter((employee) => !used.has(employee.id));
+  }
+
+  onCompanyChange(): void {
+    this.form.branchId = '';
+    this.form.departmentId = '';
+    this.form.teamId = '';
+    this.dropMembersOutOfScope();
   }
 
   onBranchChange(): void {
@@ -184,10 +229,39 @@ export class ProjectListComponent implements OnInit {
       this.form.departmentId = '';
       this.form.teamId = '';
     }
+    this.dropMembersOutOfScope();
   }
 
   onDepartmentChange(): void {
     this.form.teamId = '';
+    this.dropMembersOutOfScope();
+  }
+
+  onTeamChange(): void {
+    this.dropMembersOutOfScope();
+  }
+
+  /** Retire du formulaire les membres qui ne sont plus dans le périmètre choisi. */
+  private dropMembersOutOfScope(): void {
+    const allowed = new Set(this.scopedEmployees().map((employee) => employee.id));
+    const keep = (id: string) => !id || allowed.has(id);
+    let removed = 0;
+    if (!keep(this.form.scrumMasterId)) {
+      this.form.scrumMasterId = '';
+      removed++;
+    }
+    if (!keep(this.form.productOwnerId)) {
+      this.form.productOwnerId = '';
+      removed++;
+    }
+    const team = this.form.team.filter((item) => keep(item.employeeId));
+    removed += this.form.team.length - team.length;
+    this.form.team = team;
+    this.scopeNotice.set(
+      removed
+        ? `${removed} membre${removed > 1 ? 's' : ''} retiré${removed > 1 ? 's' : ''} : hors de l’entreprise, du département ou de l’équipe choisis.`
+        : '',
+    );
   }
 
   addTeamMember(): void {
@@ -213,6 +287,7 @@ export class ProjectListComponent implements OnInit {
       startDate: project.startDate.slice(0, 10),
       endDate: project.endDate.slice(0, 10),
       sprintDurationWeeks: project.sprintDurationWeeks,
+      companyId: project.company?.id ?? '',
       branchId: project.branch?.id ?? '',
       departmentId: project.department?.id ?? '',
       teamId: project.team?.id ?? '',
@@ -300,6 +375,7 @@ export class ProjectListComponent implements OnInit {
 
   private openFormDialog(): void {
     this.dialogError.set('');
+    this.scopeNotice.set('');
     this.success.set('');
     const show = () => this.formDialog()?.nativeElement.showModal();
     if (this.options()) {
@@ -323,6 +399,10 @@ export class ProjectListComponent implements OnInit {
       this.dialogError.set('Le nom du projet doit contenir au moins 2 caractères.');
       return null;
     }
+    if (!form.companyId) {
+      this.dialogError.set('Choisissez l’entreprise du projet.');
+      return null;
+    }
     if (!form.startDate || !form.endDate || form.endDate < form.startDate) {
       this.dialogError.set('La date de fin doit être postérieure ou égale à la date de début.');
       return null;
@@ -343,6 +423,7 @@ export class ProjectListComponent implements OnInit {
       startDate: form.startDate,
       endDate: form.endDate,
       sprintDurationWeeks: Number(form.sprintDurationWeeks),
+      companyId: form.companyId,
       branchId: form.branchId || null,
       departmentId: form.departmentId || null,
       teamId: form.teamId || null,

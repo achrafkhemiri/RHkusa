@@ -40,6 +40,10 @@ const permissions = [
   ['project.manage', 'Create, edit and archive all projects'],
   ['training.read', 'View the training catalog, own enrollments and requests'],
   ['training.manage', 'Manage courses, enrollments and training requests'],
+  [
+    'config.manage',
+    'Configuration (administrator only): reference lists, leave types, public holidays and work schedules',
+  ],
 ] as const;
 
 const starterAccounts = [
@@ -147,6 +151,13 @@ async function seed() {
     create: { code: 'HR_MANAGER', name: 'Responsable RH' },
   });
 
+  // L'administrateur a toutes les permissions ; la configuration lui est réservée.
+  const adminRole = await prisma.role.upsert({
+    where: { code: 'ADMIN' },
+    update: { name: 'Administrateur' },
+    create: { code: 'ADMIN', name: 'Administrateur' },
+  });
+
   const employeeRole = await prisma.role.upsert({
     where: { code: 'EMPLOYEE' },
     update: { name: 'Employé' },
@@ -163,13 +174,26 @@ async function seed() {
     await prisma.rolePermission.upsert({
       where: {
         roleId_permissionId: {
-          roleId: role.id,
+          roleId: adminRole.id,
           permissionId: permission.id,
         },
       },
       update: {},
-      create: { roleId: role.id, permissionId: permission.id },
+      create: { roleId: adminRole.id, permissionId: permission.id },
     });
+
+    if (code !== 'config.manage') {
+      await prisma.rolePermission.upsert({
+        where: {
+          roleId_permissionId: {
+            roleId: role.id,
+            permissionId: permission.id,
+          },
+        },
+        update: {},
+        create: { roleId: role.id, permissionId: permission.id },
+      });
+    }
 
     if (
       code === 'leave.read' ||
@@ -228,6 +252,7 @@ async function seed() {
   }
 
   await seedEmployeeReferenceData(prisma);
+  await seedWorkCalendar();
 
   let admin = await prisma.user.findUnique({ where: { email } });
   if (!admin) {
@@ -257,7 +282,55 @@ async function seed() {
     create: { userId: admin.id, roleId: role.id },
   });
 
+  await prisma.userRole.upsert({
+    where: { userId_roleId: { userId: admin.id, roleId: adminRole.id } },
+    update: {},
+    create: { userId: admin.id, roleId: adminRole.id },
+  });
+
   console.log(`Seed completed for ${email}`);
+}
+
+/**
+ * Jours fériés tunisiens à date fixe et horaire standard, seulement s'il n'y en a pas encore.
+ * Les fêtes religieuses (Aïd, Mouled, Ras El Am El Hijri) changent chaque année :
+ * l'administrateur les ajoute dans Configuration › Congés.
+ */
+async function seedWorkCalendar() {
+  if ((await prisma.publicHoliday.count()) === 0) {
+    const fixed: [string, number, number][] = [
+      ['Jour de l’an', 1, 1],
+      ['Fête de l’indépendance', 3, 20],
+      ['Journée des martyrs', 4, 9],
+      ['Fête du travail', 5, 1],
+      ['Fête de la République', 7, 25],
+      ['Fête de la femme', 8, 13],
+      ['Fête de l’évacuation', 10, 15],
+      ['Fête de la Révolution', 12, 17],
+    ];
+    await prisma.publicHoliday.createMany({
+      data: fixed.map(([name, month, day]) => ({
+        name,
+        date: new Date(Date.UTC(2000, month - 1, day)),
+        isRecurring: true,
+      })),
+    });
+  }
+  if ((await prisma.workSchedule.count()) === 0) {
+    await prisma.workSchedule.create({
+      data: {
+        name: 'Horaire standard',
+        isStandard: true,
+        workingDays: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
+        startTime: '08:00',
+        endTime: '12:00',
+        hasDoubleSession: true,
+        afternoonStartTime: '13:00',
+        afternoonEndTime: '17:00',
+        dayOverrides: [],
+      },
+    });
+  }
 }
 
 seed()

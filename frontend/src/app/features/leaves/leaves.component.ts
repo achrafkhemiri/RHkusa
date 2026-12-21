@@ -5,7 +5,9 @@ import {
   ReactiveFormsModule,
   Validators,
 } from '@angular/forms';
-import { forkJoin, Observable, of } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, catchError, debounceTime, forkJoin, map, Observable, of, switchMap } from 'rxjs';
+import { apiErrorMessage } from '../../core/http-error';
 import { AuthService } from '../../core/auth/auth.service';
 import {
   LeaveBalance,
@@ -15,7 +17,6 @@ import {
   LeaveType,
 } from '../../core/leaves/leaves-api.service';
 import { formatDays } from './leave-type-settings/leave-accrual-format';
-import { LeaveTypeSettingsComponent } from './leave-type-settings/leave-type-settings.component';
 
 interface CalendarCell {
   day: number | null;
@@ -24,7 +25,7 @@ interface CalendarCell {
 
 @Component({
   selector: 'app-leaves',
-  imports: [ReactiveFormsModule, LeaveTypeSettingsComponent],
+  imports: [ReactiveFormsModule],
   template: `
     <section class="leaves-page">
       <header class="page-heading">
@@ -76,10 +77,13 @@ interface CalendarCell {
       <dialog #requestDialog class="leave-dialog" id="leave-request-dialog" aria-labelledby="leave-dialog-title" (click)="onRequestDialogBackdropClick($event)">
       <section class="panel dialog-card">
         <header class="dialog-heading">
-          <div><span class="dialog-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3v3m8-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Z"/><path d="M12 12v5m-2.5-2.5h5"/></svg></span><div><h2 id="leave-dialog-title">Nouvelle demande de congé</h2><p>Les jours sont comptés du lundi au vendredi, hors jours fériés.</p></div></div>
+          <div><span class="dialog-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3v3m8-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Z"/><path d="M12 12v5m-2.5-2.5h5"/></svg></span><div><h2 id="leave-dialog-title">Nouvelle demande de congé</h2><p>Seuls les jours travaillés de votre entreprise sont comptés (hors jours de repos et jours fériés).</p></div></div>
           <button class="icon-button" type="button" (click)="closeRequestDialog()" aria-label="Fermer la fenêtre"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </header>
         @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+        @if (!hasEmployee()) {
+          <p class="notice error" role="alert">Ce compte n’est lié à aucune fiche employé active (par exemple un compte administrateur) : il ne peut pas demander de congé. Connectez-vous avec le compte de l’employé concerné.</p>
+        }
         <form class="request-form" [formGroup]="requestForm" (ngSubmit)="submitRequest()">
           <label for="request-type">Type de congé</label>
           <select id="request-type" formControlName="leaveTypeId">
@@ -89,9 +93,9 @@ interface CalendarCell {
           <label for="request-start">Date de début</label><input id="request-start" type="date" formControlName="startDate" />
           <label for="request-end">Date de fin</label><input id="request-end" type="date" formControlName="endDate" />
           <label for="request-reason">Motif</label><textarea id="request-reason" formControlName="reason" rows="3" placeholder="Ajoutez un motif ou une précision utile"></textarea>
-          <p class="day-preview">Durée estimée <strong>{{ previewDays() }} jour(s) ouvré(s)</strong></p>
+          <p class="day-preview">Durée estimée <strong>{{ previewDays() ?? '…' }} jour(s) ouvré(s)</strong></p>
           <div class="dialog-actions">
-            <button class="button button-primary" type="submit" [disabled]="requestForm.invalid || saving()">{{ saving() ? 'Envoi…' : 'Envoyer la demande' }}</button>
+            <button class="button button-primary" type="submit" [disabled]="requestForm.invalid || saving() || !hasEmployee()">{{ saving() ? 'Envoi…' : 'Envoyer la demande' }}</button>
             <button class="button button-quiet" type="button" (click)="closeRequestDialog()">Annuler</button>
           </div>
         </form>
@@ -107,7 +111,7 @@ interface CalendarCell {
           <div class="empty-state balance-empty">
             <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8v8m-4-4h8"/><circle cx="12" cy="12" r="9"/></svg></span>
             <h3>Aucun solde configuré pour {{ selectedYear() }}</h3>
-            <p>{{ canConfigure() ? 'Configurez le calcul automatique d’un type (onglet Types) ou saisissez les droits de vos collaborateurs.' : 'Contactez votre responsable RH pour configurer vos droits de congé.' }}</p>
+            <p>{{ canConfigure() ? 'Saisissez les droits de vos collaborateurs ; le calcul automatique des types se règle dans Configuration (administrateur).' : 'Contactez votre responsable RH pour configurer vos droits de congé.' }}</p>
             @if (canConfigure()) {
               <button class="button button-primary" type="button" (click)="openAdminDialog('balances')">Configurer les soldes</button>
             }
@@ -143,6 +147,40 @@ interface CalendarCell {
       </section>
 
       <section class="panel">
+        @if (!isManager() && toApprove().length > 0) {
+          <div class="approval-box">
+            <div class="section-heading">
+              <div>
+                <h2>Demandes à valider</h2>
+                <p class="helper-text">Demandes de votre équipe ou de votre département qui attendent votre décision.</p>
+              </div>
+              <span class="count-badge">{{ toApprove().length }}</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Employé</th><th>Type</th><th>Période</th><th>Durée</th><th>Motif</th><th>Votre étape</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                  @for (request of toApprove(); track request.id) {
+                    <tr>
+                      <td>{{ employeeName(request.employee) }}</td>
+                      <td>{{ request.leaveType.name }}</td>
+                      <td>{{ formatDate(request.startDate) }} — {{ formatDate(request.endDate) }}</td>
+                      <td>{{ request.requestedDays }} j</td>
+                      <td>{{ request.reason }}</td>
+                      <td>{{ request.currentStepLabel }}</td>
+                      <td class="actions">
+                        <button class="approve" type="button" (click)="decide(request, 'APPROVE')" [disabled]="saving()">Approuver</button>
+                        <button class="danger" type="button" (click)="decide(request, 'REJECT')" [disabled]="saving()">Refuser</button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
         <div class="section-heading">
           <div>
             <h2>{{ isManager() ? 'Demandes à traiter et historique' : 'Mes demandes' }}</h2>
@@ -189,12 +227,15 @@ interface CalendarCell {
                       <span [class]="statusClass(request.status)">
                         {{ statusLabel(request.status) }}
                       </span>
+                      @if (request.status === 'PENDING' && request.currentStepLabel) {
+                        <small class="review-note">Étape : {{ request.currentStepLabel }}</small>
+                      }
                       @if (request.reviewerNote) {
                         <small class="review-note">{{ request.reviewerNote }}</small>
                       }
                     </td>
                     <td class="actions">
-                      @if (isManager() && request.status === 'PENDING' && request.employee.userId !== auth.user()?.id) {
+                      @if (isManager() && request.status === 'PENDING' && request.canDecide) {
                         <button class="approve" type="button" (click)="decide(request, 'APPROVE')" [disabled]="saving()">
                           Approuver
                         </button>
@@ -263,7 +304,6 @@ interface CalendarCell {
             @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
             <nav class="admin-tabs" role="tablist" aria-label="Paramètres des congés">
               <button type="button" role="tab" [attr.aria-selected]="adminTab() === 'balances'" [class.is-active]="adminTab() === 'balances'" (click)="setAdminTab('balances')">Soldes</button>
-              <button type="button" role="tab" [attr.aria-selected]="adminTab() === 'types'" [class.is-active]="adminTab() === 'types'" (click)="setAdminTab('types')">Types de congés <span>{{ types().length }}</span></button>
             </nav>
             @if (adminTab() === 'balances') {
             <section class="panel">
@@ -285,9 +325,7 @@ interface CalendarCell {
               </form>
             </section>
             }
-            @if (adminTab() === 'types') {
-              <app-leave-type-settings [types]="types()" (changed)="load()" />
-            }
+            <p class="config-hint">Les types de congés, leur calcul automatique et les jours fériés se règlent dans <strong>Configuration › Congés</strong> (compte administrateur).</p>
           </section>
         </dialog>
       }
@@ -598,6 +636,8 @@ interface CalendarCell {
     .admin-tabs button { background: transparent; border: 1px solid transparent; border-radius: 0.55rem; color: #748097; cursor: pointer; font-size: 0.8rem; font-weight: 640; min-height: 2.2rem; padding: 0.45rem 0.8rem; }
     .admin-tabs button.is-active { background: #fff; border-color: #e7ebf2; box-shadow: 0 1px 3px rgb(23 35 61 / 7%); color: #263b73; }
     .admin-tabs button span { color: #8994a6; font-size: 0.72rem; margin-left: 0.2rem; }
+    .approval-box { background: #fffaf0; border: 1px solid #f3dcb2; border-radius: 0.9rem; margin-bottom: 1.2rem; padding: 1rem; }
+    .config-hint { background: #f4f7ff; border: 1px solid #dbe4ff; border-radius: 0.65rem; color: #34425d; font-size: 0.8rem; margin: 0; padding: 0.65rem 0.8rem; }
     .dialog-heading { align-items: flex-start; display: flex; gap: 1rem; justify-content: space-between; margin-bottom: 1.2rem; }
     .dialog-heading > div { align-items: center; display: flex; gap: 0.85rem; }
     .dialog-heading h2 { color: #1b2943; font-size: 1.05rem; margin: 0 0 0.3rem; }
@@ -678,6 +718,8 @@ export class LeavesComponent implements OnInit {
   readonly balances = signal<LeaveBalance[]>([]);
   readonly employees = signal<LeaveEmployee[]>([]);
   readonly requests = signal<LeaveRequest[]>([]);
+  /** Pour un chef d'équipe ou un manager : les demandes qui attendent sa validation. */
+  readonly toApprove = signal<LeaveRequest[]>([]);
   readonly calendarRequests = signal<LeaveRequest[]>([]);
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -734,6 +776,8 @@ export class LeavesComponent implements OnInit {
   }
 
   openRequestDialog(): void {
+    this.error.set('');
+    this.refreshEstimate();
     const dialog = this.requestDialog?.nativeElement;
     if (dialog && !dialog.open) dialog.showModal();
   }
@@ -789,6 +833,7 @@ export class LeavesComponent implements OnInit {
         ? this.api.listBalances(this.selectedYear())
         : this.api.myBalances(this.selectedYear()),
       requests: manager ? this.api.listRequests() : this.api.myRequests(),
+      toApprove: manager ? of([] as LeaveRequest[]) : this.api.requestsToApprove(),
       employees: allBalances ? this.api.listEmployees() : of([] as LeaveEmployee[]),
       calendar: this.api.calendar(this.calendarYear(), this.calendarMonth()),
     }).subscribe({
@@ -796,6 +841,7 @@ export class LeavesComponent implements OnInit {
         this.types.set(result.types);
         this.balances.set(result.balances);
         this.requests.set(result.requests);
+        this.toApprove.set(result.toApprove);
         this.employees.set(result.employees);
         this.calendarRequests.set(result.calendar);
       },
@@ -817,18 +863,44 @@ export class LeavesComponent implements OnInit {
     return this.types().filter((type) => type.isActive && type.tracksBalance);
   }
 
-  previewDays(): number {
+  /** Durée calculée par le serveur (horaire de l'entreprise de l'employé, jours fériés). */
+  readonly previewDays = signal<number | null>(0);
+  /** Faux si le compte connecté n'a pas de fiche employé active. */
+  readonly hasEmployee = signal(true);
+
+  private refreshEstimate(): void {
     const { startDate, endDate } = this.requestForm.getRawValue();
-    if (!startDate || !endDate || endDate < startDate) return 0;
-    const start = new Date(`${startDate}T00:00:00Z`);
-    const end = new Date(`${endDate}T00:00:00Z`);
-    let days = 0;
-    for (let date = start; date <= end; date = new Date(date.getTime() + 86400000)) {
-      const weekday = date.getUTCDay();
-      if (weekday !== 0 && weekday !== 6) days += 1;
-    }
-    return days;
+    const today = new Date().toISOString().slice(0, 10);
+    const complete = Boolean(startDate && endDate && endDate >= startDate);
+    if (!complete) this.previewDays.set(0);
+    else this.previewDays.set(null);
+    this.estimate$.next(complete ? { startDate, endDate } : { startDate: today, endDate: today, ignoreDays: true });
   }
+
+  private readonly estimate$ = new Subject<{ startDate: string; endDate: string; ignoreDays?: boolean }>();
+  private readonly estimateSubscription = this.estimate$
+    .pipe(
+      debounceTime(250),
+      switchMap((range) =>
+        this.api.estimateRequest(range.startDate, range.endDate).pipe(
+          map((result) => ({ ...result, ignoreDays: range.ignoreDays })),
+          catchError(() => of(null)),
+        ),
+      ),
+      takeUntilDestroyed(),
+    )
+    .subscribe((result) => {
+      if (!result) {
+        this.previewDays.set(0);
+        return;
+      }
+      this.hasEmployee.set(result.hasEmployee);
+      if (!result.ignoreDays) this.previewDays.set(result.days);
+    });
+
+  private readonly estimateOnChange = this.requestForm.valueChanges
+    .pipe(takeUntilDestroyed())
+    .subscribe(() => this.refreshEstimate());
 
   submitRequest(): void {
     if (this.requestForm.invalid || this.saving()) {
@@ -988,8 +1060,8 @@ export class LeavesComponent implements OnInit {
         onSuccess?.();
         this.load();
       },
-      error: () => {
-        this.error.set(errorMessage);
+      error: (error: unknown) => {
+        this.error.set(apiErrorMessage(error, errorMessage));
         this.saving.set(false);
       },
       complete: () => this.saving.set(false),

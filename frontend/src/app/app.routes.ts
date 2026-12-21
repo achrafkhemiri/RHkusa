@@ -121,6 +121,45 @@ export const routes: Routes = [
         ),
     },
   ]),
+  // Configuration : réservée à l'administrateur (permission config.manage).
+  sectionRoute('configuration', [
+    {
+      label: 'Données de référence',
+      path: 'reference',
+      permission: 'config.manage',
+      loadComponent: () =>
+        import('./features/configuration/reference/reference-data.component').then(
+          (module) => module.ReferenceDataComponent,
+        ),
+    },
+    {
+      label: 'Congés',
+      path: 'leaves',
+      permission: 'config.manage',
+      loadComponent: () =>
+        import('./features/configuration/leaves/leave-config.component').then(
+          (module) => module.LeaveConfigComponent,
+        ),
+    },
+    {
+      label: 'Plan d’horaire',
+      path: 'work-schedules',
+      permission: 'config.manage',
+      loadComponent: () =>
+        import('./features/configuration/schedules/work-schedules.component').then(
+          (module) => module.WorkSchedulesComponent,
+        ),
+    },
+    {
+      label: 'Workflows de validation',
+      path: 'workflows',
+      permission: 'config.manage',
+      loadComponent: () =>
+        import('./features/configuration/workflows/workflows.component').then(
+          (module) => module.WorkflowsComponent,
+        ),
+    },
+  ]),
   { path: 'leaves', redirectTo: 'requests/leaves', pathMatch: 'full' },
   { path: 'certificates', redirectTo: 'requests/certificates', pathMatch: 'full' },
   { path: 'payroll', redirectTo: 'administration/payroll', pathMatch: 'full' },

@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ProjectRole, ProjectStatus } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectsService } from './projects.service';
 
@@ -21,6 +22,8 @@ const member: AuthenticatedUser = {
   mustChangePassword: false,
 };
 
+const COMPANY_ID = '1b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a01';
+
 function projectRecord(role: ProjectRole) {
   return {
     id: 'project-id',
@@ -36,7 +39,9 @@ function projectRecord(role: ProjectRole) {
     branchId: null,
     departmentId: null,
     teamId: null,
+    companyId: COMPANY_ID,
     createdById: manager.id,
+    company: { id: COMPANY_ID, name: 'Kusa' },
     branch: null,
     department: null,
     team: null,
@@ -62,16 +67,24 @@ function projectRecord(role: ProjectRole) {
 describe('ProjectsService', () => {
   let service: ProjectsService;
   const prismaMock = {
-    project: { findMany: jest.fn(), findUnique: jest.fn() },
+    project: { findMany: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
     employee: { count: jest.fn() },
+    company: { findUnique: jest.fn() },
+    $transaction: jest.fn(),
   };
+  const notificationsMock = { notifyUser: jest.fn() };
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    prismaMock.company.findUnique.mockResolvedValue({ id: COMPANY_ID });
+    prismaMock.$transaction.mockImplementation(
+      (callback: (tx: typeof prismaMock) => unknown) => callback(prismaMock),
+    );
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ProjectsService,
         { provide: PrismaService, useValue: prismaMock },
+        { provide: NotificationsService, useValue: notificationsMock },
       ],
     }).compile();
     service = module.get(ProjectsService);
@@ -131,6 +144,7 @@ describe('ProjectsService', () => {
       service.create(
         {
           name: 'ERP',
+          companyId: COMPANY_ID,
           startDate: '2026-01-01',
           endDate: '2026-06-30',
           members: [
@@ -146,7 +160,12 @@ describe('ProjectsService', () => {
   it('refuses an end date before the start date', async () => {
     await expect(
       service.create(
-        { name: 'ERP', startDate: '2026-06-30', endDate: '2026-01-01' },
+        {
+          name: 'ERP',
+          companyId: COMPANY_ID,
+          startDate: '2026-06-30',
+          endDate: '2026-01-01',
+        },
         manager,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -160,5 +179,74 @@ describe('ProjectsService', () => {
     await expect(
       service.update('project-id', { name: 'ERP v2' }, member),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('refuses a member who is not assigned to the project company and department', async () => {
+    // Actif, mais hors du périmètre (entreprise / département) du projet.
+    prismaMock.employee.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+
+    await expect(
+      service.create(
+        {
+          name: 'ERP',
+          companyId: COMPANY_ID,
+          startDate: '2026-01-01',
+          endDate: '2026-06-30',
+          members: [{ employeeId: 'employee-id', role: ProjectRole.DEVELOPER }],
+        },
+        manager,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    const scopeQuery = prismaMock.employee.count.mock.calls[1] as [
+      { where: Record<string, unknown> },
+    ];
+    expect(scopeQuery[0].where).toEqual(
+      expect.objectContaining({ companyId: COMPANY_ID }),
+    );
+    expect(prismaMock.project.create).not.toHaveBeenCalled();
+  });
+
+  it('notifies every member of a new project', async () => {
+    prismaMock.employee.count.mockResolvedValue(1);
+    prismaMock.project.create.mockResolvedValue(
+      projectRecord(ProjectRole.SCRUM_MASTER),
+    );
+
+    await service.create(
+      {
+        name: 'ERP',
+        companyId: COMPANY_ID,
+        startDate: '2026-01-01',
+        endDate: '2026-06-30',
+        members: [
+          { employeeId: 'employee-id', role: ProjectRole.SCRUM_MASTER },
+        ],
+      },
+      manager,
+    );
+
+    expect(notificationsMock.notifyUser).toHaveBeenCalledWith(
+      prismaMock,
+      member.id,
+      expect.objectContaining({
+        type: 'PROJECT_MEMBER_ADDED',
+        message:
+          'Vous avez été ajouté au projet « ERP » (Kusa) en tant que Scrum Master.',
+        entityId: 'project-id',
+      }),
+    );
+  });
+
+  it('does not notify members who were already in the project', async () => {
+    const existing = projectRecord(ProjectRole.DEVELOPER);
+    prismaMock.project.findUnique.mockResolvedValue(existing);
+    prismaMock.employee.count.mockResolvedValue(1);
+    Object.assign(prismaMock.project, {
+      update: jest.fn().mockResolvedValue(existing),
+    });
+
+    await service.update('project-id', { name: 'ERP v2' }, manager);
+
+    expect(notificationsMock.notifyUser).not.toHaveBeenCalled();
   });
 });

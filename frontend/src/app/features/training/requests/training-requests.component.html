@@ -4,19 +4,17 @@
     <h1>{{ scope() === 'pending' ? 'Demandes à traiter' : 'Mes demandes de formation' }}</h1>
     <p>
       @if (scope() === 'pending') {
-        Approuvez ou refusez les demandes. Une demande approuvée inscrit l’employé à la formation.
+        Approuvez ou refusez les demandes à l’étape qui vous revient (circuit défini dans Configuration › Workflows). Une demande approuvée à la dernière étape inscrit l’employé à la formation.
       } @else {
         Demandez une formation du catalogue ou une formation qui n’existe pas encore.
       }
     </p>
   </div>
   <div class="heading-actions">
-    @if (canManage()) {
-      <div class="segmented" role="tablist" aria-label="Demandes affichées">
-        <button type="button" role="tab" [attr.aria-selected]="scope() === 'pending'" [class.active]="scope() === 'pending'" (click)="setScope('pending')">À traiter</button>
-        <button type="button" role="tab" [attr.aria-selected]="scope() === 'mine'" [class.active]="scope() === 'mine'" (click)="setScope('mine')">Mes demandes</button>
-      </div>
-    }
+    <div class="segmented" role="tablist" aria-label="Demandes affichées">
+      <button type="button" role="tab" [attr.aria-selected]="scope() === 'pending'" [class.active]="scope() === 'pending'" (click)="setScope('pending')">{{ canManage() ? 'À traiter' : 'À valider' }}</button>
+      <button type="button" role="tab" [attr.aria-selected]="scope() === 'mine'" [class.active]="scope() === 'mine'" (click)="setScope('mine')">Mes demandes</button>
+    </div>
     <button class="button button-primary" type="button" (click)="openNew()">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
       Demander une formation
@@ -64,13 +62,16 @@
               <td>{{ request.createdAt | date: 'dd/MM/yyyy' }}</td>
               <td>
                 <span class="status-pill" [class]="'request-' + request.status">{{ statusLabels[request.status] }}</span>
+                @if (request.status === 'PENDING' && request.currentStepLabel) { <small class="muted">Étape : {{ request.currentStepLabel }}</small> }
                 @if (request.reviewComment) { <small class="muted">« {{ request.reviewComment }} »</small> }
               </td>
               <td class="actions-col">
                 <div class="row-actions">
-                  @if (scope() === 'pending') {
+                  @if (scope() === 'pending' && request.canDecide) {
                     <button class="button button-primary small" type="button" (click)="openDecision(request, 'APPROVE')">Approuver</button>
                     <button class="button button-secondary small" type="button" (click)="openDecision(request, 'REJECT')">Refuser</button>
+                  } @else if (scope() === 'pending') {
+                    <span class="muted">En attente : {{ request.currentStepLabel }}</span>
                   } @else if (request.status === 'PENDING') {
                     <button class="button button-secondary small" type="button" (click)="cancel(request)">Annuler</button>
                   }

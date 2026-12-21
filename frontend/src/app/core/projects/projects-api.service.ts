@@ -26,6 +26,14 @@ export interface ProjectEmployee {
   employeeNumber: string;
 }
 
+/** Employé proposable, avec son affectation dans l'organisation. */
+export interface ProjectCandidate extends ProjectEmployee {
+  companyId?: string | null;
+  branchId?: string | null;
+  departmentId?: string | null;
+  teamId?: string | null;
+}
+
 export interface ProjectMember {
   id: string;
   role: ProjectRole;
@@ -43,6 +51,7 @@ export interface Project {
   isArchived: boolean;
   archivedReason?: string | null;
   archivedAt?: string | null;
+  company?: { id: string; name: string } | null;
   branch?: { id: string; name: string } | null;
   department?: { id: string; name: string } | null;
   team?: { id: string; name: string } | null;
@@ -62,9 +71,10 @@ export interface ProjectSummary {
 }
 
 export interface ProjectOptions {
-  employees: ProjectEmployee[];
-  branches: { id: string; name: string }[];
-  departments: { id: string; name: string; branchId?: string | null }[];
+  companies: { id: string; name: string }[];
+  employees: ProjectCandidate[];
+  branches: { id: string; name: string; companyId: string }[];
+  departments: { id: string; name: string; companyId: string; branchId?: string | null }[];
   teams: { id: string; name: string; departmentId: string }[];
 }
 
@@ -83,6 +93,7 @@ export interface ProjectPayload {
   startDate: string;
   endDate: string;
   sprintDurationWeeks: number;
+  companyId: string;
   branchId?: string | null;
   departmentId?: string | null;
   teamId?: string | null;

@@ -53,6 +53,12 @@
             Gestion administrative et financière
           </a>
         }
+        @if (hasPermission('config.manage')) {
+          <a routerLink="/configuration" routerLinkActive="active">
+            <span class="nav-icon">⚙</span>
+            Configuration
+          </a>
+        }
       </nav>
 
       <div class="sidebar-footer">
@@ -67,7 +73,7 @@
           <span class="topbar-label">Connecté en tant que</span>
           <strong>{{ user.email }}</strong>@if (user.roleNames?.length) { <span class="topbar-position"> · {{ user.roleNames?.join(', ') }}</span> }
         </div>
-        @if (hasPermission('notification.read') && !user.mustChangePassword) {
+        @if (!user.mustChangePassword) {
           <app-notification-center />
         }
         <a class="profile-link" routerLink="/profile" routerLinkActive="active">Mon profil</a>

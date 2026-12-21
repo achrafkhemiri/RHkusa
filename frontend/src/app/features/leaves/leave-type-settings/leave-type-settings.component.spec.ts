@@ -138,6 +138,18 @@ describe('LeaveTypeSettingsComponent', () => {
     request.flush({ ...ANNUAL, id: 'type-unpaid' });
   });
 
+  it('en manuel, envoie le droit annuel saisi pour chaque employé', async () => {
+    component.form.patchValue({ code: 'ANNUAL2', name: 'Annuel', accrualMethod: 'MANUAL', manualDays: 26 });
+    await fixture.whenStable();
+
+    component.save();
+    const request = http.expectOne(TYPES_URL);
+    expect(request.request.body).toEqual(
+      jasmine.objectContaining({ tracksBalance: true, accrualMethod: 'MANUAL', accrualDays: 26 }),
+    );
+    request.flush({ ...ANNUAL, id: 'type-annual2', accrualDays: 26 });
+  });
+
   it('affiche le message de l’API en cas d’erreur', () => {
     component.form.patchValue({ code: 'ANNUAL', name: 'Doublon', accrualMethod: 'MONTHLY', accrualDays: 1.5 });
     component.save();
@@ -157,6 +169,7 @@ describe('leave-accrual-format', () => {
     expect(accrualRuleLabel({ ...ANNUAL, accrualMethod: 'MONTHLY', accrualDays: 2.2 })).toBe('2,2 j / mois');
     expect(accrualRuleLabel({ ...ANNUAL, accrualMethod: 'ANNUAL', accrualDays: 3 })).toBe('3 j / an');
     expect(accrualRuleLabel(ANNUAL)).toBe('Saisie manuelle');
+    expect(accrualRuleLabel({ ...ANNUAL, accrualDays: 26 })).toBe('Manuel · 26 j / an');
     expect(accrualRuleLabel({ ...ANNUAL, tracksBalance: false })).toBe('Sans solde');
   });
 

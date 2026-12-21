@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, UserStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { assertMayChangeConfigAccess } from '../configuration/configuration.permissions';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { normalizeUsername } from '../common/username';
@@ -48,6 +49,10 @@ export class UsersService {
 
     if (roleIds) {
       await this.ensureRolesExist(roleIds);
+      await assertMayChangeConfigAccess(this.prisma, actorId, {
+        assignedRoleIds: roleIds,
+        targetUserId: id,
+      });
     }
 
     const managerRoleId = userForAdminCheck?.roles.find(

@@ -82,6 +82,8 @@ describe('EmployeesService', () => {
   };
   const reference = () => ({ findUnique: jest.fn() });
   const prismaMock = {
+    // Aucun rôle ne donne accès à la configuration dans ces tests.
+    rolePermission: { findMany: jest.fn() },
     employee: {
       findUnique: jest.fn(),
       findFirst: jest.fn(),
@@ -160,6 +162,7 @@ describe('EmployeesService', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks();
+    prismaMock.rolePermission.findMany.mockResolvedValue([]);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         EmployeesService,

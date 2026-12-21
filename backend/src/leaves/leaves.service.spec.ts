@@ -4,6 +4,24 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LeaveDecision } from './dto/leave.dto';
 import { LeavesService } from './leaves.service';
+import { WorkCalendarService } from '../configuration/work-calendar.service';
+import { countWorkingDays } from '../configuration/working-calendar';
+import { ApprovalStepState, legacySteps } from '../workflows/approval-flow';
+import { WorkflowsService } from '../workflows/workflows.service';
+
+/** Workflows réels (fonctions pures) sans base : circuit par défaut, RH seuls. */
+const workflowsMock = {
+  stepsOf: (request: { approvalSteps?: ApprovalStepState[] | null }) =>
+    request.approvalSteps?.length ? request.approvalSteps : legacySteps(),
+  startFlow: () => Promise.resolve(legacySteps()),
+  notifyApprovers: jest.fn(),
+};
+
+/** Calendrier par défaut (lundi–vendredi, sans jour férié) pour ces tests. */
+const workCalendarMock = {
+  countWorkingDays: (startDate: Date, endDate: Date) =>
+    Promise.resolve(countWorkingDays(startDate, endDate, [], [])),
+};
 
 describe('LeavesService', () => {
   let service: LeavesService;
@@ -69,6 +87,8 @@ describe('LeavesService', () => {
         LeavesService,
         { provide: PrismaService, useValue: prismaMock },
         { provide: NotificationsService, useValue: notificationsMock },
+        { provide: WorkCalendarService, useValue: workCalendarMock },
+        { provide: WorkflowsService, useValue: workflowsMock },
       ],
     }).compile();
 
@@ -85,9 +105,10 @@ describe('LeavesService', () => {
       }),
     ).resolves.toMatchObject({ id: 'request-id' });
     expect(createRequestMock.mock.calls[0]?.[0].data.requestedDays).toBe(2);
-    expect(notificationsMock.notifyRole).toHaveBeenCalledWith(
+    // Circuit par défaut : l'étape RH est prévenue.
+    expect(workflowsMock.notifyApprovers).toHaveBeenCalledWith(
       transactionMock,
-      'HR_MANAGER',
+      expect.objectContaining({ role: 'HR' }),
       expect.objectContaining({ entityId: 'request-id' }),
     );
   });
@@ -122,9 +143,19 @@ describe('LeavesService', () => {
       status: 'APPROVED',
     });
 
-    await service.decideRequest('request-id', 'manager-id', {
-      decision: LeaveDecision.APPROVE,
-    });
+    await service.decideRequest(
+      'request-id',
+      {
+        id: 'manager-id',
+        email: 'rh@kusa.local',
+        roles: ['HR_MANAGER'],
+        permissions: ['leave.manage'],
+        mustChangePassword: false,
+      },
+      {
+        decision: LeaveDecision.APPROVE,
+      },
+    );
 
     expect(notificationsMock.notifyUser).toHaveBeenCalledWith(
       transactionMock,

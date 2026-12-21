@@ -10,12 +10,11 @@ import { AccessTokenGuard } from '../auth/access-token.guard';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
-import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { NotificationsService } from './notifications.service';
 
 @Controller('notifications')
+/** Chaque compte connecté lit ses propres notifications : aucune permission n'est requise. */
 @UseGuards(AccessTokenGuard, PermissionsGuard)
-@RequirePermissions('notification.read')
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 

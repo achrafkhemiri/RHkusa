@@ -1,0 +1,269 @@
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { apiErrorMessage } from '../../../core/http-error';
+import {
+  ConfigurationApiService,
+  REFERENCE_LISTS,
+  ReferenceItem,
+  ReferenceKind,
+} from '../../../core/configuration/configuration-api.service';
+
+/** « Données de référence » : les listes déroulantes du dossier employé. */
+@Component({
+  selector: 'app-reference-data',
+  imports: [FormsModule],
+  styleUrls: ['../../../shared/page.scss', '../configuration.scss'],
+  template: `
+    <section class="page-heading">
+      <div>
+        <p class="section-kicker">Configuration</p>
+        <h1>Données de référence</h1>
+        <p>Les listes proposées dans la fiche employé. Une valeur déjà utilisée se désactive au lieu d’être supprimée.</p>
+      </div>
+    </section>
+
+    @if (error()) {
+      <div class="notice notice-error" role="alert">{{ error() }}</div>
+    }
+    @if (success()) {
+      <div class="notice notice-success" role="status">{{ success() }}</div>
+    }
+
+    <div class="config-layout">
+      <nav class="content-card list-nav" aria-label="Listes de référence">
+        @for (list of lists; track list.kind) {
+          <button type="button" [class.is-active]="kind() === list.kind" [attr.aria-current]="kind() === list.kind" (click)="select(list.kind)">
+            {{ list.label }}
+          </button>
+        }
+      </nav>
+
+      <section class="content-card">
+        <header class="panel-heading">
+          <div>
+            <h2>{{ current().label }}</h2>
+            <p>{{ current().hint }} · {{ items().length }} valeur{{ items().length > 1 ? 's' : '' }}</p>
+          </div>
+        </header>
+
+        <form class="inline-form" (ngSubmit)="add()">
+          <label class="field">
+            <span>Nouvelle valeur</span>
+            <input name="label" [(ngModel)]="newLabel" maxlength="120" placeholder="Libellé" />
+          </label>
+          @if (kind() === 'skillCategories') {
+            <label class="field">
+              <span>Domaine</span>
+              <select name="domain" [(ngModel)]="newDomainId">
+                <option value="">Choisir un domaine…</option>
+                @for (domain of domains(); track domain.id) {
+                  <option [value]="domain.id">{{ domain.label }}</option>
+                }
+              </select>
+            </label>
+          }
+          <button class="button button-primary" type="submit" [disabled]="saving()">Ajouter</button>
+        </form>
+
+        @if (loading()) {
+          <div class="loading-card"><span class="loading-dot"></span>Chargement…</div>
+        } @else {
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Libellé</th>
+                  @if (kind() === 'skillCategories') { <th scope="col">Domaine</th> }
+                  <th scope="col">Utilisation</th>
+                  <th scope="col">Statut</th>
+                  <th scope="col" class="actions-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of items(); track item.id) {
+                  <tr [class.is-inactive]="!item.isActive">
+                    <td>
+                      @if (editingId() === item.id) {
+                        <input class="edit-input" [(ngModel)]="editLabel" [ngModelOptions]="{ standalone: true }" maxlength="120" (keydown.enter)="saveEdit(item)" (keydown.escape)="editingId.set(null)" [attr.aria-label]="'Nouveau libellé pour ' + item.label" />
+                      } @else {
+                        <strong>{{ item.label }}</strong>
+                      }
+                    </td>
+                    @if (kind() === 'skillCategories') {
+                      <td>{{ domainName(item.skillDomainId) }}</td>
+                    }
+                    <td>
+                      <span class="chip">{{ item._count.employees }} employé{{ item._count.employees > 1 ? 's' : '' }}</span>
+                      @if (item._count.skillCategories) {
+                        <span class="chip">{{ item._count.skillCategories }} spécialité{{ item._count.skillCategories > 1 ? 's' : '' }}</span>
+                      }
+                    </td>
+                    <td>
+                      <span class="chip" [class.chip-green]="item.isActive" [class.chip-grey]="!item.isActive">{{ item.isActive ? 'Active' : 'Désactivée' }}</span>
+                    </td>
+                    <td class="actions-col">
+                      <div class="row-actions">
+                        @if (editingId() === item.id) {
+                          <button class="button button-primary" type="button" (click)="saveEdit(item)" [disabled]="saving()">Enregistrer</button>
+                          <button class="button button-secondary" type="button" (click)="editingId.set(null)">Annuler</button>
+                        } @else {
+                          <button class="icon-button" type="button" (click)="startEdit(item)" [attr.aria-label]="'Renommer ' + item.label" title="Renommer">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
+                          </button>
+                          <button class="button button-secondary" type="button" (click)="toggleActive(item)" [disabled]="saving()">{{ item.isActive ? 'Désactiver' : 'Activer' }}</button>
+                          <button class="icon-button danger" type="button" (click)="remove(item)" [disabled]="saving() || item._count.employees > 0" [attr.aria-label]="'Supprimer ' + item.label" [title]="item._count.employees > 0 ? 'Utilisée : désactivez-la plutôt' : 'Supprimer'">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16m-10 4v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+                          </button>
+                        }
+                      </div>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td class="muted" [attr.colspan]="kind() === 'skillCategories' ? 5 : 4">Aucune valeur pour l’instant.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    </div>
+  `,
+})
+export class ReferenceDataComponent implements OnInit {
+  private readonly api = inject(ConfigurationApiService);
+
+  readonly lists = REFERENCE_LISTS;
+  readonly kind = signal<ReferenceKind>('degreeLevels');
+  readonly current = computed(
+    () => this.lists.find((list) => list.kind === this.kind()) ?? this.lists[0],
+  );
+  readonly items = signal<ReferenceItem[]>([]);
+  /** Domaines, pour rattacher une spécialité de compétences. */
+  readonly domains = signal<ReferenceItem[]>([]);
+  readonly loading = signal(true);
+  readonly saving = signal(false);
+  readonly error = signal('');
+  readonly success = signal('');
+  readonly editingId = signal<string | null>(null);
+
+  newLabel = '';
+  newDomainId = '';
+  editLabel = '';
+
+  ngOnInit(): void {
+    this.load();
+  }
+
+  select(kind: ReferenceKind): void {
+    this.kind.set(kind);
+    this.newLabel = '';
+    this.newDomainId = '';
+    this.editingId.set(null);
+    this.error.set('');
+    this.success.set('');
+    this.load();
+  }
+
+  load(): void {
+    const kind = this.kind();
+    this.loading.set(true);
+    this.api.listReference(kind).subscribe({
+      next: (items) => {
+        if (kind !== this.kind()) return;
+        this.items.set(items);
+        this.loading.set(false);
+      },
+      error: (error: unknown) => {
+        this.loading.set(false);
+        this.error.set(apiErrorMessage(error, 'Impossible de charger cette liste.'));
+      },
+    });
+    if (kind === 'skillCategories') {
+      this.api.listReference('skillDomains').subscribe({
+        next: (domains) => this.domains.set(domains.filter((domain) => domain.isActive)),
+      });
+    }
+  }
+
+  domainName(id?: string | null): string {
+    return this.domains().find((domain) => domain.id === id)?.label ?? '—';
+  }
+
+  add(): void {
+    const label = this.newLabel.trim();
+    if (label.length < 2) {
+      this.error.set('Le libellé doit contenir au moins 2 caractères.');
+      return;
+    }
+    if (this.kind() === 'skillCategories' && !this.newDomainId) {
+      this.error.set('Choisissez le domaine de cette spécialité.');
+      return;
+    }
+    this.run(
+      this.api.createReference(this.kind(), {
+        label,
+        ...(this.newDomainId ? { skillDomainId: this.newDomainId } : {}),
+      }),
+      `« ${label} » a été ajouté.`,
+      () => {
+        this.newLabel = '';
+      },
+    );
+  }
+
+  startEdit(item: ReferenceItem): void {
+    this.editingId.set(item.id);
+    this.editLabel = item.label;
+  }
+
+  saveEdit(item: ReferenceItem): void {
+    const label = this.editLabel.trim();
+    if (label.length < 2) {
+      this.error.set('Le libellé doit contenir au moins 2 caractères.');
+      return;
+    }
+    if (label === item.label) {
+      this.editingId.set(null);
+      return;
+    }
+    this.run(this.api.updateReference(this.kind(), item.id, { label }), 'Le libellé a été modifié.', () =>
+      this.editingId.set(null),
+    );
+  }
+
+  toggleActive(item: ReferenceItem): void {
+    this.run(
+      this.api.updateReference(this.kind(), item.id, { isActive: !item.isActive }),
+      item.isActive
+        ? `« ${item.label} » n’est plus proposé dans la fiche employé.`
+        : `« ${item.label} » est de nouveau proposé.`,
+    );
+  }
+
+  remove(item: ReferenceItem): void {
+    if (!window.confirm(`Supprimer « ${item.label} » ?`)) return;
+    this.run(this.api.deleteReference(this.kind(), item.id), `« ${item.label} » a été supprimé.`);
+  }
+
+  private run(
+    request: ReturnType<ConfigurationApiService['deleteReference']>,
+    message: string,
+    after?: () => void,
+  ): void {
+    this.saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    request.subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.success.set(message);
+        after?.();
+        this.load();
+      },
+      error: (error: unknown) => {
+        this.saving.set(false);
+        this.error.set(apiErrorMessage(error, 'L’opération a échoué.'));
+      },
+    });
+  }
+}

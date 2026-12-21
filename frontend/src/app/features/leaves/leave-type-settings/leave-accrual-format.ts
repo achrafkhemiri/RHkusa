@@ -16,7 +16,7 @@ export function accrualRuleLabel(type: LeaveType): string {
     case 'ANNUAL':
       return `${formatDays(type.accrualDays)} / an`;
     default:
-      return 'Saisie manuelle';
+      return type.accrualDays ? `Manuel · ${formatDays(type.accrualDays)} / an` : 'Saisie manuelle';
   }
 }
 

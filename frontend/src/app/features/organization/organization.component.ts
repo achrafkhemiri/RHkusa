@@ -107,6 +107,8 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     address: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(300)] }),
     phone: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(30)] }),
     taxId: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(30)] }),
+    /** Manager du département ou chef d'équipe (valideurs des workflows). */
+    responsibleId: new FormControl('', { nonNullable: true }),
     branchId: new FormControl('', { nonNullable: true }),
   });
 
@@ -334,7 +336,11 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       companyId: department.companyId,
       branchId: department.branchId ?? null,
     });
-    this.entityForm.patchValue({ name: department.name, branchId: department.branchId ?? '' });
+    this.entityForm.patchValue({
+      name: department.name,
+      branchId: department.branchId ?? '',
+      responsibleId: department.managerEmployeeId ?? '',
+    });
   }
 
   editTeam(team: Team): void {
@@ -344,7 +350,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       id: team.id,
       departmentId: team.departmentId,
     });
-    this.entityForm.patchValue({ name: team.name });
+    this.entityForm.patchValue({ name: team.name, responsibleId: team.leadEmployeeId ?? '' });
   }
 
   entityTitle(state: EntityDialogState): string {
@@ -367,6 +373,21 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     const company = this.companies().find((item) => item.id === state.companyId);
     const branch = this.branches().find((item) => item.id === state.branchId);
     return [company?.name, branch?.name].filter(Boolean).join(' › ');
+  }
+
+  /** Candidats au poste de manager (employés actifs du département) ou de chef d'équipe. */
+  responsibleCandidates(state: EntityDialogState): Employee[] {
+    return this.employees().filter(
+      (employee) =>
+        employee.status === 'ACTIVE' &&
+        (state.kind === 'team' ? employee.teamId === state.id : employee.departmentId === state.id),
+    );
+  }
+
+  /** Nom du manager / chef d'équipe affiché dans l'arbre. */
+  responsibleName(employeeId?: string | null): string | null {
+    const employee = this.employees().find((item) => item.id === employeeId);
+    return employee ? `${employee.firstName} ${employee.lastName}` : null;
   }
 
   dialogBranches(state: EntityDialogState): Branch[] {
@@ -404,6 +425,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       address: optional(value.address),
       phone: optional(value.phone),
       branchId: value.branchId || null,
+      responsibleId: value.responsibleId || null,
     }).pipe(
       switchMap((saved) => {
         const logo = state.kind === 'company' ? this.logoRequest(saved as Company) : null;
@@ -452,6 +474,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     value: {
       name: string;
       taxId: string;
+      responsibleId: string | null;
       address: string | null;
       phone: string | null;
       branchId: string | null;
@@ -481,7 +504,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
             });
       case 'department':
         return id
-          ? this.api.updateDepartment(id, { name: value.name })
+          ? this.api.updateDepartment(id, { name: value.name, managerEmployeeId: value.responsibleId })
           : this.api.createDepartment({
               companyId: state.companyId ?? '',
               branchId: value.branchId,
@@ -489,7 +512,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
             });
       case 'team':
         return id
-          ? this.api.updateTeam(id, { name: value.name })
+          ? this.api.updateTeam(id, { name: value.name, leadEmployeeId: value.responsibleId })
           : this.api.createTeam({ departmentId: state.departmentId ?? '', name: value.name });
     }
   }
@@ -531,6 +554,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       phone: '',
       taxId: '',
       branchId: '',
+      responsibleId: '',
     });
     this.resetDialogLogo();
     this.entityDialogState.set(state);

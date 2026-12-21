@@ -7,11 +7,13 @@ import {
 } from '@nestjs/common';
 import {
   EmployeeStatus,
+  NotificationType,
   Prisma,
   ProjectRole,
   ProjectStatus,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ArchiveProjectDto,
@@ -24,6 +26,7 @@ import {
 export const PROJECT_MANAGE = 'project.manage';
 
 const projectInclude = {
+  company: { select: { id: true, name: true } },
   branch: { select: { id: true, name: true } },
   department: { select: { id: true, name: true } },
   team: { select: { id: true, name: true } },
@@ -56,9 +59,27 @@ const PROJECT_EDITOR_ROLES: ProjectRole[] = [
   ProjectRole.PRODUCT_OWNER,
 ];
 
+const ROLE_LABELS: Record<ProjectRole, string> = {
+  SCRUM_MASTER: 'Scrum Master',
+  PRODUCT_OWNER: 'Product Owner',
+  DEVELOPER: 'Développeur',
+  TESTER: 'Testeur',
+};
+
+/** Périmètre du projet : les membres doivent y être affectés. */
+interface ProjectScope {
+  companyId: string | null;
+  branchId: string | null;
+  departmentId: string | null;
+  teamId: string | null;
+}
+
 @Injectable()
 export class ProjectsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async list(user: AuthenticatedUser, query: ListProjectsQueryDto) {
     const archived = query.archived === true;
@@ -124,33 +145,45 @@ export class ProjectsService {
     return this.present(project, user);
   }
 
-  /** Choices for the project form: active employees and the organization. */
+  /**
+   * Choices for the project form: companies, their organization, and active
+   * employees with their assignment so the form only proposes those in scope.
+   */
   async options() {
-    const [employees, branches, departments, teams] = await Promise.all([
-      this.prisma.employee.findMany({
-        where: { status: EmployeeStatus.ACTIVE },
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          employeeNumber: true,
-        },
-        orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
-      }),
-      this.prisma.branch.findMany({
-        select: { id: true, name: true },
-        orderBy: { name: 'asc' },
-      }),
-      this.prisma.department.findMany({
-        select: { id: true, name: true, branchId: true },
-        orderBy: { name: 'asc' },
-      }),
-      this.prisma.team.findMany({
-        select: { id: true, name: true, departmentId: true },
-        orderBy: { name: 'asc' },
-      }),
-    ]);
-    return { employees, branches, departments, teams };
+    const [companies, employees, branches, departments, teams] =
+      await Promise.all([
+        this.prisma.company.findMany({
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.employee.findMany({
+          where: { status: EmployeeStatus.ACTIVE },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            employeeNumber: true,
+            companyId: true,
+            branchId: true,
+            departmentId: true,
+            teamId: true,
+          },
+          orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+        }),
+        this.prisma.branch.findMany({
+          select: { id: true, name: true, companyId: true },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.department.findMany({
+          select: { id: true, name: true, companyId: true, branchId: true },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.team.findMany({
+          select: { id: true, name: true, departmentId: true },
+          orderBy: { name: 'asc' },
+        }),
+      ]);
+    return { companies, employees, branches, departments, teams };
   }
 
   async create(dto: CreateProjectDto, user: AuthenticatedUser) {
@@ -158,30 +191,38 @@ export class ProjectsService {
     const endDate = this.parseDate(dto.endDate);
     this.assertDateRange(startDate, endDate);
     const members = dto.members ?? [];
-    await this.assertMembers(members);
-    await this.assertOrganization(dto.branchId, dto.departmentId, dto.teamId);
+    const scope: ProjectScope = {
+      companyId: dto.companyId,
+      branchId: dto.branchId ?? null,
+      departmentId: dto.departmentId ?? null,
+      teamId: dto.teamId ?? null,
+    };
+    await this.assertOrganization(scope);
+    await this.assertMembers(members, scope);
 
     try {
-      const project = await this.prisma.project.create({
-        data: {
-          name: this.requiredText(dto.name),
-          description: this.optionalText(dto.description),
-          status: dto.status ?? ProjectStatus.SCHEDULED,
-          startDate,
-          endDate,
-          sprintDurationWeeks: dto.sprintDurationWeeks ?? 2,
-          branchId: dto.branchId ?? null,
-          departmentId: dto.departmentId ?? null,
-          teamId: dto.teamId ?? null,
-          createdById: user.id,
-          members: {
-            create: members.map(({ employeeId, role }) => ({
-              employeeId,
-              role,
-            })),
+      const project = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.project.create({
+          data: {
+            name: this.requiredText(dto.name),
+            description: this.optionalText(dto.description),
+            status: dto.status ?? ProjectStatus.SCHEDULED,
+            startDate,
+            endDate,
+            sprintDurationWeeks: dto.sprintDurationWeeks ?? 2,
+            ...scope,
+            createdById: user.id,
+            members: {
+              create: members.map(({ employeeId, role }) => ({
+                employeeId,
+                role,
+              })),
+            },
           },
-        },
-        include: projectInclude,
+          include: projectInclude,
+        });
+        await this.notifyNewMembers(tx, created, new Set());
+        return created;
       });
       return this.present(project, user);
     } catch (error) {
@@ -211,15 +252,27 @@ export class ProjectsService {
       ? this.parseDate(dto.endDate)
       : existing.endDate;
     this.assertDateRange(startDate, endDate);
-    if (dto.members) {
-      await this.assertMembers(dto.members);
-    }
-    const branchId =
-      dto.branchId === undefined ? existing.branchId : dto.branchId;
-    const departmentId =
-      dto.departmentId === undefined ? existing.departmentId : dto.departmentId;
-    const teamId = dto.teamId === undefined ? existing.teamId : dto.teamId;
-    await this.assertOrganization(branchId, departmentId, teamId);
+    const scope: ProjectScope = {
+      companyId: dto.companyId ?? existing.companyId,
+      branchId: dto.branchId === undefined ? existing.branchId : dto.branchId,
+      departmentId:
+        dto.departmentId === undefined
+          ? existing.departmentId
+          : dto.departmentId,
+      teamId: dto.teamId === undefined ? existing.teamId : dto.teamId,
+    };
+    await this.assertOrganization(scope);
+    // Les membres (nouveaux ou actuels) doivent rester dans le périmètre du projet.
+    const members =
+      dto.members ??
+      existing.members.map((item) => ({
+        employeeId: item.employee.id,
+        role: item.role,
+      }));
+    await this.assertMembers(members, scope);
+    const previousMembers = new Set(
+      existing.members.map((item) => item.employee.id),
+    );
 
     try {
       const project = await this.prisma.$transaction(async (tx) => {
@@ -233,7 +286,7 @@ export class ProjectsService {
             })),
           });
         }
-        return tx.project.update({
+        const updated = await tx.project.update({
           where: { id },
           data: {
             name:
@@ -246,12 +299,12 @@ export class ProjectsService {
             startDate,
             endDate,
             sprintDurationWeeks: dto.sprintDurationWeeks,
-            branchId,
-            departmentId,
-            teamId,
+            ...scope,
           },
           include: projectInclude,
         });
+        await this.notifyNewMembers(tx, updated, previousMembers);
+        return updated;
       });
       return this.present(project, user);
     } catch (error) {
@@ -353,16 +406,21 @@ export class ProjectsService {
     return project;
   }
 
-  private async assertMembers(members: ProjectMemberDto[]): Promise<void> {
+  private async assertMembers(
+    members: ProjectMemberDto[],
+    scope: ProjectScope,
+  ): Promise<void> {
     const employeeIds = members.map((member) => member.employeeId);
     if (new Set(employeeIds).size !== employeeIds.length) {
       throw new BadRequestException(
-        'An employee can only appear once in a project',
+        'Un employé ne peut apparaître qu’une fois dans un projet.',
       );
     }
     for (const role of PROJECT_EDITOR_ROLES) {
       if (members.filter((member) => member.role === role).length > 1) {
-        throw new BadRequestException(`A project has at most one ${role}`);
+        throw new BadRequestException(
+          `Un projet a au plus un ${ROLE_LABELS[role]}.`,
+        );
       }
     }
     if (employeeIds.length === 0) {
@@ -372,36 +430,95 @@ export class ProjectsService {
       where: { id: { in: employeeIds }, status: EmployeeStatus.ACTIVE },
     });
     if (found !== employeeIds.length) {
-      throw new BadRequestException('Every member must be an active employee');
+      throw new BadRequestException(
+        'Chaque membre doit être un employé actif.',
+      );
+    }
+    // Projet sans entreprise (créé avant cette règle) : pas de contrôle de périmètre.
+    if (!scope.companyId) {
+      return;
+    }
+    const inScope = await this.prisma.employee.count({
+      where: { id: { in: employeeIds }, ...this.scopeFilter(scope) },
+    });
+    if (inScope !== employeeIds.length) {
+      throw new BadRequestException(
+        'Chaque membre doit être affecté à l’entreprise du projet, ainsi qu’à sa branche, son département et son équipe s’ils sont choisis.',
+      );
     }
   }
 
-  /** Branch, department and team must exist and belong to each other. */
-  private async assertOrganization(
-    branchId?: string | null,
-    departmentId?: string | null,
-    teamId?: string | null,
+  /** Employés affectés à l'entreprise et, s'ils sont choisis, à la branche, au département et à l'équipe. */
+  private scopeFilter(scope: ProjectScope): Prisma.EmployeeWhereInput {
+    return {
+      companyId: scope.companyId,
+      ...(scope.branchId ? { branchId: scope.branchId } : {}),
+      ...(scope.departmentId ? { departmentId: scope.departmentId } : {}),
+      ...(scope.teamId ? { teamId: scope.teamId } : {}),
+    };
+  }
+
+  /** Prévient chaque employé ajouté au projet (ceux qui ont un compte). */
+  private async notifyNewMembers(
+    tx: Prisma.TransactionClient,
+    project: ProjectRecord,
+    previousMembers: Set<string>,
   ): Promise<void> {
+    const company = project.company ? ` (${project.company.name})` : '';
+    for (const member of project.members) {
+      if (previousMembers.has(member.employee.id)) continue;
+      await this.notifications.notifyUser(tx, member.employee.userId, {
+        type: NotificationType.PROJECT_MEMBER_ADDED,
+        title: 'Nouveau projet',
+        message: `Vous avez été ajouté au projet « ${project.name} »${company} en tant que ${ROLE_LABELS[member.role]}.`,
+        entityId: project.id,
+      });
+    }
+  }
+
+  /** L'entreprise existe ; branche, département et équipe lui appartiennent et s'emboîtent. */
+  private async assertOrganization(scope: ProjectScope): Promise<void> {
+    const { companyId, branchId, departmentId, teamId } = scope;
+    if (!companyId) {
+      throw new BadRequestException('Choisissez l’entreprise du projet.');
+    }
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true },
+    });
+    if (!company) {
+      throw new BadRequestException('Entreprise introuvable.');
+    }
     if (branchId) {
       const branch = await this.prisma.branch.findUnique({
         where: { id: branchId },
-        select: { id: true },
+        select: { companyId: true },
       });
       if (!branch) {
-        throw new BadRequestException('Branch not found');
+        throw new BadRequestException('Branche introuvable.');
+      }
+      if (branch.companyId !== companyId) {
+        throw new BadRequestException(
+          'La branche n’appartient pas à l’entreprise du projet.',
+        );
       }
     }
     if (departmentId) {
       const department = await this.prisma.department.findUnique({
         where: { id: departmentId },
-        select: { branchId: true },
+        select: { companyId: true, branchId: true },
       });
       if (!department) {
-        throw new BadRequestException('Department not found');
+        throw new BadRequestException('Département introuvable.');
       }
-      if (branchId && department.branchId && department.branchId !== branchId) {
+      if (department.companyId !== companyId) {
         throw new BadRequestException(
-          'The department does not belong to this branch',
+          'Le département n’appartient pas à l’entreprise du projet.',
+        );
+      }
+      if (branchId && department.branchId !== branchId) {
+        throw new BadRequestException(
+          'Le département n’appartient pas à cette branche.',
         );
       }
     }
@@ -411,11 +528,11 @@ export class ProjectsService {
         select: { departmentId: true },
       });
       if (!team) {
-        throw new BadRequestException('Team not found');
+        throw new BadRequestException('Équipe introuvable.');
       }
       if (!departmentId || team.departmentId !== departmentId) {
         throw new BadRequestException(
-          'The team must belong to the chosen department',
+          'L’équipe doit appartenir au département choisi.',
         );
       }
     }

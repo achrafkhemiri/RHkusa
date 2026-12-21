@@ -192,7 +192,7 @@
     <ng-template #departmentNode let-department>
       <div class="node node-department">
         <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5" /><rect x="14" y="4" width="6" height="6" rx="1.5" /><rect x="4" y="14" width="6" height="6" rx="1.5" /><rect x="14" y="14" width="6" height="6" rx="1.5" /></svg></span>
-        <div class="node-copy"><span class="node-kind">Département</span><strong>{{ department.name }}</strong></div>
+        <div class="node-copy"><span class="node-kind">Département</span><strong>{{ department.name }}</strong>@if (responsibleName(department.managerEmployeeId); as manager) { <small>Manager : {{ manager }}</small> }</div>
         @if (canManage()) {
           <div class="node-actions">
             <button class="add-button" type="button" (click)="openCreate('team', { departmentId: department.id })">+ Équipe</button>
@@ -205,7 +205,7 @@
           <li>
             <div class="node node-team">
               <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3" /><circle cx="17" cy="9" r="2.3" /><path d="M3 20v-1.2a4.2 4.2 0 0 1 4.2-4.2h3.6a4.2 4.2 0 0 1 4.2 4.2V20m.5-5.2a3.5 3.5 0 0 1 5.5 2.8V20" /></svg></span>
-              <div class="node-copy"><span class="node-kind">Équipe</span><strong>{{ team.name }}</strong></div>
+              <div class="node-copy"><span class="node-kind">Équipe</span><strong>{{ team.name }}</strong>@if (responsibleName(team.leadEmployeeId); as lead) { <small>Chef d’équipe : {{ lead }}</small> }</div>
               @if (canManage()) {
                 <div class="node-actions">
                   <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'team', item: team, name: team.name }" />
@@ -299,6 +299,20 @@
                 <label for="entity-tax-id">Matricule fiscal @if (state.mode === 'create') { <span>(obligatoire)</span> }</label>
                 <input class="field-control" id="entity-tax-id" formControlName="taxId" maxlength="30" placeholder="1234567A/A/M/000" autocomplete="off" />
                 <span class="field-hint">7 chiffres et une lettre clé, puis code TVA / catégorie / établissement.</span>
+              </div>
+            }
+            @if ((state.kind === 'department' || state.kind === 'team') && state.mode === 'edit') {
+              <div class="field">
+                <label for="entity-responsible">{{ state.kind === 'team' ? 'Chef d’équipe' : 'Manager' }} <span>(valide les demandes, voir Configuration › Workflows)</span></label>
+                <select class="field-control" id="entity-responsible" formControlName="responsibleId">
+                  <option value="">Aucun</option>
+                  @for (employee of responsibleCandidates(state); track employee.id) {
+                    <option [value]="employee.id">{{ employee.firstName }} {{ employee.lastName }} · {{ employee.employeeNumber }}</option>
+                  }
+                </select>
+                @if (responsibleCandidates(state).length === 0) {
+                  <span class="field-hint">Aucun employé actif n’est encore rattaché {{ state.kind === 'team' ? 'à cette équipe' : 'à ce département' }}.</span>
+                }
               </div>
             }
             @if (state.kind === 'company' || state.kind === 'branch') {

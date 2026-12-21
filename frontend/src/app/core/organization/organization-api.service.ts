@@ -29,6 +29,8 @@ export interface Department {
   name: string;
   companyId: string;
   branchId?: string | null;
+  /** Manager : valide l'étape « Manager » des workflows. */
+  managerEmployeeId?: string | null;
   company: { id: string; name: string };
   branch?: { id: string; name: string } | null;
 }
@@ -37,6 +39,8 @@ export interface Team {
   id: string;
   name: string;
   departmentId: string;
+  /** Chef d'équipe : valide l'étape « Chef d'équipe » des workflows. */
+  leadEmployeeId?: string | null;
   department: { id: string; name: string };
 }
 
@@ -119,11 +123,14 @@ export class OrganizationApiService {
     return this.http.patch<Branch>(`${this.baseUrl}/branches/${id}`, payload);
   }
 
-  updateDepartment(id: string, payload: { name: string }): Observable<Department> {
+  updateDepartment(
+    id: string,
+    payload: { name: string; managerEmployeeId?: string | null },
+  ): Observable<Department> {
     return this.http.patch<Department>(`${this.baseUrl}/departments/${id}`, payload);
   }
 
-  updateTeam(id: string, payload: { name: string }): Observable<Team> {
+  updateTeam(id: string, payload: { name: string; leadEmployeeId?: string | null }): Observable<Team> {
     return this.http.patch<Team>(`${this.baseUrl}/teams/${id}`, payload);
   }
 

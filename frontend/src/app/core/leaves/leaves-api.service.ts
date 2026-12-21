@@ -70,6 +70,20 @@ export interface LeaveRequest {
   employee: LeaveEmployee & { userId?: string | null };
   leaveType: LeaveType;
   reviewer?: { id: string; email: string } | null;
+  /** Circuit de validation (Configuration › Workflows). */
+  approvalSteps?: ApprovalStep[];
+  /** Étape en attente, ex. « Chef d’équipe ». */
+  currentStepLabel?: string | null;
+  /** Vrai si c'est à l'utilisateur connecté de valider l'étape en cours. */
+  canDecide?: boolean;
+}
+
+export interface ApprovalStep {
+  role: 'TEAM_LEAD' | 'MANAGER' | 'HR' | 'ADMIN';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SKIPPED';
+  approverUserId?: string | null;
+  decidedAt?: string | null;
+  note?: string | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -129,6 +143,18 @@ export class LeavesApiService {
 
   listRequests(): Observable<LeaveRequest[]> {
     return this.http.get<LeaveRequest[]>(`${this.baseUrl}/requests`);
+  }
+
+  /** Demandes dont l'étape en cours revient à l'utilisateur (chef d'équipe, manager…). */
+  requestsToApprove(): Observable<LeaveRequest[]> {
+    return this.http.get<LeaveRequest[]>(`${this.baseUrl}/requests/to-approve`);
+  }
+
+  /** Jours travaillés de la période selon l'horaire de l'entreprise de l'employé connecté. */
+  estimateRequest(startDate: string, endDate: string): Observable<{ days: number; hasEmployee: boolean }> {
+    return this.http.get<{ days: number; hasEmployee: boolean }>(`${this.baseUrl}/requests/estimate`, {
+      params: { startDate, endDate },
+    });
   }
 
   createRequest(payload: {

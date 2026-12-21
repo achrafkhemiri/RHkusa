@@ -234,6 +234,9 @@ export class NotificationCenterComponent implements OnInit {
     if (type === 'TRAINING_REQUEST_DECIDED') {
       return '/training/enrollments';
     }
+    if (type === 'PROJECT_MEMBER_ADDED') {
+      return '/projects/list';
+    }
     return '/requests/leaves';
   }
 

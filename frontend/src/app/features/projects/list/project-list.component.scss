@@ -26,3 +26,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.scope-hint { background: #f4f7ff; border: 1px solid #dbe4ff; border-radius: 0.65rem; color: #34425d; font-size: 0.8rem; line-height: 1.5; margin: 0; padding: 0.6rem 0.8rem; }
+.scope-warning { background: #fff8ec; border-color: #f3dcb2; color: #8a5a12; }

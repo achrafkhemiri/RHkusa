@@ -5,6 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import {
+  ADMIN_ROLE_CODE,
+  CONFIG_MANAGE,
+  assertMayChangeConfigAccess,
+} from '../configuration/configuration.permissions';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 
@@ -43,9 +48,10 @@ export class RolesService {
     });
   }
 
-  async create(dto: CreateRoleDto) {
+  async create(dto: CreateRoleDto, actorId: string) {
     const permissionIds = dto.permissionIds ?? [];
     await this.ensurePermissionsExist(permissionIds);
+    await assertMayChangeConfigAccess(this.prisma, actorId, { permissionIds });
 
     try {
       const role = await this.prisma.role.create({
@@ -73,8 +79,16 @@ export class RolesService {
     }
   }
 
-  async updatePermissions(id: string, permissionIds: string[]) {
+  async updatePermissions(
+    id: string,
+    permissionIds: string[],
+    actorId: string,
+  ) {
     await this.ensurePermissionsExist(permissionIds);
+    await assertMayChangeConfigAccess(this.prisma, actorId, {
+      permissionIds,
+      roleId: id,
+    });
 
     try {
       const currentRole = await this.prisma.role.findUnique({
@@ -95,6 +109,18 @@ export class RolesService {
         if (!managePermission || !permissionIds.includes(managePermission.id)) {
           throw new BadRequestException(
             'The HR_MANAGER role must retain role.manage',
+          );
+        }
+      }
+
+      if (currentRole.code === ADMIN_ROLE_CODE) {
+        const required = await this.prisma.permission.findMany({
+          where: { code: { in: [CONFIG_MANAGE, 'role.manage'] } },
+          select: { id: true },
+        });
+        if (required.some(({ id }) => !permissionIds.includes(id))) {
+          throw new BadRequestException(
+            'Le rôle Administrateur doit garder config.manage et role.manage.',
           );
         }
       }

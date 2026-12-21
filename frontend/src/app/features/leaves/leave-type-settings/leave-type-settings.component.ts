@@ -48,6 +48,10 @@ export class LeaveTypeSettingsComponent {
     accrualDays: new FormControl<number | null>(1.5, {
       validators: [Validators.min(0), Validators.max(366)],
     }),
+    /** Mode manuel : droit annuel attribué à chaque employé (facultatif). */
+    manualDays: new FormControl<number | null>(null, {
+      validators: [Validators.min(0), Validators.max(366)],
+    }),
     accrueAtPeriodStart: new FormControl(false, { nonNullable: true }),
     prorateOnHire: new FormControl(true, { nonNullable: true }),
     hasCap: new FormControl(false, { nonNullable: true }),
@@ -114,7 +118,8 @@ export class LeaveTypeSettingsComponent {
       isPaid: type.isPaid,
       tracksBalance: type.tracksBalance,
       accrualMethod: type.accrualMethod ?? 'MANUAL',
-      accrualDays: type.accrualDays ?? 0,
+      accrualDays: type.accrualMethod === 'MANUAL' ? 1.5 : (type.accrualDays ?? 0),
+      manualDays: type.accrualMethod === 'MANUAL' && type.accrualDays ? type.accrualDays : null,
       accrueAtPeriodStart: type.accrueAtPeriodStart ?? true,
       prorateOnHire: type.prorateOnHire ?? true,
       hasCap: type.maxDaysPerYear !== null && type.maxDaysPerYear !== undefined,
@@ -164,7 +169,7 @@ export class LeaveTypeSettingsComponent {
     if (!value.tracksBalance || value.accrualMethod === 'MANUAL') {
       return {
         accrualMethod: 'MANUAL',
-        accrualDays: 0,
+        accrualDays: value.tracksBalance ? Number(value.manualDays ?? 0) : 0,
         accrueAtPeriodStart: true,
         prorateOnHire: true,
         maxDaysPerYear: null,
@@ -190,6 +195,7 @@ export class LeaveTypeSettingsComponent {
       tracksBalance: true,
       accrualMethod: 'MONTHLY',
       accrualDays: 1.5,
+      manualDays: null,
       accrueAtPeriodStart: false,
       prorateOnHire: true,
       hasCap: false,

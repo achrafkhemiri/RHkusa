@@ -57,6 +57,10 @@ export class CreateProjectDto {
   @Max(8)
   sprintDurationWeeks?: number;
 
+  /** Entreprise du projet (obligatoire) : les membres sont choisis parmi ses employés. */
+  @IsUUID('4')
+  companyId!: string;
+
   @IsOptional()
   @IsUUID('4')
   branchId?: string;
@@ -109,6 +113,10 @@ export class UpdateProjectDto {
   @Min(1)
   @Max(8)
   sprintDurationWeeks?: number;
+
+  @IsOptional()
+  @IsUUID('4')
+  companyId?: string;
 
   @IsOptional()
   @IsUUID('4')

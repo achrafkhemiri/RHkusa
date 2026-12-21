@@ -200,8 +200,9 @@ export class TrainingController {
     return this.training.cancelRequest(id, user);
   }
 
+  /** Le droit de décider dépend de l'étape en cours (vérifié par le service). */
   @Patch('requests/:id/decision')
-  @RequirePermissions('training.manage')
+  @RequirePermissions('training.read')
   decideRequest(
     @Param('id', uuid) id: string,
     @CurrentUser() user: AuthenticatedUser,

@@ -146,6 +146,12 @@ export class UpdateDepartmentDto {
   @MinLength(2)
   @MaxLength(120)
   name?: string;
+
+  /** Manager (employé du département) qui valide l'étape « Manager » ; null pour retirer. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsUUID('4')
+  managerEmployeeId?: string | null;
 }
 
 export class UpdateTeamDto {
@@ -155,4 +161,10 @@ export class UpdateTeamDto {
   @MinLength(2)
   @MaxLength(120)
   name?: string;
+
+  /** Chef d'équipe (employé de l'équipe) qui valide l'étape « Chef d'équipe » ; null pour retirer. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsUUID('4')
+  leadEmployeeId?: string | null;
 }

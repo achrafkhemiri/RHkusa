@@ -16,6 +16,16 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CourseDto } from './dto/training.dto';
 import { TrainingService } from './training.service';
+import { ApprovalStepState, legacySteps } from '../workflows/approval-flow';
+import { WorkflowsService } from '../workflows/workflows.service';
+
+/** Circuit par défaut (RH seuls), sans base de données. */
+const workflowsMock = {
+  stepsOf: (request: { approvalSteps?: ApprovalStepState[] | null }) =>
+    request.approvalSteps?.length ? request.approvalSteps : legacySteps(),
+  startFlow: () => Promise.resolve(legacySteps()),
+  notifyApprovers: jest.fn(),
+};
 
 const hr: AuthenticatedUser = {
   id: 'hr-id',
@@ -95,6 +105,7 @@ describe('TrainingService', () => {
         TrainingService,
         { provide: PrismaService, useValue: prismaMock },
         { provide: NotificationsService, useValue: notificationsMock },
+        { provide: WorkflowsService, useValue: workflowsMock },
       ],
     }).compile();
     service = module.get(TrainingService);

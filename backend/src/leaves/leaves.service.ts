@@ -12,7 +12,18 @@ import {
   LeaveType,
   NotificationType,
   Prisma,
+  WorkflowRequestType,
 } from '@prisma/client';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import { WorkCalendarService } from '../configuration/work-calendar.service';
+import {
+  ApprovalStepState,
+  ROLE_LABELS,
+  applyDecision,
+  canActOnStep,
+  currentStepIndex,
+} from '../workflows/approval-flow';
+import { WorkflowsService } from '../workflows/workflows.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateLeaveRequestDto,
@@ -87,6 +98,8 @@ export class LeavesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly workCalendar: WorkCalendarService,
+    private readonly workflows: WorkflowsService,
   ) {}
 
   listTypes(includeInactive: boolean) {
@@ -309,6 +322,8 @@ export class LeavesService {
     const today = this.now();
     if (year > today.getUTCFullYear()) return;
 
+    await this.createManualBalances(year, scope);
+
     const types = await this.prisma.leaveType.findMany({
       where: {
         isActive: true,
@@ -421,21 +436,84 @@ export class LeavesService {
     }
   }
 
-  myRequests(userId: string) {
-    return this.employeeForUser(userId).then((employee) =>
-      this.prisma.leaveRequest.findMany({
-        where: { employeeId: employee.id },
-        include: requestInclude,
-        orderBy: { createdAt: 'desc' },
-      }),
-    );
+  /** Mes demandes, avec l'étape où chacune en est. */
+  async myRequests(actor: AuthenticatedUser) {
+    const employee = await this.employeeForUser(actor.id);
+    const requests = await this.prisma.leaveRequest.findMany({
+      where: { employeeId: employee.id },
+      include: requestInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+    return requests.map((request) => this.withApproval(request, actor));
   }
 
-  listRequests() {
-    return this.prisma.leaveRequest.findMany({
+  /** Toutes les demandes (RH), avec l'état du circuit et le droit de décider. */
+  async listRequests(actor: AuthenticatedUser) {
+    const requests = await this.prisma.leaveRequest.findMany({
       include: requestInclude,
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
     });
+    return requests.map((request) => this.withApproval(request, actor));
+  }
+
+  /** Demandes en attente dont l'étape en cours revient à ce valideur (chef d'équipe, manager…). */
+  async requestsToApprove(actor: AuthenticatedUser) {
+    const requests = await this.prisma.leaveRequest.findMany({
+      where: { status: LeaveRequestStatus.PENDING },
+      include: requestInclude,
+      orderBy: { createdAt: 'asc' },
+    });
+    return requests
+      .map((request) => this.withApproval(request, actor))
+      .filter((request) => request.canDecide);
+  }
+
+  private withApproval<
+    T extends {
+      status: LeaveRequestStatus;
+      approvalSteps: ApprovalStepState[];
+      employee: { userId: string | null };
+    },
+  >(request: T, actor: AuthenticatedUser) {
+    const steps = this.workflows.stepsOf(request);
+    const step =
+      request.status === LeaveRequestStatus.PENDING
+        ? steps[currentStepIndex(steps)]
+        : undefined;
+    return {
+      ...request,
+      approvalSteps: steps,
+      currentStepLabel: step ? ROLE_LABELS[step.role] : null,
+      canDecide: canActOnStep(
+        step,
+        actor,
+        request.employee.userId ?? '',
+        'leave.manage',
+      ),
+    };
+  }
+
+  /**
+   * Durée d'une demande avant envoi : jours travaillés selon l'horaire de l'entreprise
+   * de l'employé connecté (ses jours de repos), hors jours fériés.
+   */
+  async estimateRequest(userId: string, startDate: string, endDate: string) {
+    const employee = await this.prisma.employee.findUnique({
+      where: { userId },
+      select: { status: true, companyId: true },
+    });
+    const hasEmployee = employee?.status === EmployeeStatus.ACTIVE;
+    const start = this.parseDate(startDate);
+    const end = this.parseDate(endDate);
+    const days =
+      end < start
+        ? 0
+        : await this.workCalendar.countWorkingDays(
+            start,
+            end,
+            hasEmployee ? employee.companyId : null,
+          );
+    return { days, hasEmployee };
   }
 
   async createRequest(userId: string, dto: CreateLeaveRequestDto) {
@@ -444,20 +522,25 @@ export class LeavesService {
       where: { id: dto.leaveTypeId },
     });
     if (!leaveType || !leaveType.isActive) {
-      throw new NotFoundException('Active leave type not found');
+      throw new NotFoundException('Type de congé introuvable ou désactivé.');
     }
 
     const startDate = this.parseDate(dto.startDate);
     const endDate = this.parseDate(dto.endDate);
     if (endDate < startDate) {
       throw new BadRequestException(
-        'The end date must be on or after the start date',
+        'La date de fin doit être postérieure ou égale à la date de début.',
       );
     }
-    const requestedDays = this.countWeekdays(startDate, endDate);
+    // Jours travaillés selon le plan d'horaire, hors jours fériés (section Configuration).
+    const requestedDays = await this.workCalendar.countWorkingDays(
+      startDate,
+      endDate,
+      employee.companyId,
+    );
     if (requestedDays < 1) {
       throw new BadRequestException(
-        'The selected period contains no working days',
+        'La période choisie ne contient aucun jour travaillé (week-end ou jours fériés).',
       );
     }
 
@@ -474,12 +557,16 @@ export class LeavesService {
     });
     if (overlap) {
       throw new ConflictException(
-        'This request overlaps an existing pending or approved leave',
+        'Cette période chevauche une demande déjà en attente ou approuvée.',
       );
     }
 
     if (leaveType.tracksBalance) {
-      for (const bucket of this.dayBuckets(startDate, endDate)) {
+      for (const bucket of await this.dayBuckets(
+        startDate,
+        endDate,
+        employee.companyId,
+      )) {
         await this.syncAccruedBalances(bucket.year, {
           employeeIds: [employee.id],
           leaveTypeIds: [leaveType.id],
@@ -488,9 +575,17 @@ export class LeavesService {
       await this.assertAvailableBalance(
         employee.id,
         leaveType.id,
-        this.dayBuckets(startDate, endDate),
+        await this.dayBuckets(startDate, endDate, employee.companyId),
       );
     }
+
+    // Circuit de validation (Configuration › Workflows), figé pour cette demande.
+    const approvalSteps = await this.workflows.startFlow(
+      WorkflowRequestType.LEAVE,
+      leaveType.code,
+      userId,
+    );
+    const firstStep = currentStepIndex(approvalSteps);
 
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.leaveRequest.create({
@@ -501,24 +596,35 @@ export class LeavesService {
           endDate,
           requestedDays,
           reason: dto.reason.trim(),
+          approvalSteps,
+          currentStep: firstStep,
         },
         include: requestInclude,
       });
-      await this.notifications.notifyRole(transaction, 'HR_MANAGER', {
-        type: NotificationType.LEAVE_REQUEST_SUBMITTED,
-        title: 'Nouvelle demande de congé',
-        message: `${request.employee.firstName} ${request.employee.lastName} a soumis une demande de ${request.leaveType.name}.`,
-        entityId: request.id,
-      });
+      await this.workflows.notifyApprovers(
+        transaction,
+        approvalSteps[firstStep],
+        {
+          type: NotificationType.LEAVE_REQUEST_SUBMITTED,
+          title: 'Nouvelle demande de congé',
+          message: `${request.employee.firstName} ${request.employee.lastName} a soumis une demande de ${request.leaveType.name} : à vous de la valider.`,
+          entityId: request.id,
+        },
+      );
       return request;
     });
   }
 
+  /**
+   * Décision du valideur de l'étape en cours : un refus clôt la demande, un accord
+   * passe à l'étape suivante ; le solde n'est débité qu'au dernier accord.
+   */
   async decideRequest(
     requestId: string,
-    reviewerId: string,
+    actor: AuthenticatedUser,
     dto: ReviewLeaveRequestDto,
   ) {
+    const reviewerId = actor.id;
     if (dto.decision === LeaveDecision.APPROVE) {
       const pending = await this.prisma.leaveRequest.findUnique({
         where: { id: requestId },
@@ -530,9 +636,10 @@ export class LeavesService {
         },
       });
       if (pending) {
-        for (const bucket of this.dayBuckets(
+        for (const bucket of await this.dayBuckets(
           pending.startDate,
           pending.endDate,
+          await this.companyOf(pending.employeeId),
         )) {
           await this.syncAccruedBalances(bucket.year, {
             employeeIds: [pending.employeeId],
@@ -557,8 +664,60 @@ export class LeavesService {
       }
       if (request.employee.userId === reviewerId) {
         throw new ForbiddenException(
-          'You cannot approve your own leave request',
+          'Vous ne pouvez pas valider votre propre demande.',
         );
+      }
+
+      const steps = this.workflows.stepsOf(request);
+      const stepIndex = currentStepIndex(steps);
+      if (
+        !canActOnStep(
+          steps[stepIndex],
+          actor,
+          request.employee.userId ?? '',
+          'leave.manage',
+        )
+      ) {
+        throw new ForbiddenException(
+          `Cette étape revient à : ${steps[stepIndex] ? ROLE_LABELS[steps[stepIndex].role] : 'personne'}.`,
+        );
+      }
+      const note = dto.reviewerNote?.trim() || null;
+      const result = applyDecision(
+        steps,
+        reviewerId,
+        dto.decision === LeaveDecision.APPROVE,
+        note,
+      );
+
+      // Accord intermédiaire : la demande reste en attente, l'étape suivante est prévenue.
+      if (!result.outcome && result.next) {
+        const moved = await transaction.leaveRequest.updateMany({
+          where: {
+            id: requestId,
+            status: LeaveRequestStatus.PENDING,
+            currentStep: request.currentStep,
+          },
+          data: {
+            approvalSteps: result.steps,
+            currentStep: currentStepIndex(result.steps),
+          },
+        });
+        if (moved.count !== 1) {
+          throw new ConflictException(
+            'This request was already reviewed; reload and try again',
+          );
+        }
+        await this.workflows.notifyApprovers(transaction, result.next, {
+          type: NotificationType.LEAVE_REQUEST_SUBMITTED,
+          title: 'Demande de congé à valider',
+          message: `${request.leaveType.name} : validée à l’étape précédente, à vous de décider.`,
+          entityId: requestId,
+        });
+        return transaction.leaveRequest.findUniqueOrThrow({
+          where: { id: requestId },
+          include: requestInclude,
+        });
       }
 
       if (
@@ -569,7 +728,11 @@ export class LeavesService {
           transaction,
           request.employeeId,
           request.leaveTypeId,
-          this.dayBuckets(request.startDate, request.endDate),
+          await this.dayBuckets(
+            request.startDate,
+            request.endDate,
+            await this.companyOf(request.employeeId),
+          ),
         );
       }
 
@@ -581,8 +744,10 @@ export class LeavesService {
               ? LeaveRequestStatus.APPROVED
               : LeaveRequestStatus.REJECTED,
           reviewerId,
-          reviewerNote: dto.reviewerNote?.trim() || null,
+          reviewerNote: note,
           reviewedAt: new Date(),
+          approvalSteps: result.steps,
+          currentStep: steps.length,
         },
       });
       if (updated.count !== 1) {
@@ -646,7 +811,11 @@ export class LeavesService {
           transaction,
           request.employeeId,
           request.leaveTypeId,
-          this.dayBuckets(request.startDate, request.endDate),
+          await this.dayBuckets(
+            request.startDate,
+            request.endDate,
+            await this.companyOf(request.employeeId),
+          ),
         );
       }
 
@@ -715,7 +884,7 @@ export class LeavesService {
     });
     if (!employee || employee.status !== EmployeeStatus.ACTIVE) {
       throw new ForbiddenException(
-        'An active employee profile must be linked to your account',
+        'Ce compte n’est lié à aucune fiche employé active (par exemple un compte administrateur) : il ne peut pas demander de congé. Connectez-vous avec le compte de l’employé.',
       );
     }
     return employee;
@@ -752,9 +921,12 @@ export class LeavesService {
           },
         },
       });
-      if (!balance || balance.entitledDays - balance.usedDays < bucket.days) {
+      const available = balance
+        ? roundDays(balance.entitledDays - balance.usedDays)
+        : 0;
+      if (available < bucket.days) {
         throw new BadRequestException(
-          `Insufficient leave balance for ${bucket.year}`,
+          `Solde insuffisant pour ${bucket.year} : ${bucket.days} jour(s) demandé(s), ${available} disponible(s).`,
         );
       }
     }
@@ -776,9 +948,12 @@ export class LeavesService {
           },
         },
       });
-      if (!balance || balance.entitledDays - balance.usedDays < bucket.days) {
+      const available = balance
+        ? roundDays(balance.entitledDays - balance.usedDays)
+        : 0;
+      if (!balance || available < bucket.days) {
         throw new BadRequestException(
-          `Insufficient leave balance for ${bucket.year}`,
+          `Solde insuffisant pour ${bucket.year} : ${bucket.days} jour(s) demandé(s), ${available} disponible(s).`,
         );
       }
       const updated = await transaction.leaveBalance.updateMany({
@@ -831,6 +1006,73 @@ export class LeavesService {
   }
 
   /**
+   * Types manuels avec un droit annuel saisi (accrualDays) : chaque employé actif reçoit
+   * ce nombre de jours pour l'année, s'il n'a pas encore de solde. Les soldes existants
+   * (saisis ou corrigés dans « Soldes ») ne sont jamais modifiés.
+   */
+  private async createManualBalances(year: number, scope: BalanceScope) {
+    const types = await this.prisma.leaveType.findMany({
+      where: {
+        isActive: true,
+        tracksBalance: true,
+        accrualMethod: LeaveAccrualMethod.MANUAL,
+        accrualDays: { gt: 0 },
+        ...(scope.leaveTypeIds ? { id: { in: scope.leaveTypeIds } } : {}),
+      },
+      select: { id: true, accrualDays: true },
+    });
+    if (types.length === 0) return;
+    const employees = await this.prisma.employee.findMany({
+      where: {
+        status: EmployeeStatus.ACTIVE,
+        ...(scope.employeeIds ? { id: { in: scope.employeeIds } } : {}),
+      },
+      select: { id: true, hiredAt: true },
+    });
+    const eligible = employees.filter(
+      (employee) =>
+        !employee.hiredAt || employee.hiredAt.getUTCFullYear() <= year,
+    );
+    if (eligible.length === 0) return;
+    const existing = await this.prisma.leaveBalance.findMany({
+      where: {
+        year,
+        leaveTypeId: { in: types.map((type) => type.id) },
+        employeeId: { in: eligible.map((employee) => employee.id) },
+      },
+      select: { employeeId: true, leaveTypeId: true },
+    });
+    const has = new Set(
+      existing.map((balance) => `${balance.employeeId}|${balance.leaveTypeId}`),
+    );
+    for (const type of types) {
+      for (const employee of eligible) {
+        if (has.has(`${employee.id}|${type.id}`)) continue;
+        const days = roundDays(type.accrualDays);
+        try {
+          await this.prisma.leaveBalance.create({
+            data: {
+              employeeId: employee.id,
+              leaveTypeId: type.id,
+              year,
+              entitledDays: days,
+              adjustmentDays: days,
+            },
+          });
+        } catch (error) {
+          // Créé en parallèle : rien à faire.
+          if (!(
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2002'
+          )) {
+            throw error;
+          }
+        }
+      }
+    }
+  }
+
+  /**
    * Passage manuel → automatique : le calcul remplace les droits saisis à la main
    * (ajustements remis à 0 à partir de l'année en cours).
    * Passage automatique → manuel : le droit actuel est figé et devient manuel.
@@ -874,7 +1116,15 @@ export class LeavesService {
   }
 
   private assertAccrualRule(rule: AccrualFields): void {
-    if (rule.accrualMethod === LeaveAccrualMethod.MANUAL) return;
+    if (rule.accrualMethod === LeaveAccrualMethod.MANUAL) {
+      // Droit annuel par défaut (facultatif, 0 = saisi employé par employé).
+      if (rule.accrualDays < 0 || rule.accrualDays > 366) {
+        throw new BadRequestException(
+          'Le droit annuel doit être compris entre 0 et 366 jours.',
+        );
+      }
+      return;
+    }
     if (!rule.tracksBalance) {
       throw new BadRequestException(
         "Un calcul automatique nécessite un type déduit d'un solde.",
@@ -905,23 +1155,20 @@ export class LeavesService {
     );
   }
 
-  private countWeekdays(startDate: Date, endDate: Date): number {
-    const totalDays =
-      Math.floor((endDate.getTime() - startDate.getTime()) / DAY_MS) + 1;
-    const fullWeeks = Math.floor(totalDays / 7);
-    let weekdays = fullWeeks * 5;
-    const remainder = totalDays % 7;
-    const firstDay = startDate.getUTCDay();
-    for (let offset = 0; offset < remainder; offset += 1) {
-      const day = (firstDay + (fullWeeks * 7 + offset)) % 7;
-      if (day !== 0 && day !== 6) {
-        weekdays += 1;
-      }
-    }
-    return weekdays;
+  /** Entreprise de l'employé : ses horaires (jours de repos) servent au décompte. */
+  private async companyOf(employeeId: string): Promise<string | null> {
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: { companyId: true },
+    });
+    return employee?.companyId ?? null;
   }
 
-  private dayBuckets(startDate: Date, endDate: Date): DayBucket[] {
+  private async dayBuckets(
+    startDate: Date,
+    endDate: Date,
+    companyId: string | null,
+  ): Promise<DayBucket[]> {
     const buckets: DayBucket[] = [];
     let segmentStart = startDate;
     while (segmentStart <= endDate) {
@@ -930,7 +1177,11 @@ export class LeavesService {
       const segmentEnd = new Date(
         Math.min(endDate.getTime(), nextYear.getTime() - DAY_MS),
       );
-      const days = this.countWeekdays(segmentStart, segmentEnd);
+      const days = await this.workCalendar.countWorkingDays(
+        segmentStart,
+        segmentEnd,
+        companyId,
+      );
       if (days > 0) {
         buckets.push({ year, days });
       }

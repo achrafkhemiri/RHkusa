@@ -4,6 +4,24 @@ import { LeaveAccrualMethod } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LeavesService } from './leaves.service';
+import { WorkCalendarService } from '../configuration/work-calendar.service';
+import { countWorkingDays } from '../configuration/working-calendar';
+import { ApprovalStepState, legacySteps } from '../workflows/approval-flow';
+import { WorkflowsService } from '../workflows/workflows.service';
+
+/** Workflows réels (fonctions pures) sans base : circuit par défaut, RH seuls. */
+const workflowsMock = {
+  stepsOf: (request: { approvalSteps?: ApprovalStepState[] | null }) =>
+    request.approvalSteps?.length ? request.approvalSteps : legacySteps(),
+  startFlow: () => Promise.resolve(legacySteps()),
+  notifyApprovers: jest.fn(),
+};
+
+/** Calendrier par défaut (lundi–vendredi, sans jour férié) pour ces tests. */
+const workCalendarMock = {
+  countWorkingDays: (startDate: Date, endDate: Date) =>
+    Promise.resolve(countWorkingDays(startDate, endDate, [], [])),
+};
 
 const TODAY = new Date('2026-12-16T09:00:00.000Z');
 
@@ -74,6 +92,8 @@ describe('LeavesService — calcul automatique des soldes', () => {
         LeavesService,
         { provide: PrismaService, useValue: prismaMock },
         { provide: NotificationsService, useValue: {} },
+        { provide: WorkCalendarService, useValue: workCalendarMock },
+        { provide: WorkflowsService, useValue: workflowsMock },
       ],
     }).compile();
     service = module.get(LeavesService);

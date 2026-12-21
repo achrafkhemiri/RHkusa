@@ -1,0 +1,308 @@
+// Styles communs aux onglets de la section Configuration (en plus de shared/page.scss).
+
+.config-layout {
+  display: grid;
+  gap: 1.1rem;
+  grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
+}
+
+.list-nav {
+  align-self: start;
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.6rem;
+}
+
+.list-nav button {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.6rem;
+  color: #4d5b75;
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 620;
+  justify-content: space-between;
+  padding: 0.55rem 0.7rem;
+  text-align: left;
+}
+
+.list-nav button:hover {
+  background: #f5f7fc;
+}
+
+.list-nav button.is-active {
+  background: #edf2ff;
+  border-color: #d6e0fb;
+  color: #2d4bb3;
+}
+
+.panel-heading {
+  align-items: flex-start;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.panel-heading h2 {
+  color: #1d2b49;
+  font-size: 1.05rem;
+  font-weight: 740;
+  margin: 0 0 0.2rem;
+}
+
+.panel-heading p {
+  color: #738098;
+  font-size: 0.82rem;
+  margin: 0;
+}
+
+.inline-form {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  margin-bottom: 1rem;
+}
+
+.inline-form .field {
+  flex: 1 1 12rem;
+}
+
+.inline-form .checkbox {
+  min-height: 2.6rem;
+}
+
+.checkbox {
+  align-items: center;
+  color: #34425d;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.84rem;
+  font-weight: 600;
+  gap: 0.45rem;
+}
+
+.chip {
+  background: #f1f4fa;
+  border-radius: 999px;
+  color: #56657e;
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 650;
+  padding: 0.12rem 0.55rem;
+  white-space: nowrap;
+}
+
+.chip-green {
+  background: #eaf8f1;
+  color: #1d7a52;
+}
+
+.chip-grey {
+  background: #f1f2f5;
+  color: #8a95a8;
+}
+
+.chip-blue {
+  background: #edf2ff;
+  color: #3156d3;
+}
+
+.chip-amber {
+  background: #fff5e7;
+  color: #a26414;
+}
+
+tr.is-inactive td {
+  color: #9aa4b5;
+}
+
+.edit-input {
+  border: 1px solid #c9d3e6;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-size: 0.84rem;
+  min-height: 2.1rem;
+  padding: 0.3rem 0.55rem;
+  width: 100%;
+}
+
+.info-note {
+  background: #f4f7ff;
+  border: 1px solid #dbe4ff;
+  border-radius: 0.65rem;
+  color: #34425d;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  margin: 0 0 1rem;
+  padding: 0.65rem 0.8rem;
+}
+
+.day-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.day-picker label {
+  border: 1px solid #dfe5ef;
+  border-radius: 0.55rem;
+  color: #4d5b75;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 650;
+  padding: 0.4rem 0.65rem;
+}
+
+.day-picker label.is-on {
+  background: #edf2ff;
+  border-color: #9fb3ec;
+  color: #2d4bb3;
+}
+
+.day-picker input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.day-picker label:has(input:focus-visible) {
+  outline: 3px solid rgb(71 105 231 / 25%);
+}
+
+.schedule-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+}
+
+.schedule-card {
+  background: #fff;
+  border: 1px solid #e4e9f2;
+  border-radius: 0.95rem;
+  display: grid;
+  gap: 0.7rem;
+  padding: 1rem 1.1rem;
+}
+
+.schedule-card.is-inactive {
+  background: #fafbfd;
+  opacity: 0.8;
+}
+
+.schedule-card h3 {
+  color: #1a2740;
+  font-size: 1rem;
+  margin: 0;
+}
+
+.schedule-card dl {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.schedule-card dl div {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+}
+
+.schedule-card dt {
+  color: #8a95a8;
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+
+.schedule-card dd {
+  color: #34425d;
+  font-size: 0.82rem;
+  margin: 0;
+}
+
+.card-top {
+  align-items: flex-start;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+
+.card-actions {
+  align-items: center;
+  border-top: 1px solid #edf0f5;
+  display: flex;
+  gap: 0.4rem;
+  padding-top: 0.7rem;
+}
+
+.card-actions .button {
+  margin-right: auto;
+}
+
+.override-row {
+  align-items: end;
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)) auto;
+}
+
+@media (max-width: 860px) {
+  .config-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .list-nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .override-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+// Plan d'horaire : choix de l'entreprise (jours de repos propres à chacune).
+.scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.scope-bar button {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #dde3ee;
+  border-radius: 999px;
+  color: #4d5b75;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 620;
+  gap: 0.4rem;
+  padding: 0.4rem 0.85rem;
+}
+
+.scope-bar button.is-active {
+  background: #edf2ff;
+  border-color: #c9d6fa;
+  color: #2d4bb3;
+}
+
+.scope-bar .dot {
+  background: #2d4bb3;
+  border-radius: 50%;
+  height: 0.45rem;
+  width: 0.45rem;
+}
+
+.scope-hint {
+  color: #738098;
+  font-size: 0.82rem;
+  margin: 0 0 1rem;
+}
