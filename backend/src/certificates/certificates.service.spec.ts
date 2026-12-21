@@ -65,6 +65,10 @@ describe('CertificatesService', () => {
       branch: { name: 'Agence Paris' },
       department: { name: 'Ressources humaines' },
       user: { roles: [{ role: { name: 'Gestionnaire RH' } }] },
+      cin: null,
+      contractType: { label: 'CDI' },
+      contracts: [],
+      salarySettings: [{ monthlyGrossSalaryMillimes: 1850000 }],
     });
     const dto: GenerateCertificateDto = {
       templateId: 'template-id',

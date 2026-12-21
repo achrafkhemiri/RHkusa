@@ -1,8 +1,10 @@
 import { Component, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 
 @Component({
   selector: 'app-dashboard',
+  imports: [RouterLink],
   template: `
     <section class="page-heading">
       <p class="eyebrow">VOTRE ESPACE</p>
@@ -19,9 +21,24 @@ import { AuthService } from '../../core/auth/auth.service';
         <strong>{{ auth.user()?.permissions?.length || 0 }} autorisation(s)</strong>
       </div>
     </section>
-    <p class="helper-text">
-      Les fonctionnalités RH seront ajoutées progressivement dans cet espace.
-    </p>
+    @if (auth.hasPermission('leave.request')) {
+      <section class="shortcuts" aria-label="Raccourcis">
+        <a class="shortcut" routerLink="/requests/leaves" [queryParams]="{ nouvelle: 1 }">
+          <span class="shortcut-icon" aria-hidden="true">＋</span>
+          <span><strong>Demander un congé</strong><small>Votre demande est envoyée pour validation (RH / administrateur).</small></span>
+        </a>
+        @if (auth.hasPermission('certificate.request')) {
+          <a class="shortcut" routerLink="/requests/certificates" [queryParams]="{ nouvelle: 1 }">
+            <span class="shortcut-icon" aria-hidden="true">🗎</span>
+            <span><strong>Demander une attestation</strong><small>Travail, stage… envoyée pour validation, puis téléchargeable en PDF.</small></span>
+          </a>
+        }
+        <a class="shortcut" routerLink="/requests/leaves">
+          <span class="shortcut-icon" aria-hidden="true">☰</span>
+          <span><strong>Mes congés</strong><small>Soldes, suivi de vos demandes et calendrier.</small></span>
+        </a>
+      </section>
+    }
   `,
   styles: `
     .page-heading {
@@ -62,8 +79,45 @@ import { AuthService } from '../../core/auth/auth.service';
     .welcome-card strong {
       color: #17213a;
     }
-    .helper-text {
+    .shortcuts {
+      display: grid;
+      gap: 1rem;
+      grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
       margin-top: 1.25rem;
+    }
+    .shortcut {
+      align-items: center;
+      background: white;
+      border: 1px solid #e8ebf2;
+      border-radius: 1rem;
+      color: #17213a;
+      display: flex;
+      gap: 0.9rem;
+      padding: 1.1rem 1.25rem;
+      text-decoration: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .shortcut:hover {
+      border-color: #c9d6fa;
+      box-shadow: 0 6px 18px rgba(45, 75, 179, 0.08);
+    }
+    .shortcut span:last-child {
+      display: grid;
+      gap: 0.2rem;
+    }
+    .shortcut small {
+      color: #6b7488;
+    }
+    .shortcut-icon {
+      align-items: center;
+      background: #edf2ff;
+      border-radius: 0.75rem;
+      color: #2d4bb3;
+      display: inline-flex;
+      font-size: 1.2rem;
+      height: 2.6rem;
+      justify-content: center;
+      width: 2.6rem;
     }
   `,
 })

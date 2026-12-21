@@ -58,6 +58,8 @@ enum NotificationType {
   TRAINING_REQUEST_SUBMITTED
   TRAINING_REQUEST_DECIDED
   PROJECT_MEMBER_ADDED
+  CERTIFICATE_REQUEST_SUBMITTED
+  CERTIFICATE_REQUEST_DECIDED
 }
 
 enum PayrollPeriodStatus {
@@ -132,6 +134,7 @@ model User {
   employee               Employee?
   refreshTokens          RefreshToken[]
   reviewedLeaveRequests  LeaveRequest[]      @relation("LeaveRequestReviewer")
+  reviewedCertificateRequests CertificateRequest[] @relation("CertificateRequestReviewer")
   notifications          Notification[]
   uploadedDocuments      EmployeeDocument[]  @relation("EmployeeDocumentUploader")
   employeeHistoryEvents  EmployeeHistory[]   @relation("EmployeeHistoryActor")
@@ -237,6 +240,7 @@ model Employee {
   team               Team?                   @relation(fields: [teamId], references: [id])
   skillCategories    EmployeeSkillCategory[]
   leaveRequests      LeaveRequest[]
+  certificateRequests CertificateRequest[]
   leaveBalances      LeaveBalance[]
   contracts          EmploymentContract[]
   documents          EmployeeDocument[]
@@ -566,8 +570,39 @@ model CertificateTemplate {
   isActive    Boolean  @default(true)
   createdById String?
   updatedById String?
+  requests    CertificateRequest[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+enum CertificateRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// Demande d'attestation d'un employé ; le type est le modèle (travail, stage…).
+model CertificateRequest {
+  id            String                   @id @default(uuid()) @map("_id")
+  employeeId    String
+  templateId    String
+  reason        String?
+  status        CertificateRequestStatus @default(PENDING)
+  // Circuit de validation figé à la création (Configuration › Workflows)
+  approvalSteps ApprovalStep[]
+  currentStep   Int                      @default(0)
+  reviewerId    String?
+  reviewerNote  String?
+  reviewedAt    DateTime?
+  employee      Employee                 @relation(fields: [employeeId], references: [id])
+  template      CertificateTemplate      @relation(fields: [templateId], references: [id])
+  reviewer      User?                    @relation("CertificateRequestReviewer", fields: [reviewerId], references: [id])
+  createdAt     DateTime                 @default(now())
+  updatedAt     DateTime                 @updatedAt
+
+  @@index([employeeId, status])
+  @@index([status, createdAt])
 }
 
 model SalarySetting {
@@ -1043,6 +1078,7 @@ model WorkSchedule {
 enum WorkflowRequestType {
   LEAVE
   TRAINING
+  CERTIFICATE
 }
 
 // Ordre fixe : chef d'équipe, puis manager, puis RH, puis administrateur

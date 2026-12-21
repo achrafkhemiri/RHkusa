@@ -99,7 +99,7 @@ export interface WorkSchedule extends WorkSchedulePayload {
 
 // ─── Workflows de validation ───────────────────────────────────────────────
 
-export type WorkflowRequestType = 'LEAVE' | 'TRAINING';
+export type WorkflowRequestType = 'LEAVE' | 'TRAINING' | 'CERTIFICATE';
 export type WorkflowStepRole = 'TEAM_LEAD' | 'MANAGER' | 'HR' | 'ADMIN';
 
 /** Ordre fixe des étapes possibles d'un circuit. */

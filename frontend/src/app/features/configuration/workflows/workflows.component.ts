@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, OnInit, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 import { apiErrorMessage } from '../../../core/http-error';
@@ -10,7 +10,14 @@ import {
   WorkflowRequestType,
   WorkflowStepRole,
 } from '../../../core/configuration/configuration-api.service';
-import { LeaveType, LeavesApiService } from '../../../core/leaves/leaves-api.service';
+import { LeavesApiService } from '../../../core/leaves/leaves-api.service';
+import { CertificatesApiService } from '../../../core/certificates/certificates-api.service';
+
+/** Sous-type d'une demande : type de congé ou type d'attestation. */
+interface SubType {
+  code: string;
+  name: string;
+}
 
 const REQUEST_TYPES: { type: WorkflowRequestType; label: string; description: string }[] = [
   {
@@ -22,6 +29,11 @@ const REQUEST_TYPES: { type: WorkflowRequestType; label: string; description: st
     type: 'TRAINING',
     label: 'Demandes de formation',
     description: 'Circuit appliqué aux demandes d’inscription et aux formations hors catalogue.',
+  },
+  {
+    type: 'CERTIFICATE',
+    label: 'Demandes d’attestation',
+    description: 'Circuit appliqué à toutes les demandes d’attestation, sauf si un type (travail, stage…) a son propre circuit.',
   },
 ];
 
@@ -106,17 +118,17 @@ interface EditorState {
               @if (group.global.isDefault) { <span class="default-tag">par défaut</span> }
             </div>
 
-            @if (group.requestType === 'LEAVE') {
+            @if (group.requestType !== 'TRAINING') {
               <div class="specific-list">
                 <div class="specific-row">
-                  <h3>Circuits propres à un type de congé</h3>
-                  <button class="button button-secondary" type="button" [disabled]="freeLeaveTypes().length === 0" (click)="openNewSpecific()">
+                  <h3>Circuits propres à un type {{ group.requestType === 'LEAVE' ? 'de congé' : 'd’attestation' }}</h3>
+                  <button class="button button-secondary" type="button" [disabled]="freeSubTypes(group.requestType).length === 0" (click)="openNewSpecific(group.requestType)">
                     Ajouter un circuit pour un type
                   </button>
                 </div>
                 @for (chain of group.specific; track chain.subTypeCode) {
                   <div class="specific-row">
-                    <strong>{{ leaveTypeName(chain.subTypeCode) }}</strong>
+                    <strong>{{ subTypeName(chain.requestType, chain.subTypeCode) }}</strong>
                     <div class="chain">
                       @for (role of chain.roles; track role; let last = $last) {
                         <span class="chip">{{ roleLabel(role) }}</span>
@@ -129,7 +141,7 @@ interface EditorState {
                     </div>
                   </div>
                 } @empty {
-                  <p class="muted">Aucun : tous les types de congé suivent le circuit ci-dessus.</p>
+                  <p class="muted">Aucun : tous les types suivent le circuit ci-dessus.</p>
                 }
               </div>
             }
@@ -155,15 +167,15 @@ interface EditorState {
           <div class="dialog-heading">
             <div>
               <p class="section-kicker">{{ typeLabel(state.requestType) }}</p>
-              <h2>{{ state.subTypeCode && !state.pickSubType ? 'Circuit : ' + leaveTypeName(state.subTypeCode) : state.pickSubType ? 'Nouveau circuit pour un type' : 'Circuit général' }}</h2>
+              <h2>{{ state.subTypeCode && !state.pickSubType ? 'Circuit : ' + subTypeName(state.requestType, state.subTypeCode) : state.pickSubType ? 'Nouveau circuit pour un type' : 'Circuit général' }}</h2>
             </div>
           </div>
           @if (state.pickSubType) {
             <div class="field">
-              <label for="wf-subtype">Type de congé</label>
+              <label for="wf-subtype">{{ state.requestType === 'LEAVE' ? 'Type de congé' : 'Type d’attestation' }}</label>
               <select class="field-control" id="wf-subtype" name="subTypeCode" required [(ngModel)]="state.subTypeCode">
                 <option [ngValue]="null" disabled>Choisir…</option>
-                @for (type of freeLeaveTypes(); track type.id) {
+                @for (type of freeSubTypes(state.requestType); track type.code) {
                   <option [ngValue]="type.code">{{ type.name }}</option>
                 }
               </select>
@@ -195,11 +207,13 @@ interface EditorState {
 export class WorkflowsComponent implements OnInit {
   private readonly api = inject(ConfigurationApiService);
   private readonly leavesApi = inject(LeavesApiService);
+  private readonly certificatesApi = inject(CertificatesApiService);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('editorDialog');
 
   readonly roleOptions = WORKFLOW_ROLES;
   readonly groups = signal<WorkflowGroup[]>([]);
-  readonly leaveTypes = signal<LeaveType[]>([]);
+  readonly leaveTypes = signal<SubType[]>([]);
+  readonly certificateTypes = signal<SubType[]>([]);
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly error = signal('');
@@ -207,15 +221,21 @@ export class WorkflowsComponent implements OnInit {
   readonly dialogError = signal('');
   readonly editor = signal<EditorState | null>(null);
 
-  /** Types de congé qui n'ont pas encore de circuit propre. */
-  readonly freeLeaveTypes = computed(() => {
+  /** Types (congé ou attestation) qui n'ont pas encore de circuit propre. */
+  freeSubTypes(requestType: WorkflowRequestType): SubType[] {
     const used = new Set(
       this.groups()
-        .find((group) => group.requestType === 'LEAVE')
+        .find((group) => group.requestType === requestType)
         ?.specific.map((chain) => chain.subTypeCode) ?? [],
     );
-    return this.leaveTypes().filter((type) => type.isActive && !used.has(type.code));
-  });
+    return this.subTypes(requestType).filter((type) => !used.has(type.code));
+  }
+
+  private subTypes(requestType: WorkflowRequestType): SubType[] {
+    if (requestType === 'LEAVE') return this.leaveTypes();
+    if (requestType === 'CERTIFICATE') return this.certificateTypes();
+    return [];
+  }
 
   ngOnInit(): void {
     this.load();
@@ -223,10 +243,15 @@ export class WorkflowsComponent implements OnInit {
 
   load(): void {
     this.loading.set(true);
-    forkJoin({ groups: this.api.listWorkflows(), types: this.leavesApi.listTypes() }).subscribe({
-      next: ({ groups, types }) => {
+    forkJoin({
+      groups: this.api.listWorkflows(),
+      types: this.leavesApi.listTypes(),
+      certificateTypes: this.certificatesApi.requestTypes(),
+    }).subscribe({
+      next: ({ groups, types, certificateTypes }) => {
         this.groups.set(groups);
-        this.leaveTypes.set(types);
+        this.leaveTypes.set(types.filter((type) => type.isActive));
+        this.certificateTypes.set(certificateTypes);
         this.loading.set(false);
       },
       error: (error: unknown) => {
@@ -248,8 +273,8 @@ export class WorkflowsComponent implements OnInit {
     return WORKFLOW_ROLES.find((item) => item.role === role)?.label ?? role;
   }
 
-  leaveTypeName(code: string | null): string {
-    return this.leaveTypes().find((type) => type.code === code)?.name ?? code ?? '';
+  subTypeName(requestType: WorkflowRequestType, code: string | null): string {
+    return this.subTypes(requestType).find((type) => type.code === code)?.name ?? code ?? '';
   }
 
   openEditor(chain: WorkflowChain): void {
@@ -261,9 +286,9 @@ export class WorkflowsComponent implements OnInit {
     });
   }
 
-  openNewSpecific(): void {
-    const global = this.groups().find((group) => group.requestType === 'LEAVE')?.global;
-    this.openWith({ requestType: 'LEAVE', subTypeCode: null, pickSubType: true, roles: [...(global?.roles ?? ['HR'])] });
+  openNewSpecific(requestType: WorkflowRequestType): void {
+    const global = this.groups().find((group) => group.requestType === requestType)?.global;
+    this.openWith({ requestType, subTypeCode: null, pickSubType: true, roles: [...(global?.roles ?? ['HR'])] });
   }
 
   closeEditor(): void {
@@ -313,7 +338,7 @@ export class WorkflowsComponent implements OnInit {
 
   reset(chain: WorkflowChain): void {
     const message = chain.subTypeCode
-      ? `Supprimer le circuit propre à « ${this.leaveTypeName(chain.subTypeCode)} » ? Ce type suivra le circuit général.`
+      ? `Supprimer le circuit propre à « ${this.subTypeName(chain.requestType, chain.subTypeCode)} » ? Ce type suivra le circuit général.`
       : 'Revenir au circuit par défaut (validation par les RH uniquement) ?';
     if (!confirm(message)) return;
     this.saving.set(true);

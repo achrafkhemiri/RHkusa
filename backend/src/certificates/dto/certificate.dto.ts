@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsEnum,
   IsOptional,
   IsString,
   IsUUID,
@@ -58,4 +59,30 @@ export class GenerateCertificateDto {
 
   @IsUUID('4')
   employeeId!: string;
+}
+
+export class CreateCertificateRequestDto {
+  /** Type d'attestation demandé (modèle actif : travail, stage…). */
+  @IsUUID('4')
+  templateId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
+export enum CertificateDecision {
+  APPROVE = 'APPROVE',
+  REJECT = 'REJECT',
+}
+
+export class ReviewCertificateRequestDto {
+  @IsEnum(CertificateDecision)
+  decision!: CertificateDecision;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reviewerNote?: string;
 }

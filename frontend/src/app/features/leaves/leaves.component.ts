@@ -6,6 +6,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute } from '@angular/router';
 import { Subject, catchError, debounceTime, forkJoin, map, Observable, of, switchMap } from 'rxjs';
 import { apiErrorMessage } from '../../core/http-error';
 import { AuthService } from '../../core/auth/auth.service';
@@ -749,6 +750,9 @@ export class LeavesComponent implements OnInit {
     return this.requests().filter((request) => filter === 'ALL' || request.status === filter);
   });
 
+  private readonly route = inject(ActivatedRoute);
+  private openedFromLink = false;
+
   readonly requestForm = new FormGroup({
     leaveTypeId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
     startDate: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
@@ -839,6 +843,11 @@ export class LeavesComponent implements OnInit {
     }).subscribe({
       next: (result) => {
         this.types.set(result.types);
+        // Arrivée depuis « Demander un congé » du tableau de bord : ouvrir la fenêtre une fois.
+        if (this.route.snapshot.queryParamMap.has('nouvelle') && !this.openedFromLink) {
+          this.openedFromLink = true;
+          setTimeout(() => this.openRequestDialog());
+        }
         this.balances.set(result.balances);
         this.requests.set(result.requests);
         this.toApprove.set(result.toApprove);

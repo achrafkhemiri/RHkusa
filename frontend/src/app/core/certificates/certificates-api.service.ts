@@ -17,6 +17,34 @@ export interface CertificateVariable {
   label: string;
 }
 
+export type CertificateRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+/** Type d'attestation demandable (modèle actif : travail, stage…). */
+export interface CertificateRequestType {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  /** Le motif saisi est imprimé sur l'attestation : il devient obligatoire. */
+  usesReason?: boolean;
+}
+
+export interface CertificateRequest {
+  id: string;
+  status: CertificateRequestStatus;
+  reason?: string | null;
+  reviewerNote?: string | null;
+  reviewedAt?: string | null;
+  createdAt: string;
+  employee: { id: string; employeeNumber: string; firstName: string; lastName: string; userId?: string | null };
+  template: { id: string; code: string; name: string };
+  reviewer?: { id: string; email: string } | null;
+  /** Étape en attente (Configuration › Workflows), ex. « Ressources humaines ». */
+  currentStepLabel?: string | null;
+  /** Vrai si c'est à l'utilisateur connecté de décider. */
+  canDecide?: boolean;
+}
+
 @Injectable({ providedIn: 'root' })
 export class CertificatesApiService {
   private readonly http = inject(HttpClient);
@@ -64,5 +92,39 @@ export class CertificatesApiService {
       { templateId, employeeId },
       { responseType: 'blob' },
     );
+  }
+
+  // ─── Demandes d'attestation ───
+
+  requestTypes(): Observable<CertificateRequestType[]> {
+    return this.http.get<CertificateRequestType[]>(`${this.baseUrl}/requests/types`);
+  }
+
+  myRequests(): Observable<CertificateRequest[]> {
+    return this.http.get<CertificateRequest[]>(`${this.baseUrl}/requests/mine`);
+  }
+
+  allRequests(): Observable<CertificateRequest[]> {
+    return this.http.get<CertificateRequest[]>(`${this.baseUrl}/requests`);
+  }
+
+  requestsToApprove(): Observable<CertificateRequest[]> {
+    return this.http.get<CertificateRequest[]>(`${this.baseUrl}/requests/to-approve`);
+  }
+
+  createRequest(payload: { templateId: string; reason?: string }): Observable<CertificateRequest> {
+    return this.http.post<CertificateRequest>(`${this.baseUrl}/requests`, payload);
+  }
+
+  decideRequest(id: string, decision: 'APPROVE' | 'REJECT', reviewerNote?: string): Observable<CertificateRequest> {
+    return this.http.patch<CertificateRequest>(`${this.baseUrl}/requests/${id}/decision`, { decision, reviewerNote });
+  }
+
+  cancelRequest(id: string): Observable<CertificateRequest> {
+    return this.http.patch<CertificateRequest>(`${this.baseUrl}/requests/${id}/cancel`, {});
+  }
+
+  requestPdf(id: string): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/requests/${id}/pdf`, { responseType: 'blob' });
   }
 }

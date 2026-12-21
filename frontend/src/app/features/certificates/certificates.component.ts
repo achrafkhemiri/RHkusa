@@ -23,6 +23,12 @@ const previewValues: Record<string, string> = {
   'organization.branch': 'Agence Paris',
   'organization.department': 'Ressources humaines',
   'certificate.issueDate': '8 décembre 2026',
+  'employee.cin': '01234567',
+  'employee.contractType': 'CDI',
+  'employee.monthlyGrossSalary': '1 850,000 TND',
+  'contract.startDate': '1 janvier 2024',
+  'contract.endDate': 'ce jour',
+  'certificate.reason': 'Motif saisi par l’employé',
 };
 
 @Component({

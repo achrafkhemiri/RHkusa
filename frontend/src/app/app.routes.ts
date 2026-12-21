@@ -6,7 +6,7 @@ import { LoginComponent } from './features/auth/login.component';
 import { LeavesComponent } from './features/leaves/leaves.component';
 import { RolesComponent } from './features/roles/roles.component';
 import { EmployeesComponent } from './features/employees/employees.component';
-import { CertificatesComponent } from './features/certificates/certificates.component';
+import { CertificateRequestsComponent } from './features/certificates/certificate-requests.component';
 import { PayrollComponent } from './features/payroll/payroll.component';
 import { sectionRoute } from './features/section-tabs/section-tabs.component';
 
@@ -26,8 +26,8 @@ export const routes: Routes = [
     {
       label: "Demandes d'attestation",
       path: 'certificates',
-      permission: 'certificate.read',
-      component: CertificatesComponent,
+      permission: 'certificate.request',
+      component: CertificateRequestsComponent,
     },
   ]),
   sectionRoute('administration', [

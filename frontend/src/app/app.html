@@ -29,7 +29,7 @@
             Employés
           </a>
         }
-        @if (hasPermission('leave.read') || hasPermission('certificate.read')) {
+        @if (hasPermission('leave.read') || hasPermission('certificate.read') || hasPermission('certificate.request')) {
           <a routerLink="/requests" routerLinkActive="active">
             <span class="nav-icon">✉</span>
             Gestion des demandes

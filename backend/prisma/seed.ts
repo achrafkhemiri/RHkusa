@@ -30,6 +30,7 @@ const permissions = [
   ['notification.read', 'View and manage own in-app notifications'],
   ['certificate.read', 'View and generate employee certificates'],
   ['certificate.manage', 'Manage certificate templates'],
+  ['certificate.request', 'Request own certificates'],
   ['payroll.read', 'View salary settings, payroll periods and payslips'],
   ['payroll.manage', 'Manage salaries, calculate and validate payroll'],
   ['accounting.read', 'View accounts, journals and financial movements'],
@@ -130,8 +131,71 @@ const certificateTemplates = [
   {
     code: 'WORK_CERTIFICATE',
     name: 'Attestation de travail',
-    description: 'Modèle standard d’attestation de travail',
-    body: 'Nous soussignés, {{organization.company}}, attestons que {{employee.fullName}} (matricule {{employee.employeeNumber}}) occupe le poste de {{employee.position}} depuis le {{employee.hiredAt}}.\n\nLa présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.\n\nFait le {{certificate.issueDate}}.',
+    description:
+      'Atteste que l’employé travaille actuellement dans l’entreprise.',
+    body: 'Nous soussignés, {{organization.company}}, sis {{organization.companyAddress}}, attestons que {{employee.fullName}} (matricule {{employee.employeeNumber}}, CIN {{employee.cin}}) est employé(e) au sein de notre entreprise depuis le {{employee.hiredAt}}, en qualité de {{employee.position}}, sous contrat {{employee.contractType}}.\n\nLa présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.\n\nFait le {{certificate.issueDate}}.',
+  },
+  {
+    code: 'PRESENCE_CERTIFICATE',
+    name: 'Attestation de présence',
+    description:
+      'Atteste que l’employé est présent et exerce effectivement ses fonctions.',
+    body: 'Nous soussignés, {{organization.company}}, sis {{organization.companyAddress}}, attestons que {{employee.fullName}} (matricule {{employee.employeeNumber}}), {{employee.position}} au département {{organization.department}}, est présent(e) et exerce effectivement ses fonctions au sein de notre entreprise à la date du {{certificate.issueDate}}.\n\nLa présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.\n\nFait le {{certificate.issueDate}}.',
+  },
+  {
+    code: 'INTERNSHIP_CERTIFICATE',
+    name: 'Attestation de stage',
+    description: 'Atteste qu’un stagiaire effectue ou a effectué un stage.',
+    body: 'Nous soussignés, {{organization.company}}, sis {{organization.companyAddress}}, attestons que {{employee.fullName}} (CIN {{employee.cin}}) a effectué un stage au sein du département {{organization.department}} du {{contract.startDate}} au {{contract.endDate}}.\n\nObjet du stage : {{certificate.reason}}.\n\nLa présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.\n\nFait le {{certificate.issueDate}}.',
+  },
+  {
+    code: 'TRAINING_CERTIFICATE',
+    name: 'Attestation de formation',
+    description:
+      'Atteste qu’une formation a été suivie (indiquez l’intitulé de la formation dans le motif).',
+    body: 'Nous soussignés, {{organization.company}}, sis {{organization.companyAddress}}, attestons que {{employee.fullName}} (matricule {{employee.employeeNumber}}), {{employee.position}}, a suivi la formation suivante, organisée par notre entreprise : {{certificate.reason}}.\n\nLa présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.\n\nFait le {{certificate.issueDate}}.',
+  },
+  {
+    code: 'EXPERIENCE_CERTIFICATE',
+    name: 'Attestation d’expérience professionnelle',
+    description:
+      'Décrit l’expérience acquise dans l’entreprise (poste, période, contrat).',
+    body: 'Nous soussignés, {{organization.company}}, sis {{organization.companyAddress}}, attestons que {{employee.fullName}} (CIN {{employee.cin}}) exerce au sein de notre entreprise depuis le {{employee.hiredAt}} les fonctions de {{employee.position}} au département {{organization.department}}, sous contrat {{employee.contractType}} (du {{contract.startDate}} à {{contract.endDate}}).\n\nDurant cette période, l’intéressé(e) a acquis une expérience professionnelle dans les missions relevant de ce poste.\n\nLa présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.\n\nFait le {{certificate.issueDate}}.',
+  },
+  {
+    code: 'SALARY_CERTIFICATE',
+    name: 'Attestation de salaire',
+    description:
+      'Indique le salaire mensuel brut en vigueur (paramétré dans la paie).',
+    body: 'Nous soussignés, {{organization.company}}, sis {{organization.companyAddress}}, attestons que {{employee.fullName}} (matricule {{employee.employeeNumber}}, CIN {{employee.cin}}), employé(e) en qualité de {{employee.position}} depuis le {{employee.hiredAt}}, perçoit un salaire mensuel brut de {{employee.monthlyGrossSalary}}.\n\nLa présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.\n\nFait le {{certificate.issueDate}}.',
+  },
+  {
+    code: 'MEDICAL_FITNESS_CERTIFICATE',
+    name: 'Attestation d’aptitude médicale',
+    description:
+      'À délivrer uniquement après la visite de la médecine du travail (le RH vérifie l’avis d’aptitude avant d’approuver).',
+    body: 'Nous soussignés, {{organization.company}}, sis {{organization.companyAddress}}, attestons que {{employee.fullName}} (matricule {{employee.employeeNumber}}), {{employee.position}}, a été déclaré(e) apte à occuper son poste à l’issue de la visite de la médecine du travail, selon l’avis transmis au service des ressources humaines.\n\nLa présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.\n\nFait le {{certificate.issueDate}}.',
+  },
+  {
+    code: 'SALARY_DOMICILIATION_CERTIFICATE',
+    name: 'Attestation de domiciliation de salaire',
+    description:
+      'Pour une banque : l’entreprise s’engage à virer le salaire sur le compte indiqué dans le motif.',
+    body: 'Nous soussignés, {{organization.company}}, sis {{organization.companyAddress}}, attestons que {{employee.fullName}} (CIN {{employee.cin}}), employé(e) en qualité de {{employee.position}} depuis le {{employee.hiredAt}}, perçoit son salaire par virement et nous nous engageons à le domicilier sur le compte suivant : {{certificate.reason}}, sauf instruction contraire de l’intéressé(e) ou fin de contrat.\n\nLa présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.\n\nFait le {{certificate.issueDate}}.',
+  },
+  {
+    code: 'END_OF_CONTRACT_CERTIFICATE',
+    name: 'Attestation de fin de contrat',
+    description:
+      'Certificat de travail remis à la fin du contrat (période et poste occupé).',
+    body: 'Nous soussignés, {{organization.company}}, sis {{organization.companyAddress}}, certifions avoir employé {{employee.fullName}} (CIN {{employee.cin}}) du {{contract.startDate}} au {{contract.endDate}}, en qualité de {{employee.position}}, sous contrat {{employee.contractType}}.\n\nL’intéressé(e) nous quitte libre de tout engagement.\n\nLa présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.\n\nFait le {{certificate.issueDate}}.',
+  },
+  {
+    code: 'CNSS_AFFILIATION_CERTIFICATE',
+    name: 'Attestation d’affiliation à la CNSS',
+    description:
+      'Atteste que l’employé est déclaré à la sécurité sociale par l’entreprise.',
+    body: 'Nous soussignés, {{organization.company}}, sis {{organization.companyAddress}}, attestons que {{employee.fullName}} (matricule {{employee.employeeNumber}}, CIN {{employee.cin}}), employé(e) depuis le {{employee.hiredAt}}, est déclaré(e) par notre entreprise auprès de la Caisse nationale de sécurité sociale (CNSS).\n\nLa présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.\n\nFait le {{certificate.issueDate}}.',
   },
 ] as const;
 
@@ -198,6 +262,7 @@ async function seed() {
     if (
       code === 'leave.read' ||
       code === 'leave.request' ||
+      code === 'certificate.request' ||
       code === 'employee.read' ||
       code === 'notification.read' ||
       code === 'project.read' ||

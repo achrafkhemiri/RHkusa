@@ -227,9 +227,19 @@ export class WorkflowsService {
     subTypeCode: string | null,
   ): Promise<string | null> {
     if (!subTypeCode) return null;
+    if (requestType === WorkflowRequestType.CERTIFICATE) {
+      const template = await this.prisma.certificateTemplate.findUnique({
+        where: { code: subTypeCode },
+        select: { code: true },
+      });
+      if (!template) {
+        throw new BadRequestException('Type d’attestation introuvable.');
+      }
+      return template.code;
+    }
     if (requestType !== WorkflowRequestType.LEAVE) {
       throw new BadRequestException(
-        'Seuls les congés ont un circuit par type.',
+        'Seuls les congés et les attestations ont un circuit par type.',
       );
     }
     const leaveType = await this.prisma.leaveType.findUnique({

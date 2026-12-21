@@ -3,6 +3,7 @@ import { AuthenticatedUser } from './auth.types';
 
 /** Données nécessaires pour calculer les droits d'un utilisateur : les permissions de ses rôles. */
 export const userAccessInclude = {
+  employee: { select: { status: true } },
   roles: {
     include: {
       role: {
@@ -19,13 +20,33 @@ export type UserWithAccess = Prisma.UserGetPayload<{
 }>;
 
 /**
+ * Libre-service de tout employé actif, quel que soit son rôle :
+ * consulter ses congés et soldes, demander un congé ou une attestation, recevoir ses notifications.
+ * La demande suit ensuite le circuit de validation (Configuration › Workflows : RH / admin…).
+ */
+export const EMPLOYEE_SELF_SERVICE_PERMISSIONS = [
+  'leave.read',
+  'leave.request',
+  'certificate.request',
+  'notification.read',
+] as const;
+
+/**
  * Le « poste » d'un employé est son rôle (créé dans Rôles et permissions) :
- * ses droits sont donc ceux de ce rôle.
+ * ses droits sont ceux de ce rôle, plus le libre-service s'il a une fiche employé active.
  */
 export function toAuthenticatedUser(
-  user: Pick<UserWithAccess, 'id' | 'email' | 'roles' | 'mustChangePassword'>,
+  user: Pick<
+    UserWithAccess,
+    'id' | 'email' | 'roles' | 'mustChangePassword'
+  > & {
+    employee?: { status: string } | null;
+  },
 ): AuthenticatedUser {
   const permissions = new Set<string>();
+  if (user.employee?.status === 'ACTIVE') {
+    EMPLOYEE_SELF_SERVICE_PERMISSIONS.forEach((code) => permissions.add(code));
+  }
   const roles = user.roles.map(({ role }) => {
     role.permissions.forEach(({ permission }) =>
       permissions.add(permission.code),

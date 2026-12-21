@@ -22,11 +22,17 @@ const certificateVariables = [
   { key: 'employee.phone', label: 'Téléphone professionnel' },
   { key: 'employee.hiredAt', label: 'Date d’embauche' },
   { key: 'employee.position', label: 'Intitulé du poste' },
+  { key: 'employee.cin', label: 'Numéro de CIN' },
+  { key: 'employee.contractType', label: 'Type de contrat' },
+  { key: 'employee.monthlyGrossSalary', label: 'Salaire mensuel brut' },
+  { key: 'contract.startDate', label: 'Début du dernier contrat' },
+  { key: 'contract.endDate', label: 'Fin du dernier contrat' },
   { key: 'organization.company', label: 'Entreprise' },
   { key: 'organization.companyAddress', label: 'Adresse de l’entreprise' },
   { key: 'organization.branch', label: 'Branche' },
   { key: 'organization.department', label: 'Département' },
   { key: 'certificate.issueDate', label: 'Date de délivrance' },
+  { key: 'certificate.reason', label: 'Motif de la demande' },
 ] as const;
 
 const variableKeys = new Set<string>(
@@ -108,6 +114,14 @@ export class CertificatesService {
   }
 
   async deleteTemplate(id: string) {
+    const requests = await this.prisma.certificateRequest.count({
+      where: { templateId: id },
+    });
+    if (requests > 0) {
+      throw new ConflictException(
+        'Ce type d’attestation a déjà été demandé : désactivez-le plutôt que de le supprimer.',
+      );
+    }
     try {
       return await this.prisma.certificateTemplate.delete({ where: { id } });
     } catch (error) {
@@ -121,11 +135,15 @@ export class CertificatesService {
     }
   }
 
-  async generate(dto: GenerateCertificateDto) {
+  /** allowInactive : PDF d'une demande déjà approuvée, même si le modèle a été désactivé depuis. */
+  async generate(
+    dto: GenerateCertificateDto,
+    options: { allowInactive?: boolean; reason?: string | null } = {},
+  ) {
     const template = await this.prisma.certificateTemplate.findUnique({
       where: { id: dto.templateId },
     });
-    if (!template || !template.isActive) {
+    if (!template || (!template.isActive && !options.allowInactive)) {
       throw new NotFoundException('Active certificate template not found');
     }
     this.validateBody(template.body);
@@ -135,6 +153,13 @@ export class CertificatesService {
         company: true,
         branch: true,
         department: true,
+        contractType: { select: { label: true } },
+        contracts: { orderBy: { startDate: 'desc' }, take: 1 },
+        salarySettings: {
+          where: { effectiveFrom: { lte: new Date() } },
+          orderBy: { effectiveFrom: 'desc' },
+          take: 1,
+        },
         // Le poste de l'employé est son rôle.
         user: {
           select: { roles: { select: { role: { select: { name: true } } } } },
@@ -159,11 +184,30 @@ export class CertificatesService {
         : '—',
       'employee.position':
         employee.user?.roles.map(({ role }) => role.name).join(', ') || '—',
+      'employee.cin': employee.cin ?? '—',
+      'employee.contractType':
+        employee.contractType?.label ??
+        employee.contracts[0]?.contractType ??
+        '—',
+      'employee.monthlyGrossSalary': employee.salarySettings[0]
+        ? this.formatMillimes(
+            employee.salarySettings[0].monthlyGrossSalaryMillimes,
+          )
+        : '—',
+      'contract.startDate': employee.contracts[0]
+        ? this.formatDate(employee.contracts[0].startDate)
+        : employee.hiredAt
+          ? this.formatDate(employee.hiredAt)
+          : '—',
+      'contract.endDate': employee.contracts[0]?.endDate
+        ? this.formatDate(employee.contracts[0].endDate)
+        : 'ce jour',
       'organization.company': employee.company?.name ?? '—',
       'organization.companyAddress': employee.company?.address ?? '—',
       'organization.branch': employee.branch?.name ?? '—',
       'organization.department': employee.department?.name ?? '—',
       'certificate.issueDate': issueDate,
+      'certificate.reason': options.reason?.trim() || '—',
     };
     const body = template.body.replace(
       placeholderPattern,
@@ -196,6 +240,14 @@ export class CertificatesService {
         'Certificate template content cannot be empty',
       );
     }
+  }
+
+  /** 1234500 millimes → « 1 234,500 TND ». */
+  private formatMillimes(value: number): string {
+    return `${new Intl.NumberFormat('fr-FR', {
+      minimumFractionDigits: 3,
+      maximumFractionDigits: 3,
+    }).format(value / 1000)} TND`;
   }
 
   private formatDate(value: Date): string {

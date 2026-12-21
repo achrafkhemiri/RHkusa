@@ -237,6 +237,9 @@ export class NotificationCenterComponent implements OnInit {
     if (type === 'PROJECT_MEMBER_ADDED') {
       return '/projects/list';
     }
+    if (type === 'CERTIFICATE_REQUEST_SUBMITTED' || type === 'CERTIFICATE_REQUEST_DECIDED') {
+      return '/requests/certificates';
+    }
     return '/requests/leaves';
   }
 
