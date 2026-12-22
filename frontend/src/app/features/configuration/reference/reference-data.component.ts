@@ -7,6 +7,7 @@ import {
   ReferenceItem,
   ReferenceKind,
 } from '../../../core/configuration/configuration-api.service';
+import { RolesApiService } from '../../../core/roles/roles-api.service';
 
 /** « Données de référence » : les listes déroulantes du dossier employé. */
 @Component({
@@ -62,6 +63,17 @@ import {
               </select>
             </label>
           }
+          @if (kind() === 'qualifications') {
+            <label class="field">
+              <span>Poste</span>
+              <select name="poste" [(ngModel)]="newRoleId">
+                <option value="">Commune à tous les postes</option>
+                @for (poste of postes(); track poste.id) {
+                  <option [value]="poste.id">{{ poste.name }}</option>
+                }
+              </select>
+            </label>
+          }
           <button class="button button-primary" type="submit" [disabled]="saving()">Ajouter</button>
         </form>
 
@@ -74,6 +86,7 @@ import {
                 <tr>
                   <th scope="col">Libellé</th>
                   @if (kind() === 'skillCategories') { <th scope="col">Domaine</th> }
+                  @if (kind() === 'qualifications') { <th scope="col">Poste</th> }
                   <th scope="col">Utilisation</th>
                   <th scope="col">Statut</th>
                   <th scope="col" class="actions-col">Actions</th>
@@ -91,6 +104,16 @@ import {
                     </td>
                     @if (kind() === 'skillCategories') {
                       <td>{{ domainName(item.skillDomainId) }}</td>
+                    }
+                    @if (kind() === 'qualifications') {
+                      <td>
+                        <select class="edit-input" [ngModel]="item.roleId ?? ''" [ngModelOptions]="{ standalone: true }" (ngModelChange)="changePoste(item, $event)" [disabled]="saving()" [attr.aria-label]="'Poste de ' + item.label">
+                          <option value="">Commune à tous les postes</option>
+                          @for (poste of postes(); track poste.id) {
+                            <option [value]="poste.id">{{ poste.name }}</option>
+                          }
+                        </select>
+                      </td>
                     }
                     <td>
                       <span class="chip">{{ item._count.employees }} employé{{ item._count.employees > 1 ? 's' : '' }}</span>
@@ -119,7 +142,7 @@ import {
                     </td>
                   </tr>
                 } @empty {
-                  <tr><td class="muted" [attr.colspan]="kind() === 'skillCategories' ? 5 : 4">Aucune valeur pour l’instant.</td></tr>
+                  <tr><td class="muted" [attr.colspan]="kind() === 'skillCategories' || kind() === 'qualifications' ? 5 : 4">Aucune valeur pour l’instant.</td></tr>
                 }
               </tbody>
             </table>
@@ -131,6 +154,7 @@ import {
 })
 export class ReferenceDataComponent implements OnInit {
   private readonly api = inject(ConfigurationApiService);
+  private readonly rolesApi = inject(RolesApiService);
 
   readonly lists = REFERENCE_LISTS;
   readonly kind = signal<ReferenceKind>('degreeLevels');
@@ -148,6 +172,9 @@ export class ReferenceDataComponent implements OnInit {
 
   newLabel = '';
   newDomainId = '';
+  newRoleId = '';
+  /** Postes (rôles hors Super administrateur), pour rattacher une qualification. */
+  readonly postes = signal<{ id: string; name: string }[]>([]);
   editLabel = '';
 
   ngOnInit(): void {
@@ -178,6 +205,12 @@ export class ReferenceDataComponent implements OnInit {
         this.error.set(apiErrorMessage(error, 'Impossible de charger cette liste.'));
       },
     });
+    if (kind === 'qualifications' && !this.postes().length) {
+      this.rolesApi.listRoles().subscribe({
+        next: (roles) =>
+          this.postes.set(roles.filter((role) => role.code !== 'ADMIN').map(({ id, name }) => ({ id, name }))),
+      });
+    }
     if (kind === 'skillCategories') {
       this.api.listReference('skillDomains').subscribe({
         next: (domains) => this.domains.set(domains.filter((domain) => domain.isActive)),
@@ -203,11 +236,20 @@ export class ReferenceDataComponent implements OnInit {
       this.api.createReference(this.kind(), {
         label,
         ...(this.newDomainId ? { skillDomainId: this.newDomainId } : {}),
+        ...(this.kind() === 'qualifications' && this.newRoleId ? { roleId: this.newRoleId } : {}),
       }),
       `« ${label} » a été ajouté.`,
       () => {
         this.newLabel = '';
       },
+    );
+  }
+
+  changePoste(item: ReferenceItem, roleId: string): void {
+    const poste = this.postes().find((entry) => entry.id === roleId)?.name;
+    this.run(
+      this.api.updateReference(this.kind(), item.id, { roleId: roleId || null }),
+      poste ? `« ${item.label} » appartient maintenant au poste ${poste}.` : `« ${item.label} » est commune à tous les postes.`,
     );
   }
 

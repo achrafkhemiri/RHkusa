@@ -16,6 +16,7 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectRulesService } from './project-rules.service';
+import { taskAssigners } from './task-assigners';
 import {
   ArchiveProjectDto,
   CreateProjectDto,
@@ -36,6 +37,7 @@ const projectInclude = {
     select: {
       id: true,
       role: true,
+      qualification: { select: { id: true, label: true } },
       employee: {
         select: {
           id: true,
@@ -66,6 +68,14 @@ const ROLE_LABELS: Record<ProjectRole, string> = {
   DEVELOPER: 'Développeur',
   TESTER: 'Testeur',
 };
+
+/** Rôle affiché d'un membre : sa spécialité dans le projet, sinon son rôle Scrum. */
+export function memberRoleLabel(member: {
+  role: ProjectRole;
+  qualification?: { label: string } | null;
+}): string {
+  return member.qualification?.label ?? ROLE_LABELS[member.role];
+}
 
 /** Périmètre du projet : les membres doivent y être affectés. */
 interface ProjectScope {
@@ -152,7 +162,7 @@ export class ProjectsService {
    * employees with their assignment so the form only proposes those in scope.
    */
   async options() {
-    const [companies, employees, branches, departments, teams] =
+    const [companies, employees, branches, departments, teams, qualifications] =
       await Promise.all([
         this.prisma.company.findMany({
           select: { id: true, name: true },
@@ -165,6 +175,8 @@ export class ProjectsService {
             firstName: true,
             lastName: true,
             employeeNumber: true,
+            qualificationId: true,
+            qualificationLinks: { select: { qualificationId: true } },
             companyId: true,
             branchId: true,
             departmentId: true,
@@ -184,8 +196,25 @@ export class ProjectsService {
           select: { id: true, name: true, departmentId: true },
           orderBy: { name: 'asc' },
         }),
+        // Spécialités proposées comme rôle des membres, regroupées par poste
+        this.prisma.qualification.findMany({
+          where: { isActive: true },
+          select: {
+            id: true,
+            label: true,
+            role: { select: { id: true, name: true } },
+          },
+          orderBy: { label: 'asc' },
+        }),
       ]);
-    return { companies, employees, branches, departments, teams };
+    return {
+      companies,
+      employees,
+      branches,
+      departments,
+      teams,
+      qualifications,
+    };
   }
 
   async create(dto: CreateProjectDto, user: AuthenticatedUser) {
@@ -201,6 +230,10 @@ export class ProjectsService {
     };
     await this.assertOrganization(scope);
     await this.assertMembers(members, scope);
+    // Qui assigne les tâches : choix du formulaire, sinon la règle de l'entreprise.
+    const taskAssignerRoles = dto.taskAssignerRoles?.length
+      ? taskAssigners(dto.taskAssignerRoles)
+      : (await this.rules.forCompany(scope.companyId)).taskAssignerRoles;
 
     try {
       const project = await this.prisma.$transaction(async (tx) => {
@@ -212,12 +245,14 @@ export class ProjectsService {
             startDate,
             endDate,
             sprintDurationWeeks: dto.sprintDurationWeeks ?? 2,
+            taskAssignerRoles,
             ...scope,
             createdById: user.id,
             members: {
-              create: members.map(({ employeeId, role }) => ({
+              create: members.map(({ employeeId, role, qualificationId }) => ({
                 employeeId,
                 role,
+                qualificationId: qualificationId ?? null,
               })),
             },
           },
@@ -270,6 +305,7 @@ export class ProjectsService {
       existing.members.map((item) => ({
         employeeId: item.employee.id,
         role: item.role,
+        qualificationId: item.qualification?.id ?? null,
       }));
     await this.assertMembers(members, scope);
     const previousMembers = new Set(
@@ -281,10 +317,11 @@ export class ProjectsService {
         if (dto.members) {
           await tx.projectMember.deleteMany({ where: { projectId: id } });
           await tx.projectMember.createMany({
-            data: dto.members.map(({ employeeId, role }) => ({
+            data: dto.members.map(({ employeeId, role, qualificationId }) => ({
               projectId: id,
               employeeId,
               role,
+              qualificationId: qualificationId ?? null,
             })),
           });
         }
@@ -301,6 +338,9 @@ export class ProjectsService {
             startDate,
             endDate,
             sprintDurationWeeks: dto.sprintDurationWeeks,
+            ...(dto.taskAssignerRoles !== undefined
+              ? { taskAssignerRoles: taskAssigners(dto.taskAssignerRoles) }
+              : {}),
             ...scope,
           },
           include: projectInclude,
@@ -365,6 +405,7 @@ export class ProjectsService {
     const startOfToday = this.startOfDay(new Date());
     return {
       ...project,
+      taskAssignerRoles: taskAssigners(project.taskAssignerRoles),
       isDelayed: this.isDelayed(project, startOfToday),
       progress: this.progress(project, startOfToday),
       canEdit: !project.isArchived && this.canEdit(project, user),
@@ -415,7 +456,10 @@ export class ProjectsService {
     // Règles de l'entreprise du projet (Configuration › Projets), sinon la règle générale.
     const rules = await this.rules.forCompany(scope.companyId);
     const pairs = new Set(
-      members.map((member) => `${member.employeeId}:${member.role}`),
+      members.map(
+        (member) =>
+          `${member.employeeId}:${member.role}:${member.qualificationId ?? ''}`,
+      ),
     );
     if (pairs.size !== members.length) {
       throw new BadRequestException(
@@ -439,6 +483,21 @@ export class ProjectsService {
         throw new BadRequestException(
           `Un projet de cette entreprise a au plus ${max} ${ROLE_LABELS[role]} (Configuration › Projets).`,
         );
+      }
+    }
+    const qualificationIds = [
+      ...new Set(
+        members
+          .map((member) => member.qualificationId)
+          .filter((id): id is string => !!id),
+      ),
+    ];
+    if (qualificationIds.length) {
+      const known = await this.prisma.qualification.count({
+        where: { id: { in: qualificationIds } },
+      });
+      if (known !== qualificationIds.length) {
+        throw new BadRequestException('Spécialité introuvable.');
       }
     }
     if (employeeIds.length === 0) {
@@ -491,7 +550,7 @@ export class ProjectsService {
         userId: member.employee.userId,
         roles: [],
       };
-      entry.roles.push(ROLE_LABELS[member.role]);
+      entry.roles.push(memberRoleLabel(member));
       added.set(member.employee.id, entry);
     }
     for (const { userId, roles } of added.values()) {

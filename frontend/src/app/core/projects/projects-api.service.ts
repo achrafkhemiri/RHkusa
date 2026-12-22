@@ -28,6 +28,10 @@ export interface ProjectEmployee {
 
 /** Employé proposable, avec son affectation dans l'organisation. */
 export interface ProjectCandidate extends ProjectEmployee {
+  /** Qualification de l'employé : proposée par défaut comme son rôle dans le projet. */
+  qualificationId?: string | null;
+  /** Toutes ses spécialités du poste. */
+  qualificationLinks?: { qualificationId: string }[];
   companyId?: string | null;
   branchId?: string | null;
   departmentId?: string | null;
@@ -37,6 +41,8 @@ export interface ProjectCandidate extends ProjectEmployee {
 export interface ProjectMember {
   id: string;
   role: ProjectRole;
+  /** Spécialité tenue dans le projet (prioritaire sur le rôle pour l'affichage). */
+  qualification?: { id: string; label: string } | null;
   employee: ProjectEmployee & { userId?: string | null };
 }
 
@@ -56,6 +62,8 @@ export interface Project {
   department?: { id: string; name: string } | null;
   team?: { id: string; name: string } | null;
   members: ProjectMember[];
+  /** Rôles qui créent et assignent les tâches de ce projet. */
+  taskAssignerRoles?: TaskAssignerRole[];
   isDelayed: boolean;
   /** Share of the planned period elapsed, 0–100. */
   progress: number;
@@ -76,6 +84,19 @@ export interface ProjectOptions {
   branches: { id: string; name: string; companyId: string }[];
   departments: { id: string; name: string; companyId: string; branchId?: string | null }[];
   teams: { id: string; name: string; departmentId: string }[];
+  /** Spécialités (qualifications), avec le poste auquel elles appartiennent. */
+  qualifications?: ProjectSpecialty[];
+}
+
+export interface ProjectSpecialty {
+  id: string;
+  label: string;
+  role?: { id: string; name: string } | null;
+}
+
+/** Libellé du rôle d'un membre : sa spécialité dans le projet, sinon son rôle Scrum. */
+export function memberRoleLabel(member: { role: ProjectRole; qualification?: { label: string } | null }): string {
+  return member.qualification?.label ?? PROJECT_ROLE_LABELS[member.role];
 }
 
 export type ProjectTaskStatus = 'TODO' | 'IN_PROGRESS' | 'DONE';
@@ -112,7 +133,7 @@ export interface ProjectTask {
 export interface ProjectTaskBoard {
   project: { id: string; name: string };
   canEdit: boolean;
-  members: { employeeId: string; name: string; role: ProjectRole; roles?: ProjectRole[] }[];
+  members: { employeeId: string; name: string; role: ProjectRole; roles?: ProjectRole[]; roleLabels?: string[] }[];
   tasks: ProjectTask[];
 }
 
@@ -136,6 +157,7 @@ export interface MyProject {
   company?: { id: string; name: string } | null;
   role: ProjectRole;
   roles?: ProjectRole[];
+  roleLabels?: string[];
   canEditTasks: boolean;
   taskCount: number;
   doneCount: number;
@@ -153,6 +175,28 @@ export interface ProjectRules {
   maxScrumMasters: number;
   maxProductOwners: number;
   allowMultipleRoles: boolean;
+  /** Qui crée et assigne les tâches par défaut. */
+  taskAssignerRoles: TaskAssignerRole[];
+}
+
+/** Qui crée et assigne les tâches d'un projet : un rôle, ou MEMBER pour tous les membres. */
+export type TaskAssignerRole = 'SCRUM_MASTER' | 'PRODUCT_OWNER' | 'MEMBER';
+
+export const TASK_ASSIGNER_OPTIONS: { value: TaskAssignerRole; label: string; hint: string }[] = [
+  { value: 'SCRUM_MASTER', label: 'Scrum Master', hint: 'organise le sprint' },
+  { value: 'PRODUCT_OWNER', label: 'Product Owner', hint: 'porte le besoin' },
+  { value: 'MEMBER', label: 'Tous les membres', hint: 'chacun peut créer et assigner' },
+];
+
+export const DEFAULT_TASK_ASSIGNERS: TaskAssignerRole[] = ['SCRUM_MASTER', 'PRODUCT_OWNER'];
+
+/** Libellé lisible, ex. « Scrum Master et Product Owner ». */
+export function taskAssignersLabel(roles: TaskAssignerRole[] | undefined): string {
+  const list = roles?.length ? roles : DEFAULT_TASK_ASSIGNERS;
+  if (list.includes('MEMBER')) return 'tous les membres';
+  return list
+    .map((role) => TASK_ASSIGNER_OPTIONS.find((option) => option.value === role)?.label ?? role)
+    .join(' et ');
 }
 
 export interface AppliedProjectRules extends ProjectRules {
@@ -183,7 +227,8 @@ export interface ProjectPayload {
   branchId?: string | null;
   departmentId?: string | null;
   teamId?: string | null;
-  members: { employeeId: string; role: ProjectRole }[];
+  members: { employeeId: string; role: ProjectRole; qualificationId?: string | null }[];
+  taskAssignerRoles?: TaskAssignerRole[];
 }
 
 @Injectable({ providedIn: 'root' })

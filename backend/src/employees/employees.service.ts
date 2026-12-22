@@ -1,3 +1,4 @@
+import { ADMIN_ROLE_CODE } from '../configuration/configuration.permissions';
 import {
   BadRequestException,
   ConflictException,
@@ -63,6 +64,11 @@ const employeeListInclude = {
   experience: referenceSelect,
   contractType: referenceSelect,
   qualification: referenceSelect,
+  qualificationLinks: {
+    select: {
+      qualification: { select: { id: true, label: true, roleId: true } },
+    },
+  },
 } satisfies Prisma.EmployeeInclude;
 
 const employeeDetailsInclude = {
@@ -252,8 +258,13 @@ export class EmployeesService {
       }),
       this.prisma.experience.findMany(active),
       this.prisma.contractType.findMany(active),
-      this.prisma.qualification.findMany(active),
+      this.prisma.qualification.findMany({
+        where: { isActive: true },
+        select: { id: true, label: true, roleId: true },
+        orderBy: { label: 'asc' },
+      }),
       this.prisma.role.findMany({
+        where: { code: { not: ADMIN_ROLE_CODE } },
         select: { id: true, code: true, name: true },
         orderBy: { name: 'asc' },
       }),
@@ -375,7 +386,13 @@ export class EmployeesService {
             select,
           }),
         );
-        return this.prisma.qualification.create({ data: { label }, select });
+        if (dto.roleId) {
+          await this.requireRole(dto.roleId);
+        }
+        return this.prisma.qualification.create({
+          data: { label, roleId: dto.roleId ?? null },
+          select: { ...select, roleId: true },
+        });
     }
   }
 
@@ -433,6 +450,8 @@ export class EmployeesService {
     const birthDate = this.parseDate(dto.birthDate);
     const hiredAt = this.parseDate(dto.hiredAt);
     const skillCategoryIds = dto.skillCategoryIds ?? [];
+    const qualificationIds = this.normalizeQualifications(dto);
+    await this.requireQualifications(qualificationIds);
 
     const username = dto.username
       ? normalizeUsername(dto.username)
@@ -505,6 +524,11 @@ export class EmployeesService {
             skillCategories: {
               create: skillCategoryIds.map((skillCategoryId) => ({
                 skillCategoryId,
+              })),
+            },
+            qualificationLinks: {
+              create: qualificationIds.map((qualificationId) => ({
+                qualificationId,
               })),
             },
           },
@@ -582,7 +606,10 @@ export class EmployeesService {
       { employeeId, userId: user?.id },
     );
     if (dto.roleId) {
-      await this.requireRole(dto.roleId);
+      await this.requireRole(
+        dto.roleId,
+        user?.roles.map(({ roleId }) => roleId) ?? [],
+      );
     }
     for (const field of REFERENCE_FIELDS) {
       const id = dto[field];
@@ -615,6 +642,12 @@ export class EmployeesService {
     // L'âge n'est contrôlé que si la date de naissance change (une fiche ancienne reste modifiable).
     await this.validateState(state, { checkAge: birthDate !== undefined });
     const skillCategoriesChanged = dto.skillCategoryIds !== undefined;
+    const qualificationsChanged =
+      dto.qualificationIds !== undefined || dto.qualificationId !== undefined;
+    const qualificationIds = this.normalizeQualifications(dto);
+    if (dto.qualificationIds !== undefined) {
+      await this.requireQualifications(qualificationIds);
+    }
 
     // Compte de connexion existant : e-mail, nom d'utilisateur, rôle et statut restent synchronisés.
     if (user) {
@@ -694,6 +727,7 @@ export class EmployeesService {
         dto.departmentId,
         dto.teamId,
         dto.skillCategoryIds,
+        dto.qualificationIds,
         ...REFERENCE_FIELDS.map((field) => dto[field]),
       ].some((value) => value !== undefined) || Boolean(newAccountData);
 
@@ -743,6 +777,20 @@ export class EmployeesService {
             ...(createdUser ? { userId: createdUser.id } : {}),
           },
         });
+
+        if (qualificationsChanged) {
+          await transaction.employeeQualification.deleteMany({
+            where: { employeeId },
+          });
+          if (qualificationIds.length > 0) {
+            await transaction.employeeQualification.createMany({
+              data: qualificationIds.map((qualificationId) => ({
+                employeeId,
+                qualificationId,
+              })),
+            });
+          }
+        }
 
         if (skillCategoriesChanged) {
           await transaction.employeeSkillCategory.deleteMany({
@@ -971,13 +1019,46 @@ export class EmployeesService {
     return Boolean(user);
   }
 
-  private async requireRole(roleId: string) {
+  /**
+   * Plusieurs spécialités : la première devient la qualification principale (qualificationId).
+   * Sans liste, l'ancienne qualification seule est reprise.
+   */
+  private normalizeQualifications(dto: {
+    qualificationId?: string | null;
+    qualificationIds?: string[];
+  }): string[] {
+    if (dto.qualificationIds !== undefined) {
+      dto.qualificationId = dto.qualificationIds[0] ?? null;
+      return dto.qualificationIds;
+    }
+    return dto.qualificationId ? [dto.qualificationId] : [];
+  }
+
+  private async requireQualifications(ids: string[]) {
+    if (ids.length === 0) return;
+    const found = await this.prisma.qualification.count({
+      where: { id: { in: ids } },
+    });
+    if (found !== ids.length) {
+      throw new NotFoundException(
+        'Une ou plusieurs spécialités du poste sont introuvables',
+      );
+    }
+  }
+
+  /** Le poste existe ; le Super administrateur n'est pas un poste d'employé (sauf s'il l'avait déjà). */
+  private async requireRole(roleId: string, currentRoleIds: string[] = []) {
     const role = await this.prisma.role.findUnique({
       where: { id: roleId },
-      select: { id: true },
+      select: { id: true, code: true },
     });
     if (!role) {
       throw new NotFoundException('Rôle introuvable');
+    }
+    if (role.code === ADMIN_ROLE_CODE && !currentRoleIds.includes(role.id)) {
+      throw new BadRequestException(
+        'Le Super administrateur n’est pas un poste : choisissez un autre poste.',
+      );
     }
   }
 

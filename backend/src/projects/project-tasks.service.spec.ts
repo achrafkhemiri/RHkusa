@@ -110,6 +110,33 @@ describe('ProjectTasksService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('lets a developer assign tasks when the project allows every member', async () => {
+    prismaMock.project.findUnique.mockResolvedValue({
+      ...project,
+      taskAssignerRoles: ['MEMBER'],
+    });
+    prismaMock.projectTask.create.mockResolvedValue({
+      id: 'task-id',
+      title: 'Maquette',
+      assigneeEmployeeId: null,
+    });
+
+    await service.create('project-id', { title: 'Maquette' }, dev);
+
+    expect(prismaMock.projectTask.create).toHaveBeenCalled();
+  });
+
+  it('refuses the Scrum Master when only Product Owners assign tasks', async () => {
+    prismaMock.project.findUnique.mockResolvedValue({
+      ...project,
+      taskAssignerRoles: ['PRODUCT_OWNER'],
+    });
+
+    await expect(
+      service.create('project-id', { title: 'Maquette' }, lead),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('lets the assignee change the status of their own task', async () => {
     prismaMock.projectTask.findUnique.mockResolvedValue({
       id: 'task-id',

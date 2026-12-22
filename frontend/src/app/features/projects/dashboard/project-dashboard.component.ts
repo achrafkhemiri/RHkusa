@@ -5,7 +5,7 @@ import { forkJoin } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
 import {
   Project,
-  PROJECT_ROLE_LABELS,
+  memberRoleLabel,
   PROJECT_STATUS_LABELS,
   ProjectStatus,
   ProjectSummary,
@@ -91,8 +91,8 @@ export class ProjectDashboardComponent implements OnInit {
   /** The signed-in user's role in the project, or « Équipe » for managers outside it. */
   myRole(project: Project): string {
     const userId = this.auth.user()?.id;
-    const member = project.members.find((item) => item.employee.userId === userId);
-    return member ? PROJECT_ROLE_LABELS[member.role] : 'Équipe';
+    const mine = project.members.filter((item) => item.employee.userId === userId);
+    return mine.length ? mine.map(memberRoleLabel).join(' + ') : 'Équipe';
   }
 
   memberCount(project: Project): number {

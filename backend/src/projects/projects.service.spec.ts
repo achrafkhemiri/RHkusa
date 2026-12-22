@@ -68,11 +68,14 @@ function projectRecord(role: ProjectRole) {
   };
 }
 
+const QUALIFICATION_ID = '6f1f1c1e-4b7a-4d55-9a2b-0f6a3c2d9e11';
+
 describe('ProjectsService', () => {
   let service: ProjectsService;
   const prismaMock = {
     project: { findMany: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
     employee: { count: jest.fn() },
+    qualification: { count: jest.fn() },
     company: { findUnique: jest.fn() },
     $transaction: jest.fn(),
   };
@@ -322,5 +325,73 @@ describe('ProjectsService', () => {
     await service.update('project-id', { name: 'ERP v2' }, manager);
 
     expect(notificationsMock.notifyUser).not.toHaveBeenCalled();
+  });
+  it('stores the specialty a member holds and names it in the notification', async () => {
+    prismaMock.employee.count.mockResolvedValue(1);
+    prismaMock.qualification.count.mockResolvedValue(1);
+    const record = projectRecord(ProjectRole.DEVELOPER);
+    Object.assign(record.members[0], {
+      qualification: { id: QUALIFICATION_ID, label: 'Développeur Front-End' },
+    });
+    prismaMock.project.create.mockResolvedValue(record);
+
+    await service.create(
+      {
+        name: 'ERP',
+        companyId: COMPANY_ID,
+        startDate: '2026-01-01',
+        endDate: '2026-06-30',
+        members: [
+          {
+            employeeId: 'employee-id',
+            role: ProjectRole.DEVELOPER,
+            qualificationId: QUALIFICATION_ID,
+          },
+        ],
+      },
+      manager,
+    );
+
+    const created = prismaMock.project.create.mock.calls[0] as [
+      { data: { members: { create: unknown[] } } },
+    ];
+    expect(created[0].data.members.create).toEqual([
+      {
+        employeeId: 'employee-id',
+        role: ProjectRole.DEVELOPER,
+        qualificationId: QUALIFICATION_ID,
+      },
+    ]);
+    expect(notificationsMock.notifyUser).toHaveBeenCalledWith(
+      prismaMock,
+      member.id,
+      expect.objectContaining({
+        message:
+          'Vous avez été ajouté au projet « ERP » (Kusa) en tant que Développeur Front-End.',
+      }),
+    );
+  });
+
+  it('refuses an unknown specialty', async () => {
+    prismaMock.qualification.count.mockResolvedValue(0);
+
+    await expect(
+      service.create(
+        {
+          name: 'ERP',
+          companyId: COMPANY_ID,
+          startDate: '2026-01-01',
+          endDate: '2026-06-30',
+          members: [
+            {
+              employeeId: 'employee-id',
+              role: ProjectRole.DEVELOPER,
+              qualificationId: QUALIFICATION_ID,
+            },
+          ],
+        },
+        manager,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

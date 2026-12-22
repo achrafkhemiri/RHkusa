@@ -193,6 +193,11 @@ export class RolesService {
     }
     await this.prisma.$transaction([
       this.prisma.rolePermission.deleteMany({ where: { roleId: id } }),
+      // Ses spécialités restent, communes à tous les postes.
+      this.prisma.qualification.updateMany({
+        where: { roleId: id },
+        data: { roleId: null },
+      }),
       this.prisma.role.delete({ where: { id } }),
     ]);
     return { id };

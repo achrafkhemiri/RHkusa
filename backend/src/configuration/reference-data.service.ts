@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { ADMIN_ROLE_CODE } from './configuration.permissions';
 import { REFERENCE_KINDS, ReferenceKind } from '../employees/dto/employee.dto';
 import {
   CreateReferenceItemDto,
@@ -18,7 +19,12 @@ export interface ReferenceRow {
   label: string;
   isActive: boolean;
   skillDomainId?: string | null;
-  _count: { employees: number; skillCategories?: number };
+  roleId?: string | null;
+  _count: {
+    employees: number;
+    skillCategories?: number;
+    employeeLinks?: number;
+  };
 }
 
 /** Forme commune des huit listes (même champs label / isActive / employees). */
@@ -39,18 +45,37 @@ interface ReferenceDelegate {
 export class ReferenceDataService {
   constructor(private readonly prisma: PrismaService) {}
 
-  list(kind: ReferenceKind) {
-    return this.delegate(kind).findMany({
+  async list(kind: ReferenceKind) {
+    const items = await this.delegate(kind).findMany({
       select: this.select(kind),
       orderBy: { label: 'asc' },
     });
+    return items.map((item) => this.withUsage(item));
+  }
+
+  /** Une spécialité du poste compte tous les employés qui l'ont choisie, pas seulement en premier. */
+  private withUsage(item: ReferenceRow): ReferenceRow {
+    const links = item._count.employeeLinks;
+    if (links === undefined) return item;
+    return {
+      ...item,
+      _count: {
+        ...item._count,
+        employees: Math.max(item._count.employees, links),
+      },
+    };
   }
 
   async create(kind: ReferenceKind, dto: CreateReferenceItemDto) {
     await this.assertLabelFree(kind, dto.label);
     const skillDomainId = await this.domainFor(kind, dto.skillDomainId, true);
+    const roleId = await this.roleFor(kind, dto.roleId);
     return this.delegate(kind).create({
-      data: { label: dto.label, ...(skillDomainId ? { skillDomainId } : {}) },
+      data: {
+        label: dto.label,
+        ...(skillDomainId ? { skillDomainId } : {}),
+        ...(roleId ? { roleId } : {}),
+      },
       select: this.select(kind),
     });
   }
@@ -61,12 +86,16 @@ export class ReferenceDataService {
       await this.assertLabelFree(kind, dto.label, id);
     }
     const skillDomainId = await this.domainFor(kind, dto.skillDomainId, false);
+    const roleId = await this.roleFor(kind, dto.roleId);
     return this.delegate(kind).update({
       where: { id },
       data: {
         ...(dto.label !== undefined ? { label: dto.label } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         ...(skillDomainId ? { skillDomainId } : {}),
+        ...(kind === 'qualifications' && dto.roleId !== undefined
+          ? { roleId }
+          : {}),
       },
       select: this.select(kind),
     });
@@ -97,7 +126,7 @@ export class ReferenceDataService {
     if (!item) {
       throw new NotFoundException('Valeur introuvable.');
     }
-    return item;
+    return this.withUsage(item);
   }
 
   private async assertLabelFree(
@@ -144,16 +173,36 @@ export class ReferenceDataService {
     return domain.id;
   }
 
+  /** Une qualification peut appartenir à un poste (rôle), sauf au Super administrateur. */
+  private async roleFor(
+    kind: ReferenceKind,
+    roleId: string | null | undefined,
+  ): Promise<string | null> {
+    if (kind !== 'qualifications' || !roleId) {
+      return null;
+    }
+    const role = await this.prisma.role.findUnique({
+      where: { id: roleId },
+      select: { id: true, code: true },
+    });
+    if (!role || role.code === ADMIN_ROLE_CODE) {
+      throw new BadRequestException('Poste introuvable.');
+    }
+    return role.id;
+  }
+
   private select(kind: ReferenceKind) {
     return {
       id: true,
       label: true,
       isActive: true,
       ...(kind === 'skillCategories' ? { skillDomainId: true } : {}),
+      ...(kind === 'qualifications' ? { roleId: true } : {}),
       _count: {
         select: {
           employees: true,
           ...(kind === 'skillDomains' ? { skillCategories: true } : {}),
+          ...(kind === 'qualifications' ? { employeeLinks: true } : {}),
         },
       },
     };

@@ -40,6 +40,10 @@ interface CalendarCell {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.8-3L4 10m0-5v5h5m-5 3a8 8 0 0 0 14.8 3L20 14m0 5v-5h-5" /></svg>
             Actualiser
           </button>
+          <button class="button button-outline" type="button" (click)="openCalendarDialog()" aria-controls="leave-calendar-dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v3m8-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Z"/></svg>
+            Calendrier des congés
+          </button>
           @if (canConfigure()) {
             <button class="button button-outline" type="button" (click)="openAdminDialog()" [disabled]="loading()">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8.2 8.2 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8.2 8.2 0 0 1-1.5-.9l-1.7.6-1.4-2.4 1.4-1.1a7.6 7.6 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.6a8.2 8.2 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8.2 8.2 0 0 1 1.5.9l1.7-.6 1.4 2.4-1.4 1.1a7.6 7.6 0 0 1 0 1.8Z"/></svg>
@@ -231,10 +235,11 @@ interface CalendarCell {
         }
       </section>
 
-      <section class="panel">
+      <dialog #calendarDialog class="leave-dialog calendar-dialog" id="leave-calendar-dialog" aria-labelledby="calendar-dialog-title" (click)="onCalendarDialogBackdropClick($event)">
+        <div class="calendar-dialog-body">
         <div class="section-heading">
           <div>
-            <h2>Calendrier des congés</h2>
+            <h2 id="calendar-dialog-title">Calendrier des congés</h2>
             <p class="helper-text">{{ calendarLabel() }}</p>
           </div>
           <div class="calendar-controls">
@@ -244,6 +249,7 @@ interface CalendarCell {
             <button class="secondary" type="button" (click)="changeMonth(1)" aria-label="Mois suivant">
               ›
             </button>
+            <button class="icon-button" type="button" (click)="closeCalendarDialog()" aria-label="Fermer le calendrier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
           </div>
         </div>
         <div class="calendar-grid">
@@ -265,7 +271,8 @@ interface CalendarCell {
             </div>
           }
         </div>
-      </section>
+        </div>
+      </dialog>
 
       <section class="panel balance-panel">
         <header class="section-heading">
@@ -640,6 +647,8 @@ interface CalendarCell {
     .approve:hover:not(:disabled) { background: #dcf3e6; }
     .actions { align-items: center; }
     .leave-dialog { background: #fff; border: 0; border-radius: 1rem; box-shadow: 0 28px 90px rgb(17 28 50 / 28%); color: inherit; margin: auto; max-height: calc(100dvh - 2rem); max-width: none; overflow: auto; padding: 0; scrollbar-color: #c2cada #fff; scrollbar-width: thin; width: min(680px, calc(100vw - 2rem)); }
+    .calendar-dialog { width: min(1100px, calc(100vw - 2rem)); }
+    .calendar-dialog-body { display: grid; gap: 1rem; padding: 1.4rem 1.5rem 1.5rem; }
     .leave-dialog::backdrop { backdrop-filter: blur(3px); background: rgb(17 28 50 / 52%); }
     .leave-admin-dialog { background: #fff; border: 0; border-radius: 1rem; box-shadow: 0 28px 90px rgb(17 28 50 / 28%); color: inherit; margin: auto; max-height: calc(100dvh - 2rem); max-width: none; overflow: auto; padding: 0; scrollbar-color: #c2cada #fff; scrollbar-width: thin; width: min(1040px, calc(100vw - 2rem)); }
     .leave-admin-dialog::backdrop { backdrop-filter: blur(3px); background: rgb(17 28 50 / 52%); }
@@ -723,6 +732,7 @@ interface CalendarCell {
 export class LeavesComponent implements OnInit {
   @ViewChild('requestDialog') private requestDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('adminDialog') private adminDialog?: ElementRef<HTMLDialogElement>;
+  @ViewChild('calendarDialog') private calendarDialog?: ElementRef<HTMLDialogElement>;
 
   private readonly api = inject(LeavesApiService);
   readonly auth = inject(AuthService);
@@ -827,6 +837,23 @@ export class LeavesComponent implements OnInit {
     this.adminTab.set(tab);
     const dialog = this.adminDialog?.nativeElement;
     if (dialog && !dialog.open) dialog.showModal();
+  }
+
+  /** Le calendrier s'ouvre à la demande, dans une fenêtre. */
+  openCalendarDialog(): void {
+    const dialog = this.calendarDialog?.nativeElement;
+    if (dialog && !dialog.open) dialog.showModal();
+  }
+
+  closeCalendarDialog(): void {
+    const dialog = this.calendarDialog?.nativeElement;
+    if (dialog?.open) dialog.close();
+  }
+
+  onCalendarDialogBackdropClick(event: MouseEvent): void {
+    if (event.target === this.calendarDialog?.nativeElement) {
+      this.closeCalendarDialog();
+    }
   }
 
   closeAdminDialog(): void {

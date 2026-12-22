@@ -22,6 +22,9 @@ import {
   ProjectsApiService,
   ProjectStatus,
   AppliedProjectRules,
+  DEFAULT_TASK_ASSIGNERS,
+  TASK_ASSIGNER_OPTIONS,
+  TaskAssignerRole,
 } from '../../../core/projects/projects-api.service';
 import { apiErrorMessage } from '../../../core/http-error';
 import { ProjectTasksDialogComponent } from '../tasks/project-tasks-dialog.component';
@@ -42,8 +45,19 @@ interface ProjectForm {
   teamId: string;
   scrumMasterId: string;
   productOwnerId: string;
-  team: { employeeId: string; role: ProjectRole }[];
+  /** choice : « q:<id> » pour une spécialité (qualification), sinon un rôle du projet. */
+  team: { employeeId: string; choice: string }[];
+  /** Qui crée et assigne les tâches (pré-rempli par la règle de l'entreprise). */
+  taskAssignerRoles: TaskAssignerRole[];
 }
+
+/** Options du champ « Rôle » d'une ligne Membre, groupées par poste. */
+interface RoleGroup {
+  label: string;
+  options: { value: string; label: string }[];
+}
+
+const SPECIALTY_PREFIX = 'q:';
 
 function emptyForm(): ProjectForm {
   const today = new Date().toISOString().slice(0, 10);
@@ -61,6 +75,7 @@ function emptyForm(): ProjectForm {
     scrumMasterId: '',
     productOwnerId: '',
     team: [],
+    taskAssignerRoles: [...DEFAULT_TASK_ASSIGNERS],
   };
 }
 
@@ -87,6 +102,7 @@ export class ProjectListComponent implements OnInit {
     maxScrumMasters: 1,
     maxProductOwners: 1,
     allowMultipleRoles: false,
+    taskAssignerRoles: [...DEFAULT_TASK_ASSIGNERS],
     source: 'default',
   });
 
@@ -99,6 +115,44 @@ export class ProjectListComponent implements OnInit {
       ...(rules.maxProductOwners > 1 ? (['PRODUCT_OWNER'] as ProjectRole[]) : []),
     ];
   });
+
+  /**
+   * Choix du rôle d'un membre : uniquement les spécialités choisies dans sa fiche employé,
+   * plus Scrum Master / Product Owner si l'entreprise en autorise plusieurs.
+   * Sans spécialité, les rôles génériques Développeur / Testeur restent proposés.
+   */
+  memberRoleGroups(member: ProjectForm['team'][number]): RoleGroup[] {
+    if (!member.employeeId) return [];
+    const labels = new Map((this.options()?.qualifications ?? []).map((item) => [item.id, item.label]));
+    const employee = this.options()?.employees.find((item) => item.id === member.employeeId);
+    const ids = [
+      ...new Set([
+        ...(employee?.qualificationId ? [employee.qualificationId] : []),
+        ...(employee?.qualificationLinks ?? []).map((link) => link.qualificationId),
+      ]),
+    ];
+    const specialties = ids
+      .filter((id) => labels.has(id))
+      .map((id) => ({ value: SPECIALTY_PREFIX + id, label: labels.get(id)! }));
+    // Projet existant : garder le rôle déjà enregistré même s'il n'est plus dans la fiche.
+    if (member.choice.startsWith(SPECIALTY_PREFIX) && !specialties.some((item) => item.value === member.choice)) {
+      const id = member.choice.slice(SPECIALTY_PREFIX.length);
+      specialties.push({ value: member.choice, label: labels.get(id) ?? 'Spécialité actuelle' });
+    }
+    // Sans spécialité : rôles génériques ; un rôle générique déjà enregistré reste proposé.
+    const generic: ProjectRole[] = specialties.length ? [] : [...this.teamRoles];
+    if (member.choice && !member.choice.startsWith(SPECIALTY_PREFIX)) {
+      generic.push(member.choice as ProjectRole);
+    }
+    const scrum = this.memberRoles().filter((role) => role === 'SCRUM_MASTER' || role === 'PRODUCT_OWNER');
+    const projectRoles = [...new Set([...generic, ...scrum])];
+    return [
+      ...(specialties.length ? [{ label: 'Ses spécialités du poste', options: specialties }] : []),
+      ...(projectRoles.length
+        ? [{ label: 'Rôles du projet', options: projectRoles.map((role) => ({ value: role, label: this.roleLabels[role] })) }]
+        : []),
+    ];
+  }
 
   readonly rulesSummary = computed(() => {
     const rules = this.rules();
@@ -257,7 +311,13 @@ export class ProjectListComponent implements OnInit {
   private loadRules(companyId: string): void {
     if (!companyId) return;
     this.api.rules(companyId).subscribe({
-      next: (rules) => this.rules.set(rules),
+      next: (rules) => {
+        this.rules.set(rules);
+        // Nouveau projet : « Qui assigne les tâches » suit la règle de l'entreprise tant qu'on n'y a pas touché.
+        if (!this.editingId() && !this.assignersEdited) {
+          this.form.taskAssignerRoles = [...(rules.taskAssignerRoles?.length ? rules.taskAssignerRoles : DEFAULT_TASK_ASSIGNERS)];
+        }
+      },
       error: () => undefined,
     });
   }
@@ -311,16 +371,60 @@ export class ProjectListComponent implements OnInit {
   }
 
   addTeamMember(): void {
-    this.form.team = [...this.form.team, { employeeId: '', role: 'DEVELOPER' }];
+    this.form.team = [...this.form.team, { employeeId: '', choice: '' }];
+  }
+
+  /** Qualification principale de l'employé (fiche employé), proposée comme rôle par défaut. */
+  ownSpecialty(employeeId: string): string {
+    const id = this.options()?.employees.find((employee) => employee.id === employeeId)?.qualificationId;
+    return id ? SPECIALTY_PREFIX + id : '';
+  }
+
+  /** Nouvel employé sur la ligne : son rôle part de sa qualification, modifiable selon le besoin du projet. */
+  onMemberEmployeeChange(member: ProjectForm['team'][number]): void {
+    // Nouveau membre : on repart de sa spécialité principale (ou d'aucun rôle s'il n'en a pas).
+    member.choice = this.ownSpecialty(member.employeeId) || (member.employeeId ? '' : member.choice);
+    const options = this.memberRoleGroups(member).flatMap((group) => group.options);
+    if (!member.choice && options.length === 1) member.choice = options[0].value;
   }
 
   removeTeamMember(index: number): void {
     this.form.team = this.form.team.filter((_, position) => position !== index);
   }
 
+  readonly taskAssignerOptions = TASK_ASSIGNER_OPTIONS;
+  /** L'utilisateur a modifié « Qui assigne les tâches » : la règle de l'entreprise ne l'écrase plus. */
+  private assignersEdited = false;
+
+  toggleAssigner(role: TaskAssignerRole, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    const current = this.form.taskAssignerRoles;
+    this.form.taskAssignerRoles = checked ? [...new Set([...current, role])] : current.filter((item) => item !== role);
+    this.assignersEdited = true;
+  }
+
+  /** Revenir à la règle de l'entreprise. */
+  resetAssigners(): void {
+    const rules = this.rules().taskAssignerRoles;
+    this.form.taskAssignerRoles = [...(rules?.length ? rules : DEFAULT_TASK_ASSIGNERS)];
+    this.assignersEdited = false;
+  }
+
+  assignersFollowRule(): boolean {
+    const rule = [...(this.rules().taskAssignerRoles?.length ? this.rules().taskAssignerRoles : DEFAULT_TASK_ASSIGNERS)].sort();
+    return rule.join() === [...this.form.taskAssignerRoles].sort().join();
+  }
+
   openCreate(): void {
+    this.assignersEdited = false;
     this.form = emptyForm();
-    this.rules.set({ maxScrumMasters: 1, maxProductOwners: 1, allowMultipleRoles: false, source: 'default' });
+    this.rules.set({
+      maxScrumMasters: 1,
+      maxProductOwners: 1,
+      allowMultipleRoles: false,
+      taskAssignerRoles: [...DEFAULT_TASK_ASSIGNERS],
+      source: 'default',
+    });
     this.editingId.set(null);
     this.openFormDialog();
   }
@@ -337,6 +441,7 @@ export class ProjectListComponent implements OnInit {
       startDate: project.startDate.slice(0, 10),
       endDate: project.endDate.slice(0, 10),
       sprintDurationWeeks: project.sprintDurationWeeks,
+      taskAssignerRoles: [...(project.taskAssignerRoles?.length ? project.taskAssignerRoles : DEFAULT_TASK_ASSIGNERS)],
       companyId: project.company?.id ?? '',
       branchId: project.branch?.id ?? '',
       departmentId: project.department?.id ?? '',
@@ -350,7 +455,10 @@ export class ProjectListComponent implements OnInit {
             !(item.role === 'SCRUM_MASTER' && item.employee.id === scrumMasterId) &&
             !(item.role === 'PRODUCT_OWNER' && item.employee.id === productOwnerId),
         )
-        .map((item) => ({ employeeId: item.employee.id, role: item.role })),
+        .map((item) => ({
+          employeeId: item.employee.id,
+          choice: item.qualification ? SPECIALTY_PREFIX + item.qualification.id : item.role,
+        })),
     };
     this.editingId.set(project.id);
     this.openFormDialog();
@@ -466,10 +574,22 @@ export class ProjectListComponent implements OnInit {
       this.dialogError.set('Choisissez un employé pour chaque membre ou retirez la ligne vide.');
       return null;
     }
+    if (!form.taskAssignerRoles.length) {
+      this.dialogError.set('Choisissez au moins un rôle dans « Qui assigne les tâches ».');
+      return null;
+    }
+    if (form.team.some((item) => !item.choice)) {
+      this.dialogError.set('Choisissez le rôle de chaque membre.');
+      return null;
+    }
     const members: ProjectPayload['members'] = [
       ...(form.scrumMasterId ? [{ employeeId: form.scrumMasterId, role: 'SCRUM_MASTER' as const }] : []),
       ...(form.productOwnerId ? [{ employeeId: form.productOwnerId, role: 'PRODUCT_OWNER' as const }] : []),
-      ...form.team,
+      ...form.team.map(({ employeeId, choice }) =>
+        choice.startsWith(SPECIALTY_PREFIX)
+          ? { employeeId, role: 'DEVELOPER' as const, qualificationId: choice.slice(SPECIALTY_PREFIX.length) }
+          : { employeeId, role: choice as ProjectRole },
+      ),
     ];
     return {
       name: form.name.trim(),
@@ -478,6 +598,7 @@ export class ProjectListComponent implements OnInit {
       startDate: form.startDate,
       endDate: form.endDate,
       sprintDurationWeeks: Number(form.sprintDurationWeeks),
+      taskAssignerRoles: form.taskAssignerRoles,
       companyId: form.companyId,
       branchId: form.branchId || null,
       departmentId: form.departmentId || null,

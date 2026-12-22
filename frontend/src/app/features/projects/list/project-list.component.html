@@ -256,11 +256,14 @@
       </label>
 
       <div class="span-2 team-list">
+        @if (form.team.length) {
+          <p class="scope-hint">Le rôle d’un membre se choisit parmi les spécialités cochées dans sa fiche employé (étape Poste).</p>
+        }
         @for (member of form.team; track $index; let index = $index) {
           <div class="team-row">
             <label class="field">
               <span>Membre {{ index + 1 }}</span>
-              <select [name]="'member-' + index" [(ngModel)]="member.employeeId">
+              <select [name]="'member-' + index" [(ngModel)]="member.employeeId" (ngModelChange)="onMemberEmployeeChange(member)">
                 <option value="">Choisir un employé…</option>
                 @for (employee of availableEmployees(member.employeeId); track employee.id) {
                   <option [value]="employee.id">{{ employeeLabel(employee) }}</option>
@@ -268,10 +271,15 @@
               </select>
             </label>
             <label class="field">
-              <span>Rôle</span>
-              <select [name]="'member-role-' + index" [(ngModel)]="member.role">
-                @for (role of memberRoles(); track role) {
-                  <option [value]="role">{{ roleLabels[role] }}</option>
+              <span>Rôle dans le projet</span>
+              <select [name]="'member-role-' + index" [(ngModel)]="member.choice">
+                <option value="">{{ member.employeeId ? 'Choisir un rôle…' : 'Choisissez d’abord l’employé' }}</option>
+                @for (group of memberRoleGroups(member); track group.label) {
+                  <optgroup [label]="group.label">
+                    @for (option of group.options; track option.value) {
+                      <option [value]="option.value">{{ option.label }}</option>
+                    }
+                  </optgroup>
                 }
               </select>
             </label>
@@ -285,6 +293,24 @@
           Ajouter un membre
         </button>
       </div>
+
+      <fieldset class="span-2 assigners-field">
+        <legend>Qui assigne les tâches de ce projet ?</legend>
+        <p class="scope-hint">
+          {{ assignersFollowRule() ? (rules().source === 'company' ? 'Règle de l’entreprise' : 'Règle générale') + ' (Configuration › Projets), modifiable pour ce projet.' : 'Choix propre à ce projet.' }}
+          @if (!assignersFollowRule() && form.companyId) {
+            <button class="link-button" type="button" (click)="resetAssigners()">Revenir à la règle</button>
+          }
+        </p>
+        <div class="assigner-options">
+          @for (option of taskAssignerOptions; track option.value) {
+            <label class="assigner-option" [class.is-checked]="form.taskAssignerRoles.includes(option.value)">
+              <input type="checkbox" [checked]="form.taskAssignerRoles.includes(option.value)" (change)="toggleAssigner(option.value, $event)" />
+              <span><strong>{{ option.label }}</strong><small>{{ option.hint }}</small></span>
+            </label>
+          }
+        </div>
+      </fieldset>
     </div>
 
     <footer class="dialog-footer">

@@ -3,6 +3,10 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { apiErrorMessage } from '../../../core/http-error';
 import {
+  DEFAULT_TASK_ASSIGNERS,
+  TASK_ASSIGNER_OPTIONS,
+  TaskAssignerRole,
+  taskAssignersLabel,
   ProjectRules,
   ProjectRulesOverview,
   ProjectsApiService,
@@ -84,6 +88,7 @@ import {
                 <div class="rule-chips">
                   <span class="rule-chip">{{ (draft ?? general).maxScrumMasters }} SM</span>
                   <span class="rule-chip">{{ (draft ?? general).maxProductOwners }} PO</span>
+                  <span class="rule-chip">Tâches : {{ assignersLabel(draft ?? general) }}</span>
                   <span class="rule-chip" [class.is-on]="(draft ?? general).allowMultipleRoles">
                     {{ (draft ?? general).allowMultipleRoles ? 'Cumul autorisé' : 'Un rôle par personne' }}
                   </span>
@@ -146,6 +151,21 @@ import {
           </span>
           <input class="switch" type="checkbox" role="switch" [(ngModel)]="rules.allowMultipleRoles" [ngModelOptions]="{ standalone: true }" />
         </label>
+        <div class="rule-tile assigners-tile">
+          <span class="rule-icon icon-task" aria-hidden="true">✓</span>
+          <div class="rule-text">
+            <strong>Qui assigne les tâches</strong>
+            <small>Valeur proposée à la création d’un projet ; modifiable projet par projet.</small>
+          </div>
+          <div class="assigner-chips" role="group" aria-label="Qui assigne les tâches">
+            @for (option of assignerOptions; track option.value) {
+              <label class="assigner-chip" [class.is-on]="hasAssigner(rules, option.value)">
+                <input type="checkbox" [checked]="hasAssigner(rules, option.value)" (change)="toggleAssigner(rules, option.value, $event)" />
+                {{ option.label }}
+              </label>
+            }
+          </div>
+        </div>
       </div>
     </ng-template>
   `,
@@ -159,7 +179,34 @@ export class ProjectRulesComponent implements OnInit {
   readonly saving = signal(false);
   readonly error = signal('');
   readonly success = signal('');
-  general: ProjectRules = { maxScrumMasters: 1, maxProductOwners: 1, allowMultipleRoles: false };
+  general: ProjectRules = {
+    maxScrumMasters: 1,
+    maxProductOwners: 1,
+    allowMultipleRoles: false,
+    taskAssignerRoles: [...DEFAULT_TASK_ASSIGNERS],
+  };
+  readonly assignerOptions = TASK_ASSIGNER_OPTIONS;
+
+  hasAssigner(rules: ProjectRules, role: TaskAssignerRole): boolean {
+    return (rules.taskAssignerRoles?.length ? rules.taskAssignerRoles : DEFAULT_TASK_ASSIGNERS).includes(role);
+  }
+
+  toggleAssigner(rules: ProjectRules, role: TaskAssignerRole, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    const current = rules.taskAssignerRoles?.length ? rules.taskAssignerRoles : [...DEFAULT_TASK_ASSIGNERS];
+    const next = checked ? [...new Set([...current, role])] : current.filter((item) => item !== role);
+    if (!next.length) {
+      // Il faut au moins un rôle : on garde la case cochée.
+      (event.target as HTMLInputElement).checked = true;
+      this.error.set('Gardez au moins un rôle qui assigne les tâches.');
+      return;
+    }
+    rules.taskAssignerRoles = next;
+  }
+
+  assignersLabel(rules: ProjectRules): string {
+    return taskAssignersLabel(rules.taskAssignerRoles);
+  }
 
   readonly generalCount = computed(
     () => (this.overview()?.companies ?? []).filter((company) => !this.drafts()[company.id]).length,
@@ -197,7 +244,7 @@ export class ProjectRulesComponent implements OnInit {
     const sm = rules.maxScrumMasters > 1 ? `jusqu’à ${rules.maxScrumMasters} Scrum Masters` : '1 Scrum Master';
     const po = rules.maxProductOwners > 1 ? `jusqu’à ${rules.maxProductOwners} Product Owners` : '1 Product Owner';
     const mix = rules.allowMultipleRoles ? 'une personne peut cumuler plusieurs rôles' : 'un seul rôle par personne';
-    return `Chaque projet : ${sm}, ${po} ; ${mix}.`;
+    return `Chaque projet : ${sm}, ${po} ; ${mix} ; tâches assignées par ${taskAssignersLabel(rules.taskAssignerRoles)}.`;
   }
 
   customize(companyId: string): void {
@@ -211,6 +258,7 @@ export class ProjectRulesComponent implements OnInit {
       maxScrumMasters: Math.min(20, Math.max(1, Math.round(Number(rules.maxScrumMasters) || 1))),
       maxProductOwners: Math.min(20, Math.max(1, Math.round(Number(rules.maxProductOwners) || 1))),
       allowMultipleRoles: !!rules.allowMultipleRoles,
+      taskAssignerRoles: rules.taskAssignerRoles?.length ? rules.taskAssignerRoles : [...DEFAULT_TASK_ASSIGNERS],
       ...(companyId ? { companyId } : {}),
     };
     this.saving.set(true);

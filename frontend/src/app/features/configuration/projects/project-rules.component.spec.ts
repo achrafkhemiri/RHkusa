@@ -49,6 +49,7 @@ describe('ProjectRulesComponent', () => {
       maxScrumMasters: 1,
       maxProductOwners: 1,
       allowMultipleRoles: true,
+      taskAssignerRoles: ['SCRUM_MASTER', 'PRODUCT_OWNER'],
       companyId: 'start',
     });
   });

@@ -135,51 +135,53 @@ enum ProjectTaskPriority {
 }
 
 model User {
-  id                     String              @id @default(uuid()) @map("_id")
-  email                  String              @unique
+  id                          String               @id @default(uuid()) @map("_id")
+  email                       String               @unique
   // Nom d'utilisateur de connexion (généré à partir du nom et du prénom pour un employé)
-  username               String              @unique
-  passwordHash           String
+  username                    String               @unique
+  passwordHash                String
   // Vrai tant que l'utilisateur n'a pas remplacé le mot de passe initial
-  mustChangePassword     Boolean             @default(false)
-  status                 UserStatus          @default(ACTIVE)
-  roles                  UserRole[]
-  employee               Employee?
-  refreshTokens          RefreshToken[]
-  reviewedLeaveRequests  LeaveRequest[]      @relation("LeaveRequestReviewer")
+  mustChangePassword          Boolean              @default(false)
+  status                      UserStatus           @default(ACTIVE)
+  roles                       UserRole[]
+  employee                    Employee?
+  refreshTokens               RefreshToken[]
+  reviewedLeaveRequests       LeaveRequest[]       @relation("LeaveRequestReviewer")
   reviewedCertificateRequests CertificateRequest[] @relation("CertificateRequestReviewer")
-  notifications          Notification[]
-  uploadedDocuments      EmployeeDocument[]  @relation("EmployeeDocumentUploader")
-  employeeHistoryEvents  EmployeeHistory[]   @relation("EmployeeHistoryActor")
-  createdSalarySettings  SalarySetting[]     @relation("SalarySettingCreator")
-  createdPayrollPeriods  PayrollPeriod[]     @relation("PayrollPeriodCreator")
-  validatedPayrolls      PayrollPeriod[]     @relation("PayrollPeriodValidator")
-  createdPayrollItems    PayrollItem[]       @relation("PayrollItemCreator")
-  createdJournalEntries  JournalEntry[]      @relation("JournalEntryCreator")
-  postedJournalEntries   JournalEntry[]      @relation("JournalEntryPoster")
-  createdMovements       FinancialMovement[]
-  createdLegalRecords    LegalRecord[]       @relation("LegalRecordCreator")
-  uploadedLegalDocuments LegalDocument[]     @relation("LegalDocumentUploader")
-  createdLegalDeadlines  LegalDeadline[]     @relation("LegalDeadlineCreator")
-  createdProjects        Project[]           @relation("ProjectCreator")
-  createdProjectTasks    ProjectTask[]       @relation("ProjectTaskCreator")
-  createdCourses         Course[]            @relation("CourseCreator")
-  courseAudiences        CourseAudience[]
-  courseEnrollments      CourseEnrollment[]
-  courseRequests         CourseRequest[]     @relation("CourseRequester")
-  reviewedCourseRequests CourseRequest[]     @relation("CourseRequestReviewer")
-  createdAt              DateTime            @default(now())
-  updatedAt              DateTime            @updatedAt
+  notifications               Notification[]
+  uploadedDocuments           EmployeeDocument[]   @relation("EmployeeDocumentUploader")
+  employeeHistoryEvents       EmployeeHistory[]    @relation("EmployeeHistoryActor")
+  createdSalarySettings       SalarySetting[]      @relation("SalarySettingCreator")
+  createdPayrollPeriods       PayrollPeriod[]      @relation("PayrollPeriodCreator")
+  validatedPayrolls           PayrollPeriod[]      @relation("PayrollPeriodValidator")
+  createdPayrollItems         PayrollItem[]        @relation("PayrollItemCreator")
+  createdJournalEntries       JournalEntry[]       @relation("JournalEntryCreator")
+  postedJournalEntries        JournalEntry[]       @relation("JournalEntryPoster")
+  createdMovements            FinancialMovement[]
+  createdLegalRecords         LegalRecord[]        @relation("LegalRecordCreator")
+  uploadedLegalDocuments      LegalDocument[]      @relation("LegalDocumentUploader")
+  createdLegalDeadlines       LegalDeadline[]      @relation("LegalDeadlineCreator")
+  createdProjects             Project[]            @relation("ProjectCreator")
+  createdProjectTasks         ProjectTask[]        @relation("ProjectTaskCreator")
+  createdCourses              Course[]             @relation("CourseCreator")
+  courseAudiences             CourseAudience[]
+  courseEnrollments           CourseEnrollment[]
+  courseRequests              CourseRequest[]      @relation("CourseRequester")
+  reviewedCourseRequests      CourseRequest[]      @relation("CourseRequestReviewer")
+  createdAt                   DateTime             @default(now())
+  updatedAt                   DateTime             @updatedAt
 }
 
 model Role {
-  id          String           @id @default(uuid()) @map("_id")
-  code        String           @unique
-  name        String
-  users       UserRole[]
-  permissions RolePermission[]
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id             String           @id @default(uuid()) @map("_id")
+  code           String           @unique
+  name           String
+  users          UserRole[]
+  permissions    RolePermission[]
+  // Spécialités proposées pour ce poste dans la fiche employé
+  qualifications Qualification[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 }
 
 model Permission {
@@ -212,59 +214,61 @@ model RolePermission {
 }
 
 model Employee {
-  id                 String                  @id @default(uuid()) @map("_id")
-  employeeNumber     String                  @unique
+  id                  String                  @id @default(uuid()) @map("_id")
+  employeeNumber      String                  @unique
   // ── Informations personnelles ──
-  firstName          String
-  lastName           String
-  birthDate          DateTime?
-  cin                String?
-  email              String?
-  phone              String?
-  address            String?
-  status             EmployeeStatus          @default(ACTIVE)
+  firstName           String
+  lastName            String
+  birthDate           DateTime?
+  cin                 String?
+  email               String?
+  phone               String?
+  address             String?
+  status              EmployeeStatus          @default(ACTIVE)
   // ── Formation ──
-  degreeLevelId      String?
-  degreeNameId       String?
-  institutionId      String?
+  degreeLevelId       String?
+  degreeNameId        String?
+  institutionId       String?
   // ── Compétences ──
-  skillDomainId      String?
+  skillDomainId       String?
   // ── Informations professionnelles ──
-  hiredAt            DateTime?
-  experienceId       String?
-  contractTypeId     String?
-  qualificationId    String?
-  userId             String?                 @unique
+  hiredAt             DateTime?
+  experienceId        String?
+  contractTypeId      String?
+  qualificationId     String?
+  userId              String?                 @unique
   // ── Affectation : entreprise > branche (facultative) > département > équipe ──
-  companyId          String?
-  branchId           String?
-  departmentId       String?
-  teamId             String?
-  user               User?                   @relation(fields: [userId], references: [id])
-  degreeLevel        DegreeLevel?            @relation(fields: [degreeLevelId], references: [id])
-  degreeName         DegreeName?             @relation(fields: [degreeNameId], references: [id])
-  institution        Institution?            @relation(fields: [institutionId], references: [id])
-  skillDomain        SkillDomain?            @relation(fields: [skillDomainId], references: [id])
-  experience         Experience?             @relation(fields: [experienceId], references: [id])
-  contractType       ContractType?           @relation(fields: [contractTypeId], references: [id])
-  qualification      Qualification?          @relation(fields: [qualificationId], references: [id])
-  company            Company?                @relation(fields: [companyId], references: [id])
-  branch             Branch?                 @relation(fields: [branchId], references: [id])
-  department         Department?             @relation(fields: [departmentId], references: [id])
-  team               Team?                   @relation(fields: [teamId], references: [id])
-  skillCategories    EmployeeSkillCategory[]
-  leaveRequests      LeaveRequest[]
+  companyId           String?
+  branchId            String?
+  departmentId        String?
+  teamId              String?
+  user                User?                   @relation(fields: [userId], references: [id])
+  degreeLevel         DegreeLevel?            @relation(fields: [degreeLevelId], references: [id])
+  degreeName          DegreeName?             @relation(fields: [degreeNameId], references: [id])
+  institution         Institution?            @relation(fields: [institutionId], references: [id])
+  skillDomain         SkillDomain?            @relation(fields: [skillDomainId], references: [id])
+  experience          Experience?             @relation(fields: [experienceId], references: [id])
+  contractType        ContractType?           @relation(fields: [contractTypeId], references: [id])
+  qualification       Qualification?          @relation(fields: [qualificationId], references: [id])
+  company             Company?                @relation(fields: [companyId], references: [id])
+  branch              Branch?                 @relation(fields: [branchId], references: [id])
+  department          Department?             @relation(fields: [departmentId], references: [id])
+  team                Team?                   @relation(fields: [teamId], references: [id])
+  skillCategories     EmployeeSkillCategory[]
+  // Spécialités du poste (plusieurs possibles) ; qualificationId garde la première (principale).
+  qualificationLinks  EmployeeQualification[]
+  leaveRequests       LeaveRequest[]
   certificateRequests CertificateRequest[]
-  leaveBalances      LeaveBalance[]
-  contracts          EmploymentContract[]
-  documents          EmployeeDocument[]
-  history            EmployeeHistory[]
-  salarySettings     SalarySetting[]
-  payrollEntries     PayrollEntry[]
-  projectMemberships ProjectMember[]
-  assignedTasks      ProjectTask[]
-  createdAt          DateTime                @default(now())
-  updatedAt          DateTime                @updatedAt
+  leaveBalances       LeaveBalance[]
+  contracts           EmploymentContract[]
+  documents           EmployeeDocument[]
+  history             EmployeeHistory[]
+  salarySettings      SalarySetting[]
+  payrollEntries      PayrollEntry[]
+  projectMemberships  ProjectMember[]
+  assignedTasks       ProjectTask[]
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
 }
 
 model Company {
@@ -333,6 +337,18 @@ model EmployeeSkillCategory {
 
   @@unique([employeeId, skillCategoryId])
   @@index([skillCategoryId])
+}
+
+/// Spécialités du poste d'un employé (choix multiple).
+model EmployeeQualification {
+  id              String        @id @default(uuid()) @map("_id")
+  employeeId      String
+  qualificationId String
+  employee        Employee      @relation(fields: [employeeId], references: [id])
+  qualification   Qualification @relation(fields: [qualificationId], references: [id])
+
+  @@unique([employeeId, qualificationId])
+  @@index([qualificationId])
 }
 
 // Niveau d'études (Bac, Licence, Master, Ingénieur, Doctorat...)
@@ -408,14 +424,19 @@ model ContractType {
   updatedAt DateTime   @updatedAt
 }
 
-// Qualification professionnelle (Technicien, Cadre...)
+// Qualification / spécialité d'un poste (ex. poste « Développeur » : Développeur Front-End, Full-Stack…).
+// roleId absent = spécialité commune à tous les postes.
 model Qualification {
-  id        String     @id @default(uuid()) @map("_id")
-  label     String     @unique
-  isActive  Boolean    @default(true)
-  employees Employee[]
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  id             String                  @id @default(uuid()) @map("_id")
+  label          String                  @unique
+  isActive       Boolean                 @default(true)
+  roleId         String?
+  role           Role?                   @relation(fields: [roleId], references: [id])
+  employees      Employee[]
+  employeeLinks  EmployeeQualification[]
+  projectMembers ProjectMember[]
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
 }
 
 model Team {
@@ -491,27 +512,27 @@ model LeaveBalance {
 }
 
 model LeaveRequest {
-  id            String             @id @default(uuid()) @map("_id")
-  employeeId    String
-  leaveTypeId   String
-  startDate     DateTime
-  endDate       DateTime
-  requestedDays Int
+  id              String             @id @default(uuid()) @map("_id")
+  employeeId      String
+  leaveTypeId     String
+  startDate       DateTime
+  endDate         DateTime
+  requestedDays   Int
   // Jours au-delà du solde disponible à la demande : envoyée aux valideurs avec une alerte
-  overBalanceDays Float            @default(0)
-  reason        String
-  status        LeaveRequestStatus @default(PENDING)
-  reviewerId    String?
-  reviewerNote  String?
-  reviewedAt    DateTime?
+  overBalanceDays Float              @default(0)
+  reason          String
+  status          LeaveRequestStatus @default(PENDING)
+  reviewerId      String?
+  reviewerNote    String?
+  reviewedAt      DateTime?
   // Circuit de validation figé à la création (vide = ancienne demande, validée par les RH)
-  approvalSteps ApprovalStep[]
-  currentStep   Int                @default(0)
-  employee      Employee           @relation(fields: [employeeId], references: [id])
-  leaveType     LeaveType          @relation(fields: [leaveTypeId], references: [id])
-  reviewer      User?              @relation("LeaveRequestReviewer", fields: [reviewerId], references: [id])
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
+  approvalSteps   ApprovalStep[]
+  currentStep     Int                @default(0)
+  employee        Employee           @relation(fields: [employeeId], references: [id])
+  leaveType       LeaveType          @relation(fields: [leaveTypeId], references: [id])
+  reviewer        User?              @relation("LeaveRequestReviewer", fields: [reviewerId], references: [id])
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
 
   @@index([employeeId, startDate, endDate])
   @@index([status, startDate])
@@ -579,17 +600,17 @@ model Notification {
 }
 
 model CertificateTemplate {
-  id          String   @id @default(uuid()) @map("_id")
-  code        String   @unique
+  id          String               @id @default(uuid()) @map("_id")
+  code        String               @unique
   name        String
   description String?
   body        String
-  isActive    Boolean  @default(true)
+  isActive    Boolean              @default(true)
   createdById String?
   updatedById String?
   requests    CertificateRequest[]
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
 }
 
 enum CertificateRequestStatus {
@@ -834,6 +855,9 @@ model Project {
   endDate             DateTime
   // Durée d'un sprint en semaines
   sprintDurationWeeks Int             @default(2)
+  // Rôles qui créent et assignent les tâches de ce projet (défaut : règle de l'entreprise).
+  // Vide = Scrum Master et Product Owner.
+  taskAssignerRoles   String[]
   isArchived          Boolean         @default(false)
   archivedReason      String?
   archivedAt          DateTime?
@@ -881,16 +905,20 @@ model ProjectTask {
 
 // Un employé dans un projet, avec son rôle (un seul Scrum Master et un seul Product Owner par projet)
 model ProjectMember {
-  id         String      @id @default(uuid()) @map("_id")
-  projectId  String
-  employeeId String
-  role       ProjectRole
-  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  employee   Employee    @relation(fields: [employeeId], references: [id])
-  createdAt  DateTime    @default(now())
+  id              String         @id @default(uuid()) @map("_id")
+  projectId       String
+  employeeId      String
+  role            ProjectRole
+  // Spécialité tenue dans ce projet (issue des qualifications) : précise le rôle d'un membre de l'équipe.
+  qualificationId String?
+  project         Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employee        Employee       @relation(fields: [employeeId], references: [id])
+  qualification   Qualification? @relation(fields: [qualificationId], references: [id])
+  createdAt       DateTime       @default(now())
 
-  // Une ligne par rôle : un employé peut cumuler plusieurs rôles si la règle de son entreprise le permet.
-  @@unique([projectId, employeeId, role])
+  // Une ligne par rôle : un employé peut cumuler plusieurs rôles si la règle de son entreprise le permet
+  // (doublons refusés par le service).
+  @@index([projectId, employeeId])
   @@index([employeeId])
 }
 
@@ -902,6 +930,9 @@ model ProjectRules {
   maxScrumMasters    Int      @default(1)
   maxProductOwners   Int      @default(1)
   allowMultipleRoles Boolean  @default(false)
+  // Rôles qui créent et assignent les tâches par défaut : SCRUM_MASTER, PRODUCT_OWNER, MEMBER (tous les membres).
+  // Vide = Scrum Master et Product Owner.
+  taskAssignerRoles  String[]
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

@@ -1,11 +1,19 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectRulesDto } from './dto/project-rules.dto';
+import {
+  DEFAULT_TASK_ASSIGNERS,
+  TaskAssignerRole,
+  taskAssigners,
+} from './task-assigners';
+
+export * from './task-assigners';
 
 export interface ProjectRuleValues {
   maxScrumMasters: number;
   maxProductOwners: number;
   allowMultipleRoles: boolean;
+  taskAssignerRoles: TaskAssignerRole[];
 }
 
 /** Règle par défaut, comme avant le paramétrage : un SM, un PO, un rôle par personne. */
@@ -13,6 +21,7 @@ export const DEFAULT_PROJECT_RULES: ProjectRuleValues = {
   maxScrumMasters: 1,
   maxProductOwners: 1,
   allowMultipleRoles: false,
+  taskAssignerRoles: DEFAULT_TASK_ASSIGNERS,
 };
 
 const GENERAL = { OR: [{ companyId: null }, { companyId: { isSet: false } }] };
@@ -71,6 +80,7 @@ export class ProjectRulesService {
       maxScrumMasters: dto.maxScrumMasters,
       maxProductOwners: dto.maxProductOwners,
       allowMultipleRoles: dto.allowMultipleRoles,
+      taskAssignerRoles: taskAssigners(dto.taskAssignerRoles),
     };
     if (dto.companyId) {
       const company = await this.prisma.company.findUnique({
@@ -99,11 +109,16 @@ export class ProjectRulesService {
     return this.forCompany(companyId);
   }
 
-  private values(rules: ProjectRuleValues): ProjectRuleValues {
+  private values(
+    rules: Omit<ProjectRuleValues, 'taskAssignerRoles'> & {
+      taskAssignerRoles?: string[] | null;
+    },
+  ): ProjectRuleValues {
     return {
       maxScrumMasters: rules.maxScrumMasters,
       maxProductOwners: rules.maxProductOwners,
       allowMultipleRoles: rules.allowMultipleRoles,
+      taskAssignerRoles: taskAssigners(rules.taskAssignerRoles),
     };
   }
 }

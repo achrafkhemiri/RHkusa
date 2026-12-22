@@ -62,8 +62,7 @@ type ReferenceControl =
   | 'skillDomainId'
   | 'skillCategoryIds'
   | 'experienceId'
-  | 'contractTypeId'
-  | 'qualificationId';
+  | 'contractTypeId';
 
 interface ReferenceField {
   control: Exclude<ReferenceControl, 'skillCategoryIds' | 'skillDomainId'>;
@@ -76,7 +75,7 @@ interface ReferenceField {
 type EmployeeFormControlName =
   | 'lastName' | 'firstName' | 'username' | 'birthDate' | 'cin' | 'address' | 'email' | 'phone'
   | 'degreeLevelId' | 'degreeNameId' | 'institutionId' | 'roleId' | 'skillDomainId' | 'skillCategoryIds'
-  | 'hiredAt' | 'experienceId' | 'contractTypeId' | 'qualificationId'
+  | 'hiredAt' | 'experienceId' | 'contractTypeId' | 'qualificationIds'
   | 'companyId' | 'branchId' | 'departmentId' | 'teamId' | 'status';
 
 interface FormStep {
@@ -92,8 +91,71 @@ const REFERENCE_KIND_LABELS: Record<ReferenceKind, string> = {
   skillCategories: 'Spécialité du domaine',
   experiences: 'Expérience',
   contractTypes: 'Type de contrat',
-  qualifications: 'Qualification',
+  qualifications: 'Spécialité du poste',
 };
+
+/** Texte sans accents ni majuscules, pour comparer des libellés. */
+function normalize(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+/** Spécialités typiques, reconnues d'après des mots du nom du poste. */
+const SPECIALTY_CATALOG: { keywords: string[]; labels: string[] }[] = [
+  {
+    keywords: ['devops', 'cloud', 'infra', 'reseau', 'systeme', 'securite'],
+    labels: ['Ingénieur DevOps', 'Ingénieur Cloud', 'Administrateur systèmes', 'Administrateur réseaux', 'Ingénieur sécurité'],
+  },
+  {
+    keywords: ['dev', 'logiciel', 'informatique', 'programm', 'ingenieur'],
+    labels: [
+      'Développeur Front-End',
+      'Développeur Back-End',
+      'Développeur Full-Stack',
+      'Développeur Mobile',
+      'Ingénieur assurance qualité / Testeur logiciel',
+      'Architecte logiciel',
+      'Ingénieur DevOps',
+      'Data Engineer',
+      'Designer UI/UX',
+    ],
+  },
+  {
+    keywords: ['test', 'qa', 'qualite'],
+    labels: ['Ingénieur assurance qualité / Testeur logiciel', 'Testeur automatisation', 'Testeur fonctionnel', 'Responsable qualité logicielle'],
+  },
+  {
+    keywords: ['rh', 'ressources humaines', 'personnel', 'recrut', 'paie'],
+    labels: [
+      'Chargé(e) de recrutement',
+      'Gestionnaire de paie',
+      'Chargé(e) de formation',
+      'Gestionnaire administration du personnel',
+      'HR Business Partner',
+      'Chargé(e) des relations sociales',
+    ],
+  },
+  {
+    keywords: ['compta', 'financ', 'gestion'],
+    labels: ['Comptable', 'Contrôleur de gestion', 'Trésorier(ère)', 'Auditeur interne'],
+  },
+  {
+    keywords: ['commercial', 'vente', 'marketing', 'client'],
+    labels: ['Commercial(e)', 'Business developer', 'Chargé(e) marketing', 'Chargé(e) de clientèle'],
+  },
+  {
+    keywords: ['chef', 'manager', 'responsable', 'directeur', 'lead'],
+    labels: ['Chef de projet', 'Team leader', 'Scrum Master', 'Product Owner'],
+  },
+];
+
+function suggestSpecialties(posteName: string): string[] {
+  const name = normalize(posteName);
+  if (!name) return [];
+  const labels = SPECIALTY_CATALOG.filter((entry) => entry.keywords.some((keyword) => name.includes(keyword))).flatMap(
+    (entry) => entry.labels,
+  );
+  return [...new Set(labels)].slice(0, 12);
+}
 
 const EMPTY_REFERENCE_DATA: EmployeeReferenceData = {
   degreeLevels: [],
@@ -129,7 +191,7 @@ const EMPTY_EMPLOYEE_FORM = {
   hiredAt: '',
   experienceId: '',
   contractTypeId: '',
-  qualificationId: '',
+  qualificationIds: [] as string[],
   companyId: '',
   branchId: '',
   departmentId: '',
@@ -430,7 +492,7 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
                     }
                     <div class="field">
                       <label for="employee-role">Poste @if (roleRequired()) { <span class="required">*</span> }</label>
-                      <select id="employee-role" formControlName="roleId">
+                      <select id="employee-role" formControlName="roleId" (change)="onRoleChange()">
                         <option value="">{{ roleRequired() ? 'Sélectionner un poste…' : 'Pas de compte de connexion' }}</option>
                         @for (role of referenceData().roles; track role.id) {
                           <option [value]="role.id">{{ role.name }}</option>
@@ -444,20 +506,54 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
                         <small class="field-hint">Les postes viennent de « Rôles et permissions » et définissent les accès de l’employé.</small>
                       }
                     </div>
-                    @for (item of qualificationFields; track item.control) {
-                      <div class="field">
-                        <label [for]="'employee-' + item.control">{{ item.label }}</label>
-                        <div class="input-with-action">
-                          <select [id]="'employee-' + item.control" [formControlName]="item.control">
-                            <option value="">{{ item.placeholder }}</option>
-                            @for (option of referenceList(item.kind); track option.id) {
-                              <option [value]="option.id">{{ option.label }}</option>
+                    <div class="field field-wide specialty-field">
+                      <span class="label-text" id="specialty-label">Spécialité du poste</span>
+                      @if (!selectedRoleId()) {
+                        <small class="field-hint">Choisissez d’abord le poste : ses spécialités s’afficheront ici.</small>
+                      } @else {
+                        <div class="specialty-box" role="group" aria-labelledby="specialty-label">
+                          <p class="specialty-group-title">Spécialités du poste « {{ selectedRoleName() }} » <span>· cochez une ou plusieurs</span></p>
+                          <div class="chip-list">
+                            @for (option of posteQualifications().own; track option.id) {
+                              <label class="chip">
+                                <input type="checkbox" [checked]="selectedQualificationIds().includes(option.id)" (change)="toggleSpecialty(option.id, $event)" />
+                                {{ option.label }}
+                              </label>
                             }
-                          </select>
-                          <button class="secondary icon-button" type="button" (click)="startAddingValue(item.kind, item.control)" [attr.aria-label]="'Ajouter une valeur à la liste ' + item.label" title="Ajouter une valeur">+</button>
+                            @for (suggestion of specialtySuggestions(); track suggestion) {
+                              <button type="button" class="chip chip-suggestion" (click)="addSpecialty(suggestion)" [disabled]="savingSpecialty()" [title]="'Ajouter « ' + suggestion + ' » à la liste du poste et la cocher'">
+                                <span aria-hidden="true">+</span> {{ suggestion }}
+                              </button>
+                            }
+                            @if (!posteQualifications().own.length && !specialtySuggestions().length) {
+                              <small class="field-hint">Aucune spécialité pour ce poste : ajoutez-en une ci-dessous.</small>
+                            }
+                          </div>
+
+                          <div class="input-with-action specialty-add">
+                            <input [value]="newSpecialty()" (input)="newSpecialty.set($any($event.target).value); specialtyError.set('')" (keydown.enter)="$event.preventDefault(); addSpecialty(newSpecialty())" placeholder="Nouvelle spécialité (ex : Développeur Mobile)…" aria-label="Nouvelle spécialité du poste" maxlength="120" />
+                            <button type="button" class="primary-small" (click)="addSpecialty(newSpecialty())" [disabled]="savingSpecialty()">{{ savingSpecialty() ? 'Ajout…' : 'Ajouter' }}</button>
+                          </div>
+                          @if (specialtyError()) { <small class="field-error">{{ specialtyError() }}</small> }
                         </div>
-                      </div>
-                    }
+
+                        <div class="specialty-selected" aria-live="polite">
+                          <strong>Spécialités choisies ({{ selectedQualificationIds().length }})</strong>
+                          @if (selectedQualificationIds().length) {
+                            <div class="chip-list">
+                              @for (id of selectedQualificationIds(); track id; let first = $first) {
+                                <span class="selected-chip">
+                                  ✓ {{ specialtyLabel(id) }}@if (first && selectedQualificationIds().length > 1) { <em>principale</em> }
+                                  <button type="button" (click)="removeSpecialty(id)" [attr.aria-label]="'Retirer ' + specialtyLabel(id)">×</button>
+                                </span>
+                              }
+                            </div>
+                          } @else {
+                            <small class="field-hint">Aucune spécialité cochée. Elles seront proposées comme rôle de l’employé dans les projets.</small>
+                          }
+                        </div>
+                      }
+                    </div>
                   </div>
                 }
 
@@ -689,7 +785,7 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
             <div><dt>Expérience</dt><dd>{{ employee.experience?.label || '—' }}</dd></div>
             <div><dt>Type de contrat</dt><dd>{{ employee.contractType?.label || '—' }}</dd></div>
             <div><dt>Poste</dt><dd>{{ roleName(employee) }}</dd></div>
-            <div><dt>Qualification</dt><dd>{{ employee.qualification?.label || '—' }}</dd></div>
+            <div><dt>Spécialités du poste</dt><dd>{{ specialtiesOf(employee) }}</dd></div>
           </dl>
           <h3 class="profile-section-title">Affectation</h3>
           <dl class="profile-grid">
@@ -1379,7 +1475,7 @@ export class EmployeesComponent implements OnInit {
       hiredAt: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       experienceId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       contractTypeId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-      qualificationId: new FormControl('', { nonNullable: true }),
+      qualificationIds: new FormControl<string[]>([], { nonNullable: true }),
       companyId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       branchId: new FormControl('', { nonNullable: true }),
       departmentId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
@@ -1402,11 +1498,6 @@ export class EmployeesComponent implements OnInit {
     { control: 'contractTypeId', kind: 'contractTypes', label: 'Type de contrat', placeholder: 'Sélectionner le contrat…', required: true },
   ];
 
-  /** Affichée après le poste (ordre demandé : Poste puis Qualification). */
-  readonly qualificationFields: ReferenceField[] = [
-    { control: 'qualificationId', kind: 'qualifications', label: 'Qualification', placeholder: 'Sélectionner la qualification…' },
-  ];
-
   /** Étapes de l'assistant et champs validés à chacune (création et modification). */
   readonly formSteps: readonly FormStep[] = [
     {
@@ -1419,7 +1510,7 @@ export class EmployeesComponent implements OnInit {
     },
     {
       title: 'Poste',
-      controls: ['hiredAt', 'experienceId', 'contractTypeId', 'roleId', 'qualificationId'],
+      controls: ['hiredAt', 'experienceId', 'contractTypeId', 'roleId', 'qualificationIds'],
     },
     { title: 'Affectation', controls: ['companyId', 'branchId', 'departmentId', 'teamId', 'status'] },
   ];
@@ -1447,6 +1538,29 @@ export class EmployeesComponent implements OnInit {
   readonly selectedCompanyId = toSignal(this.employeeForm.controls.companyId.valueChanges, { initialValue: '' });
   readonly selectedBranchId = toSignal(this.employeeForm.controls.branchId.valueChanges, { initialValue: '' });
   readonly selectedDepartmentId = toSignal(this.employeeForm.controls.departmentId.valueChanges, { initialValue: '' });
+  readonly selectedRoleId = toSignal(this.employeeForm.controls.roleId.valueChanges, { initialValue: '' });
+  readonly selectedRoleName = computed(
+    () => this.referenceData().roles.find((role) => role.id === this.selectedRoleId())?.name ?? '',
+  );
+  /** Spécialités proposées : uniquement celles du poste choisi. */
+  readonly posteQualifications = computed(() => {
+    const roleId = this.selectedRoleId();
+    const all = this.referenceData().qualifications;
+    return {
+      own: roleId ? all.filter((item) => item.roleId === roleId) : [],
+    };
+  });
+  readonly selectedQualificationIds = toSignal(this.employeeForm.controls.qualificationIds.valueChanges, {
+    initialValue: [] as string[],
+  });
+  readonly newSpecialty = signal('');
+  readonly savingSpecialty = signal(false);
+  readonly specialtyError = signal('');
+  /** Spécialités typiques du poste choisi (d'après son nom), pas encore dans la liste. */
+  readonly specialtySuggestions = computed(() => {
+    const existing = new Set(this.referenceData().qualifications.map((item) => normalize(item.label)));
+    return suggestSpecialties(this.selectedRoleName()).filter((label) => !existing.has(normalize(label)));
+  });
   readonly selectedDomainId = toSignal(this.employeeForm.controls.skillDomainId.valueChanges, { initialValue: '' });
   readonly selectedCategoryIds = toSignal(this.employeeForm.controls.skillCategoryIds.valueChanges, { initialValue: [] as string[] });
   private readonly nameValues = toSignal(
@@ -1599,7 +1713,11 @@ export class EmployeesComponent implements OnInit {
       hiredAt: this.dateInput(employee.hiredAt),
       experienceId: employee.experienceId ?? '',
       contractTypeId: employee.contractTypeId ?? '',
-      qualificationId: employee.qualificationId ?? '',
+      qualificationIds: employee.qualificationLinks?.length
+        ? employee.qualificationLinks.map((link) => link.qualification.id)
+        : employee.qualificationId
+          ? [employee.qualificationId]
+          : [],
       companyId: employee.companyId ?? '',
       branchId: employee.branchId ?? '',
       departmentId: employee.departmentId ?? '',
@@ -1644,7 +1762,7 @@ export class EmployeesComponent implements OnInit {
       hiredAt: value.hiredAt,
       experienceId: value.experienceId,
       contractTypeId: value.contractTypeId,
-      qualificationId: value.qualificationId || null,
+      qualificationIds: value.qualificationIds,
       companyId: value.companyId,
       branchId: value.branchId || null,
       departmentId: value.departmentId,
@@ -1888,6 +2006,73 @@ export class EmployeesComponent implements OnInit {
     );
   }
 
+  /** Changement de poste : les spécialités d'un autre poste n'ont plus de sens. */
+  onRoleChange(): void {
+    const roleId = this.employeeForm.controls.roleId.value;
+    const control = this.employeeForm.controls.qualificationIds;
+    const byId = new Map(this.referenceData().qualifications.map((item) => [item.id, item]));
+    control.setValue(control.value.filter((id) => !byId.get(id)?.roleId || byId.get(id)?.roleId === roleId));
+    this.newSpecialty.set('');
+    this.specialtyError.set('');
+  }
+
+  // ─── Spécialités du poste (choix multiple) ────────────────────────────────
+
+  specialtiesOf(employee: EmployeeRecord): string {
+    const labels = (employee.qualificationLinks ?? []).map((link) => link.qualification.label);
+    return labels.join(', ') || employee.qualification?.label || '—';
+  }
+
+  specialtyLabel(id: string): string {
+    return this.referenceData().qualifications.find((item) => item.id === id)?.label ?? '—';
+  }
+
+  toggleSpecialty(id: string, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    const control = this.employeeForm.controls.qualificationIds;
+    control.setValue(checked ? [...new Set([...control.value, id])] : control.value.filter((item) => item !== id));
+  }
+
+  removeSpecialty(id: string): void {
+    const control = this.employeeForm.controls.qualificationIds;
+    control.setValue(control.value.filter((item) => item !== id));
+  }
+
+  /**
+   * Ajoute une spécialité au poste choisi : elle est enregistrée (proposée la prochaine fois)
+   * et cochée. Si elle existe déjà, elle est simplement cochée.
+   */
+  addSpecialty(rawLabel: string): void {
+    const label = rawLabel.trim();
+    if (this.savingSpecialty()) return;
+    if (label.length < 2) {
+      this.specialtyError.set('Saisissez le nom de la spécialité (au moins 2 caractères), puis cliquez sur « Ajouter ».');
+      return;
+    }
+    const control = this.employeeForm.controls.qualificationIds;
+    const existing = this.referenceData().qualifications.find((item) => normalize(item.label) === normalize(label));
+    if (existing) {
+      control.setValue([...new Set([...control.value, existing.id])]);
+      this.newSpecialty.set('');
+      return;
+    }
+    const roleId = this.employeeForm.controls.roleId.value || undefined;
+    this.savingSpecialty.set(true);
+    this.specialtyError.set('');
+    this.api.addReferenceValue('qualifications', label, undefined, roleId).subscribe({
+      next: (created) => {
+        this.savingSpecialty.set(false);
+        this.referenceData.update((data) => ({ ...data, qualifications: [...data.qualifications, created] }));
+        control.setValue([...new Set([...control.value, created.id])]);
+        this.newSpecialty.set('');
+      },
+      error: (error: unknown) => {
+        this.savingSpecialty.set(false);
+        this.specialtyError.set(apiErrorMessage(error, 'La spécialité n’a pas pu être ajoutée.'));
+      },
+    });
+  }
+
   // ─── Ajout d'une valeur dans une liste (comme « Nouvelle valeur » dans kusa-erp) ──
 
   referenceList(kind: ReferenceKind): ReferenceValue[] {
@@ -1926,8 +2111,9 @@ export class EmployeesComponent implements OnInit {
     const domainId = this.employeeForm.controls.skillDomainId.value;
     this.savingValue.set(true);
     this.addValueError.set('');
+    const roleId = adding.kind === 'qualifications' ? this.employeeForm.controls.roleId.value || undefined : undefined;
     this.api
-      .addReferenceValue(adding.kind, label, adding.kind === 'skillCategories' ? domainId : undefined)
+      .addReferenceValue(adding.kind, label, adding.kind === 'skillCategories' ? domainId : undefined, roleId)
       .subscribe({
         next: (created) => {
           this.savingValue.set(false);

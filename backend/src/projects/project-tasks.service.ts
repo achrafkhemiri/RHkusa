@@ -13,18 +13,14 @@ import {
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { memberRoleLabel } from './projects.service';
+import { canAssignTasks } from './task-assigners';
 import {
   CreateProjectTaskDto,
   UpdateProjectTaskDto,
   UpdateProjectTaskStatusDto,
 } from './dto/project-task.dto';
 import { PROJECT_MANAGE } from './projects.service';
-
-/** Membres qui organisent le travail du projet (créer, modifier, assigner les tâches). */
-const TASK_EDITOR_ROLES: ProjectRole[] = [
-  ProjectRole.SCRUM_MASTER,
-  ProjectRole.PRODUCT_OWNER,
-];
 
 const taskInclude = {
   assignee: {
@@ -44,10 +40,12 @@ const projectAccess = {
   id: true,
   name: true,
   isArchived: true,
+  taskAssignerRoles: true,
   company: { select: { name: true } },
   members: {
     select: {
       role: true,
+      qualification: { select: { label: true } },
       employee: {
         select: { id: true, userId: true, firstName: true, lastName: true },
       },
@@ -203,6 +201,7 @@ export class ProjectTasksService {
         where: { employeeId: employee.id, project: { isArchived: false } },
         select: {
           role: true,
+          qualification: { select: { label: true } },
           project: {
             select: {
               id: true,
@@ -212,6 +211,7 @@ export class ProjectTasksService {
               startDate: true,
               endDate: true,
               company: { select: { id: true, name: true } },
+              taskAssignerRoles: true,
               tasks: { select: { status: true, assigneeEmployeeId: true } },
             },
           },
@@ -229,7 +229,7 @@ export class ProjectTasksService {
     return {
       hasEmployee: true,
       projects: this.groupMemberships(memberships)
-        .map(({ roles, project }) => ({
+        .map(({ roles, roleLabels, project }) => ({
           id: project.id,
           name: project.name,
           description: project.description,
@@ -239,7 +239,8 @@ export class ProjectTasksService {
           company: project.company,
           role: roles[0],
           roles,
-          canEditTasks: roles.some((role) => TASK_EDITOR_ROLES.includes(role)),
+          roleLabels,
+          canEditTasks: canAssignTasks(project.taskAssignerRoles, roles),
           taskCount: project.tasks.length,
           doneCount: project.tasks.filter(
             (task) => task.status === ProjectTaskStatus.DONE,
@@ -266,12 +267,14 @@ export class ProjectTasksService {
         name: string;
         role: ProjectRole;
         roles: ProjectRole[];
+        roleLabels: string[];
       }
     >();
     for (const member of project.members) {
       const existing = byEmployee.get(member.employee.id);
       if (existing) {
         existing.roles.push(member.role);
+        existing.roleLabels.push(memberRoleLabel(member));
         continue;
       }
       byEmployee.set(member.employee.id, {
@@ -279,6 +282,7 @@ export class ProjectTasksService {
         name: `${member.employee.firstName} ${member.employee.lastName}`,
         role: member.role,
         roles: [member.role],
+        roleLabels: [memberRoleLabel(member)],
       });
     }
     return [...byEmployee.values()];
@@ -286,13 +290,30 @@ export class ProjectTasksService {
 
   /** Un projet par entrée, avec les rôles de l'employé dans ce projet. */
   private groupMemberships<T extends { id: string }>(
-    memberships: { role: ProjectRole; project: T }[],
-  ): { roles: ProjectRole[]; project: T }[] {
-    const byProject = new Map<string, { roles: ProjectRole[]; project: T }>();
-    for (const { role, project } of memberships) {
+    memberships: {
+      role: ProjectRole;
+      qualification?: { label: string } | null;
+      project: T;
+    }[],
+  ): { roles: ProjectRole[]; roleLabels: string[]; project: T }[] {
+    const byProject = new Map<
+      string,
+      { roles: ProjectRole[]; roleLabels: string[]; project: T }
+    >();
+    for (const membership of memberships) {
+      const { role, project } = membership;
+      const label = memberRoleLabel(membership);
       const existing = byProject.get(project.id);
-      if (existing) existing.roles.push(role);
-      else byProject.set(project.id, { roles: [role], project });
+      if (existing) {
+        existing.roles.push(role);
+        existing.roleLabels.push(label);
+      } else {
+        byProject.set(project.id, {
+          roles: [role],
+          roleLabels: [label],
+          project,
+        });
+      }
     }
     return [...byProject.values()];
   }
@@ -333,13 +354,12 @@ export class ProjectTasksService {
 
   private canEdit(project: ProjectAccess, user: AuthenticatedUser): boolean {
     if (project.isArchived) return false;
+    // Rôles choisis pour ce projet (« Qui assigne les tâches »), par défaut SM et PO.
+    const myRoles = project.members
+      .filter((member) => member.employee.userId === user.id)
+      .map((member) => member.role);
     return (
-      this.canManage(user) ||
-      project.members.some(
-        (member) =>
-          member.employee.userId === user.id &&
-          TASK_EDITOR_ROLES.includes(member.role),
-      )
+      this.canManage(user) || canAssignTasks(project.taskAssignerRoles, myRoles)
     );
   }
 

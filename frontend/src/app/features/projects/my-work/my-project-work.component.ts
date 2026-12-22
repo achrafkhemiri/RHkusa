@@ -176,7 +176,7 @@ export class MyProjectWorkComponent implements OnInit {
   }
 
   rolesOf(project: MyProjectWork['projects'][number]): string {
-    return (project.roles ?? [project.role]).map((role) => this.roleLabels[role]).join(' + ');
+    return (project.roleLabels ?? (project.roles ?? [project.role]).map((role) => this.roleLabels[role])).join(' + ');
   }
 
   countBy(status: ProjectTaskStatus): number {

@@ -84,3 +84,18 @@ input.ng-invalid.ng-touched, select.ng-invalid.ng-touched { border-color: #e59a9
 .duty-list { display: grid; gap: .35rem; margin: 0 0 .6rem; padding-left: 1.2rem; font-size: .88rem; }
 .duty-rights { color: #56657e; font-size: .8rem; margin: 0 0 .6rem; }
 .duty-rights code { background: #fff4e5; border-radius: .35rem; color: #b35f0f; font-size: .74rem; padding: .08rem .35rem; }
+
+.specialty-field { gap: 0.6rem; }
+.specialty-box { background: #f8f9fc; border: 1px solid #dce5fb; border-radius: 0.8rem; display: grid; gap: 0.6rem; padding: 0.85rem 1rem; }
+.specialty-group-title { color: #1b2943; font-size: 0.82rem; font-weight: 700; margin: 0.2rem 0 0; }
+.specialty-group-title span { color: #7a869c; font-weight: 500; }
+.chip-suggestion { background: #fff; border-style: dashed; color: #2d4bb3; font: inherit; font-size: 0.85rem; }
+.chip-suggestion:hover { background: #eff3ff; }
+.chip-suggestion:disabled { cursor: wait; opacity: 0.6; }
+.specialty-add { margin-top: 0.2rem; }
+.specialty-selected { display: grid; gap: 0.45rem; }
+.specialty-selected > strong { color: #1b2943; font-size: 0.85rem; }
+.selected-chip { align-items: center; background: #2d4bb3; border-radius: 999px; color: #fff; display: inline-flex; font-size: 0.85rem; gap: 0.4rem; padding: 0.3rem 0.4rem 0.3rem 0.75rem; }
+.selected-chip em { background: rgba(255, 255, 255, 0.2); border-radius: 999px; font-size: 0.68rem; font-style: normal; padding: 0.05rem 0.45rem; }
+.selected-chip button { background: rgba(255, 255, 255, 0.18); border: 0; border-radius: 50%; color: #fff; cursor: pointer; height: 1.35rem; line-height: 1; min-height: 0; padding: 0; width: 1.35rem; }
+.selected-chip button:hover { background: rgba(255, 255, 255, 0.35); }

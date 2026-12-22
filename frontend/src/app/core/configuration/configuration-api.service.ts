@@ -22,7 +22,7 @@ export const REFERENCE_LISTS: { kind: ReferenceKind; label: string; hint: string
   { kind: 'skillCategories', label: 'Spécialités de compétences', hint: 'Rattachées à un domaine' },
   { kind: 'experiences', label: 'Niveaux d’expérience', hint: 'Débutant, Junior, Senior…' },
   { kind: 'contractTypes', label: 'Types de contrat', hint: 'CDI, CDD, SIVP…' },
-  { kind: 'qualifications', label: 'Qualifications', hint: 'Technicien, Cadre…' },
+  { kind: 'qualifications', label: 'Qualifications (spécialités des postes)', hint: 'Développeur Front-End, Chargé(e) de recrutement… rattachées à un poste' },
 ];
 
 export interface ReferenceItem {
@@ -30,6 +30,8 @@ export interface ReferenceItem {
   label: string;
   isActive: boolean;
   skillDomainId?: string | null;
+  /** Qualification : poste auquel elle appartient (absent = commune). */
+  roleId?: string | null;
   _count: { employees: number; skillCategories?: number };
 }
 
@@ -141,7 +143,7 @@ export class ConfigurationApiService {
 
   createReference(
     kind: ReferenceKind,
-    payload: { label: string; skillDomainId?: string },
+    payload: { label: string; skillDomainId?: string; roleId?: string },
   ): Observable<ReferenceItem> {
     return this.http.post<ReferenceItem>(`${this.baseUrl}/reference/${kind}`, payload);
   }
@@ -149,7 +151,7 @@ export class ConfigurationApiService {
   updateReference(
     kind: ReferenceKind,
     id: string,
-    payload: { label?: string; isActive?: boolean; skillDomainId?: string },
+    payload: { label?: string; isActive?: boolean; skillDomainId?: string; roleId?: string | null },
   ): Observable<ReferenceItem> {
     return this.http.patch<ReferenceItem>(`${this.baseUrl}/reference/${kind}/${id}`, payload);
   }

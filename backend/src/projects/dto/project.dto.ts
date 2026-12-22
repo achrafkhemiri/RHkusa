@@ -1,6 +1,8 @@
 import { ProjectRole, ProjectStatus } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
+  IsIn,
+  ArrayUnique,
   ArrayMaxSize,
   IsArray,
   IsBoolean,
@@ -17,6 +19,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { TASK_ASSIGNER_ROLES } from '../task-assigners';
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -26,6 +29,11 @@ export class ProjectMemberDto {
 
   @IsEnum(ProjectRole)
   role!: ProjectRole;
+
+  /** Spécialité tenue dans le projet (qualification), pour un membre de l'équipe. */
+  @IsOptional()
+  @IsUUID('4')
+  qualificationId?: string | null;
 }
 
 export class CreateProjectDto {
@@ -79,6 +87,13 @@ export class CreateProjectDto {
   @ValidateNested({ each: true })
   @Type(() => ProjectMemberDto)
   members?: ProjectMemberDto[];
+
+  /** Rôles qui créent et assignent les tâches (défaut : règle de l'entreprise). */
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(TASK_ASSIGNER_ROLES, { each: true })
+  taskAssignerRoles?: string[];
 }
 
 /** Every field optional; `null` clears branch, department, team or description. */
@@ -136,6 +151,13 @@ export class UpdateProjectDto {
   @ValidateNested({ each: true })
   @Type(() => ProjectMemberDto)
   members?: ProjectMemberDto[];
+
+  /** Rôles qui créent et assignent les tâches (défaut : règle de l'entreprise). */
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(TASK_ASSIGNER_ROLES, { each: true })
+  taskAssignerRoles?: string[];
 }
 
 export class ArchiveProjectDto {

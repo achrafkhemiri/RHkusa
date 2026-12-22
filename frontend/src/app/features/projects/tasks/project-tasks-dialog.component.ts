@@ -202,7 +202,7 @@ export class ProjectTasksDialogComponent {
   }
 
   rolesOf(member: ProjectTaskBoard['members'][number]): string {
-    return (member.roles ?? [member.role]).map((role) => this.roleLabels[role]).join(' + ');
+    return (member.roleLabels ?? (member.roles ?? [member.role]).map((role) => this.roleLabels[role])).join(' + ');
   }
 
   tasksBy(status: ProjectTaskStatus): ProjectTask[] {

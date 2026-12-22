@@ -121,6 +121,13 @@ export class CreateEmployeeDto {
   @IsUUID('4')
   qualificationId?: string | null;
 
+  /** Spécialités du poste (plusieurs possibles) ; la première devient la qualification principale. */
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  qualificationIds?: string[];
+
   // ── Affectation : entreprise > branche (facultative) > département > équipe ──
   @IsUUID('4')
   companyId!: string;
@@ -247,6 +254,13 @@ export class UpdateEmployeeDto {
   @IsUUID('4')
   qualificationId?: string | null;
 
+  /** Spécialités du poste (plusieurs possibles) ; la première devient la qualification principale. */
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  qualificationIds?: string[];
+
   @IsOptional()
   @IsUUID('4')
   companyId?: string | null;
@@ -291,6 +305,11 @@ export class CreateReferenceValueDto {
   @IsOptional()
   @IsUUID('4')
   skillDomainId?: string;
+
+  /** Pour une qualification : le poste auquel cette spécialité appartient (facultatif). */
+  @IsOptional()
+  @IsUUID('4')
+  roleId?: string;
 }
 
 export class UsernameSuggestionQueryDto {

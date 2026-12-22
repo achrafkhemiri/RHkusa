@@ -12,6 +12,11 @@ export interface ReferenceValue {
   label: string;
 }
 
+/** Qualification : spécialité d'un poste (roleId absent = commune à tous les postes). */
+export interface QualificationValue extends ReferenceValue {
+  roleId?: string | null;
+}
+
 export interface SkillCategoryValue extends ReferenceValue {
   skillDomainId?: string | null;
 }
@@ -55,7 +60,7 @@ export interface EmployeeReferenceData {
   skillCategories: SkillCategoryValue[];
   experiences: ReferenceValue[];
   contractTypes: ReferenceValue[];
-  qualifications: ReferenceValue[];
+  qualifications: QualificationValue[];
   roles: RoleOption[];
   companies: CompanyOption[];
   branches: BranchOption[];
@@ -106,6 +111,7 @@ export interface EmployeeRecord {
   experienceId?: string | null;
   contractTypeId?: string | null;
   qualificationId?: string | null;
+  qualificationIds?: string[];
   user?: EmployeeAccount | null;
   company?: CompanyOption | null;
   branch?: BranchOption | null;
@@ -119,6 +125,8 @@ export interface EmployeeRecord {
   experience?: ReferenceValue | null;
   contractType?: ReferenceValue | null;
   qualification?: ReferenceValue | null;
+  /** Spécialités du poste choisies (plusieurs possibles). */
+  qualificationLinks?: { qualification: QualificationValue }[];
   contracts?: EmploymentContract[];
   documents?: EmployeeDocument[];
   history?: EmployeeHistory[];
@@ -181,6 +189,7 @@ export interface EmployeePayload {
   experienceId: string;
   contractTypeId: string;
   qualificationId?: string | null;
+  qualificationIds?: string[];
   companyId: string;
   branchId?: string | null;
   departmentId: string;
@@ -233,10 +242,12 @@ export class EmployeesApiService {
     kind: ReferenceKind,
     label: string,
     skillDomainId?: string,
-  ): Observable<SkillCategoryValue> {
-    return this.http.post<SkillCategoryValue>(`${this.baseUrl}/reference-data/${kind}`, {
+    roleId?: string,
+  ): Observable<SkillCategoryValue & QualificationValue> {
+    return this.http.post<SkillCategoryValue & QualificationValue>(`${this.baseUrl}/reference-data/${kind}`, {
       label,
       ...(skillDomainId ? { skillDomainId } : {}),
+      ...(roleId ? { roleId } : {}),
     });
   }
 

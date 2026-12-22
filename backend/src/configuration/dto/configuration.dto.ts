@@ -40,6 +40,11 @@ export class CreateReferenceItemDto {
   @IsOptional()
   @IsUUID('4')
   skillDomainId?: string;
+
+  /** Pour une qualification : le poste (rôle) concerné ; null = commune à tous les postes. */
+  @IsOptional()
+  @IsUUID('4')
+  roleId?: string | null;
 }
 
 export class UpdateReferenceItemDto {
@@ -57,6 +62,11 @@ export class UpdateReferenceItemDto {
   @IsOptional()
   @IsUUID('4')
   skillDomainId?: string;
+
+  /** Pour une qualification : le poste (rôle) concerné ; null = commune à tous les postes. */
+  @IsOptional()
+  @IsUUID('4')
+  roleId?: string | null;
 }
 
 // ─── Jours fériés ────────────────────────────────────────────────────────────

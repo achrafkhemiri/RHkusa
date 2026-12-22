@@ -118,6 +118,43 @@
 .icon-sm { background: #e8effc; color: #2c4a86; }
 .icon-po { background: #fdf1e3; color: #b0651a; }
 .icon-mix { background: #e7f6ef; color: #1f7a52; font-size: 1rem; }
+.icon-task { background: #f1ebfd; color: #6b45c4; font-size: 1rem; }
+
+.assigners-tile {
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+}
+
+.assigner-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.assigner-chip {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #d8deea;
+  border-radius: 999px;
+  color: #3b4862;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.8rem;
+  font-weight: 600;
+  gap: 0.4rem;
+  padding: 0.35rem 0.75rem;
+}
+
+.assigner-chip.is-on {
+  background: #eef2fb;
+  border-color: #b9c8f6;
+  color: #2c4a86;
+}
+
+.assigner-chip input {
+  accent-color: #2c4a86;
+  margin: 0;
+}
 
 .rule-text {
   display: grid;
