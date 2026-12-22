@@ -68,6 +68,8 @@ describe('toAuthenticatedUser', () => {
     });
     expect(noEmployee.permissions).toEqual([]);
     expect(former.permissions).toEqual([]);
+    expect(noEmployee.hasEmployee).toBe(false);
+    expect(former.hasEmployee).toBe(false);
   });
 
   it('transmet l’obligation de changer le mot de passe initial', () => {

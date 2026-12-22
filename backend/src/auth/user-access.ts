@@ -45,7 +45,8 @@ export function toAuthenticatedUser(
   },
 ): AuthenticatedUser {
   const permissions = new Set<string>();
-  if (user.employee?.status === 'ACTIVE') {
+  const hasEmployee = user.employee?.status === 'ACTIVE';
+  if (hasEmployee) {
     EMPLOYEE_SELF_SERVICE_PERMISSIONS.forEach((code) => permissions.add(code));
   }
   const roles = user.roles.map(({ role }) => {
@@ -61,6 +62,7 @@ export function toAuthenticatedUser(
     roles,
     roleNames: user.roles.map(({ role }) => role.name),
     permissions: [...permissions],
+    hasEmployee,
     mustChangePassword: user.mustChangePassword,
   };
 }

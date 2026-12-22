@@ -6,7 +6,10 @@ import {
 } from '@nestjs/common';
 import { Prisma, UserStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
-import { assertMayChangeConfigAccess } from '../configuration/configuration.permissions';
+import {
+  ADMIN_ROLE_CODE,
+  assertMayChangeConfigAccess,
+} from '../configuration/configuration.permissions';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { normalizeUsername } from '../common/username';
@@ -55,8 +58,9 @@ export class UsersService {
       });
     }
 
+    // Il doit toujours rester au moins un super administrateur actif.
     const managerRoleId = userForAdminCheck?.roles.find(
-      ({ role }) => role.code === 'HR_MANAGER',
+      ({ role }) => role.code === ADMIN_ROLE_CODE,
     )?.role.id;
     const removingManagerRole =
       dto.status === UserStatus.INACTIVE ||
@@ -69,7 +73,7 @@ export class UsersService {
     ) {
       if (id === actorId && roleIds) {
         throw new BadRequestException(
-          'You cannot remove your own HR_MANAGER role',
+          'Vous ne pouvez pas retirer votre propre rôle de super administrateur.',
         );
       }
 
@@ -83,7 +87,7 @@ export class UsersService {
 
       if (!anotherActiveManager) {
         throw new BadRequestException(
-          'The last active HR_MANAGER account cannot be deactivated or demoted',
+          'Le dernier super administrateur actif ne peut être ni désactivé ni rétrogradé.',
         );
       }
     }

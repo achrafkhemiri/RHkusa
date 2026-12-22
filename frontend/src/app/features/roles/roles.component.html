@@ -77,13 +77,27 @@
           <tbody>
             @for (role of filteredRoles(); track role.id) {
               <tr>
-                <td><div class="role-cell"><span class="role-avatar" aria-hidden="true">{{ role.name.slice(0, 1).toLocaleUpperCase() }}</span><strong>{{ role.name }}</strong></div></td>
+                <td><div class="role-cell"><span class="role-avatar" aria-hidden="true">{{ role.name.slice(0, 1).toLocaleUpperCase() }}</span><span class="role-name"><strong>{{ role.name }}</strong><small>{{ role.userCount ?? 0 }} compte{{ (role.userCount ?? 0) > 1 ? 's' : '' }}</small></span></div></td>
                 <td><span class="role-code-badge">{{ role.code }}</span></td>
-                <td>{{ role.permissions.length }} / {{ permissions().length }}</td>
+                <td>
+                  @if (role.code === 'ADMIN') {
+                    <span class="locked-badge" title="Le super administrateur a toujours toutes les permissions">🔒 Toutes</span>
+                  } @else {
+                    {{ role.permissions.length }} / {{ permissions().length }}
+                  }
+                </td>
                 <td class="row-actions">
                   <button class="button button-secondary button-small" type="button" (click)="openRole(role.id, 'view')">Détails</button>
                   @if (auth.hasPermission('role.manage')) {
+                    <button class="icon-button rename-button" type="button" (click)="openRename(role)" [attr.aria-label]="'Renommer ' + role.name" title="Renommer">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
+                    </button>
+                  }
+                  @if (auth.hasPermission('role.manage') && role.code !== 'ADMIN') {
                     <button class="button button-primary button-small" type="button" (click)="openRole(role.id, 'edit')">Modifier</button>
+                  }
+                  @if (auth.hasPermission('role.manage') && !role.isSystem) {
+                    <button class="button button-danger button-small" type="button" (click)="deleteRole(role)" [disabled]="saving() || (role.userCount ?? 0) > 0" [attr.title]="deleteTitle(role)" [attr.aria-label]="deleteTitle(role)">Supprimer</button>
                   }
                 </td>
               </tr>
@@ -95,6 +109,36 @@
       </div>
     }
   </section>
+
+  <dialog #renameDialog class="create-dialog" aria-labelledby="rename-role-title" (close)="renaming.set(null)">
+    @if (renaming(); as role) {
+      <section class="dialog-card">
+        <header class="dialog-heading">
+          <div class="dialog-title-group">
+            <span class="dialog-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg></span>
+            <div><p class="section-kicker">Renommer le rôle</p><h2 id="rename-role-title">{{ role.name }}</h2><p>Code {{ role.code }} · {{ role.userCount ?? 0 }} compte(s)</p></div>
+          </div>
+          <button class="icon-button" type="button" (click)="closeRename()" aria-label="Fermer la fenêtre" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+        </header>
+        @if (renameError()) {
+          <div class="notice notice-error dialog-error" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v4m0 4h.01" /></svg><span>{{ renameError() }}</span></div>
+        }
+        <form [formGroup]="renameForm" (ngSubmit)="saveRename()">
+          <div class="form-fields">
+            <div class="field">
+              <label for="rename-role-name">Nouveau nom affiché</label>
+              <input id="rename-role-name" type="text" formControlName="name" maxlength="80" autocomplete="off" />
+              <small>Le code « {{ role.code }} » ne change pas : les accès, notifications et comptes restent liés.</small>
+            </div>
+          </div>
+          <footer class="dialog-actions">
+            <button class="button button-secondary" type="button" (click)="closeRename()">Annuler</button>
+            <button class="button button-primary" type="submit" [disabled]="renameControl.invalid || saving()">Enregistrer</button>
+          </footer>
+        </form>
+      </section>
+    }
+  </dialog>
 
   <dialog #permissionDialog class="create-dialog permission-dialog" aria-labelledby="permission-dialog-title" (close)="onPermissionDialogClosed()" (click)="onPermissionDialogBackdropClick($event)">
     @if (selectedRole(); as role) {
@@ -136,7 +180,7 @@
                         @if (permissionMode() === 'edit') {
                           <input type="checkbox" [checked]="selectedPermissionIds().includes(permission.id)" [disabled]="saving()" (change)="togglePermission(permission.id, $event)" />
                         }
-                        <span class="permission-copy"><strong>{{ permission.code }}</strong>@if (permission.description) { <small>{{ permission.description }}</small> }</span>
+                        <span class="permission-copy"><strong>{{ permission.description || permission.code }}</strong><small>{{ permission.code }}</small></span>
                         @if (permissionMode() === 'edit') {
                           <span class="permission-state">{{ selectedPermissionIds().includes(permission.id) ? 'Activée' : 'Désactivée' }}</span>
                         }
@@ -150,7 +194,7 @@
 
           <footer class="dialog-actions">
             <button class="button button-secondary" type="button" (click)="closePermissionDialog()">{{ permissionMode() === 'edit' ? 'Annuler' : 'Fermer' }}</button>
-            @if (permissionMode() === 'view' && auth.hasPermission('role.manage')) {
+            @if (permissionMode() === 'view' && auth.hasPermission('role.manage') && role.code !== 'ADMIN') {
               <button class="button button-primary" type="button" (click)="permissionMode.set('edit')">Modifier</button>
             }
             @if (permissionMode() === 'edit') {

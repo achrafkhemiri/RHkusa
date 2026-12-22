@@ -1,9 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   UseGuards,
@@ -14,6 +16,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { CreateRoleDto } from './dto/create-role.dto';
+import { RenameRoleDto } from './dto/rename-role.dto';
 import { UpdateRolePermissionsDto } from './dto/update-role-permissions.dto';
 import { RolesService } from './roles.service';
 
@@ -48,5 +51,21 @@ export class RolesController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.rolesService.updatePermissions(id, dto.permissionIds, user.id);
+  }
+
+  /** Change le nom affiché ; le code (utilisé par le code) ne change jamais. */
+  @Patch(':id')
+  @RequirePermissions('role.manage')
+  rename(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: RenameRoleDto,
+  ) {
+    return this.rolesService.rename(id, dto.name);
+  }
+
+  @Delete(':id')
+  @RequirePermissions('role.manage')
+  remove(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.rolesService.remove(id);
   }
 }

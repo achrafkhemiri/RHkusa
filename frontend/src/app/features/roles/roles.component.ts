@@ -2,6 +2,7 @@ import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal } fr
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ManagedRole, PermissionSummary, RolesApiService } from '../../core/roles/roles-api.service';
 import { AuthService } from '../../core/auth/auth.service';
+import { apiErrorMessage } from '../../core/http-error';
 import { PermissionGroup, groupPermissions, permissionCategoryLabel } from './permission-labels';
 
 @Component({
@@ -16,6 +17,16 @@ export class RolesComponent implements OnInit {
 
   @ViewChild('createDialog') private createDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('permissionDialog') private permissionDialog?: ElementRef<HTMLDialogElement>;
+  @ViewChild('renameDialog') private renameDialog?: ElementRef<HTMLDialogElement>;
+
+  /** Rôle en cours de renommage (seul le nom affiché change, jamais le code). */
+  readonly renaming = signal<ManagedRole | null>(null);
+  readonly renameError = signal('');
+  readonly renameControl = new FormControl('', {
+    nonNullable: true,
+    validators: [Validators.required, Validators.minLength(2), Validators.maxLength(80)],
+  });
+  readonly renameForm = new FormGroup({ name: this.renameControl });
 
   readonly roles = signal<ManagedRole[]>([]);
   readonly permissions = signal<PermissionSummary[]>([]);
@@ -210,6 +221,73 @@ export class RolesComponent implements OnInit {
       },
       error: () => this.error.set('La mise à jour des permissions a échoué. Réessayez.'),
       complete: () => this.saving.set(false),
+    });
+  }
+
+  openRename(role: ManagedRole): void {
+    this.renaming.set(role);
+    this.renameError.set('');
+    this.renameControl.setValue(role.name);
+    this.renameDialog?.nativeElement.showModal();
+  }
+
+  closeRename(): void {
+    this.renameDialog?.nativeElement.close();
+    this.renaming.set(null);
+  }
+
+  saveRename(): void {
+    const role = this.renaming();
+    const name = this.renameControl.value.trim();
+    if (!role || this.saving() || name.length < 2) return;
+    if (name === role.name) {
+      this.closeRename();
+      return;
+    }
+    this.saving.set(true);
+    this.renameError.set('');
+    this.success.set('');
+    this.api.renameRole(role.id, name).subscribe({
+      next: (updated) => {
+        this.saving.set(false);
+        this.roles.update((roles) =>
+          roles.map((item) => (item.id === updated.id ? { ...item, name: updated.name } : item)),
+        );
+        this.closeRename();
+        this.success.set(`Le rôle « ${role.name} » s’appelle maintenant « ${updated.name} ».`);
+      },
+      error: (error: unknown) => {
+        this.saving.set(false);
+        this.renameError.set(apiErrorMessage(error, 'Le renommage du rôle a échoué.'));
+      },
+    });
+  }
+
+  /** Message d'aide du bouton Supprimer (désactivé si le rôle est attribué). */
+  deleteTitle(role: ManagedRole): string {
+    const count = role.userCount ?? 0;
+    return count > 0
+      ? `Attribué à ${count} compte(s) : changez d’abord leur rôle`
+      : `Supprimer le rôle ${role.name}`;
+  }
+
+  deleteRole(role: ManagedRole): void {
+    if (this.saving() || role.isSystem || (role.userCount ?? 0) > 0) return;
+    if (!confirm(`Supprimer définitivement le rôle « ${role.name} » ?`)) return;
+
+    this.saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    this.api.deleteRole(role.id).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.roles.update((roles) => roles.filter((item) => item.id !== role.id));
+        this.success.set(`Le rôle « ${role.name} » a été supprimé.`);
+      },
+      error: (error: unknown) => {
+        this.saving.set(false);
+        this.error.set(apiErrorMessage(error, 'La suppression du rôle a échoué.'));
+      },
     });
   }
 

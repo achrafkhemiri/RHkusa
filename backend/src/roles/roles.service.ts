@@ -7,7 +7,6 @@ import {
 import { Prisma } from '@prisma/client';
 import {
   ADMIN_ROLE_CODE,
-  CONFIG_MANAGE,
   assertMayChangeConfigAccess,
 } from '../configuration/configuration.permissions';
 import { PrismaService } from '../prisma/prisma.service';
@@ -19,13 +18,16 @@ const roleInclude = {
   },
 } as const;
 
+/** Rôles du système, utilisés par le code (notifications, workflows, comptes par défaut). */
+const SYSTEM_ROLE_CODES = [ADMIN_ROLE_CODE, 'HR_MANAGER', 'EMPLOYEE'];
+
 @Injectable()
 export class RolesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async list() {
     const roles = await this.prisma.role.findMany({
-      include: roleInclude,
+      include: { ...roleInclude, _count: { select: { users: true } } },
       orderBy: { code: 'asc' },
     });
 
@@ -33,6 +35,8 @@ export class RolesService {
       id: role.id,
       code: role.code,
       name: role.name,
+      userCount: role._count.users,
+      isSystem: SYSTEM_ROLE_CODES.includes(role.code),
       permissions: role.permissions.map(({ permission }) => ({
         id: permission.id,
         code: permission.code,
@@ -100,29 +104,11 @@ export class RolesService {
         throw new NotFoundException('Role not found');
       }
 
-      if (currentRole.code === 'HR_MANAGER') {
-        const managePermission = await this.prisma.permission.findUnique({
-          where: { code: 'role.manage' },
-          select: { id: true },
-        });
-
-        if (!managePermission || !permissionIds.includes(managePermission.id)) {
-          throw new BadRequestException(
-            'The HR_MANAGER role must retain role.manage',
-          );
-        }
-      }
-
+      // Le super administrateur a toujours toutes les permissions : son rôle est verrouillé.
       if (currentRole.code === ADMIN_ROLE_CODE) {
-        const required = await this.prisma.permission.findMany({
-          where: { code: { in: [CONFIG_MANAGE, 'role.manage'] } },
-          select: { id: true },
-        });
-        if (required.some(({ id }) => !permissionIds.includes(id))) {
-          throw new BadRequestException(
-            'Le rôle Administrateur doit garder config.manage et role.manage.',
-          );
-        }
+        throw new BadRequestException(
+          'Le rôle Super administrateur a toujours toutes les permissions : il ne se modifie pas.',
+        );
       }
 
       const role = await this.prisma.role.update({
@@ -163,6 +149,53 @@ export class RolesService {
     if (permissions.length !== permissionIds.length) {
       throw new BadRequestException('One or more permission IDs do not exist');
     }
+  }
+
+  async rename(id: string, name: string) {
+    const role = await this.prisma.role.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!role) {
+      throw new NotFoundException('Rôle introuvable.');
+    }
+    const updated = await this.prisma.role.update({
+      where: { id },
+      data: { name },
+      include: roleInclude,
+    });
+    return this.toRoleResponse(updated);
+  }
+
+  /** Supprime un rôle personnalisé qui n'est attribué à aucun compte. */
+  async remove(id: string) {
+    const role = await this.prisma.role.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        _count: { select: { users: true } },
+      },
+    });
+    if (!role) {
+      throw new NotFoundException('Rôle introuvable.');
+    }
+    if (SYSTEM_ROLE_CODES.includes(role.code)) {
+      throw new BadRequestException(
+        `Le rôle « ${role.name} » est un rôle du système : il ne peut pas être supprimé.`,
+      );
+    }
+    if (role._count.users > 0) {
+      throw new BadRequestException(
+        `Le rôle « ${role.name} » est attribué à ${role._count.users} compte(s) : changez d’abord leur rôle (Employés › Modifier).`,
+      );
+    }
+    await this.prisma.$transaction([
+      this.prisma.rolePermission.deleteMany({ where: { roleId: id } }),
+      this.prisma.role.delete({ where: { id } }),
+    ]);
+    return { id };
   }
 
   private toRoleResponse(

@@ -60,13 +60,23 @@ export class NotificationsService {
       entityId: string;
     },
   ): Promise<number> {
-    const recipients = await transaction.userRole.findMany({
+    let recipients = await transaction.userRole.findMany({
       where: {
         role: { is: { code: roleCode } },
         user: { is: { status: UserStatus.ACTIVE } },
       },
       select: { userId: true },
     });
+    // Tant qu'aucun compte RH actif n'existe, le super administrateur reçoit ses notifications.
+    if (recipients.length === 0 && roleCode === 'HR_MANAGER') {
+      recipients = await transaction.userRole.findMany({
+        where: {
+          role: { is: { code: 'ADMIN' } },
+          user: { is: { status: UserStatus.ACTIVE } },
+        },
+        select: { userId: true },
+      });
+    }
     for (const recipient of recipients) {
       await transaction.notification.create({
         data: { ...notification, userId: recipient.userId },

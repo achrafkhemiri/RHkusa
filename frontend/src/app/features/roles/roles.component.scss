@@ -176,3 +176,43 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+.locked-badge {
+  background: #eef2fb;
+  border-radius: 999px;
+  color: #2c4a86;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.2rem 0.6rem;
+  white-space: nowrap;
+}
+
+.button-danger {
+  background: #fff;
+  border: 1px solid #f1c9c6;
+  color: #c2413c;
+}
+
+.button-danger:hover:not(:disabled) {
+  background: #fff1f0;
+  border-color: #c2413c;
+}
+
+.button-danger:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.role-name {
+  display: grid;
+}
+
+.role-name small {
+  color: #8a96ad;
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.rename-button {
+  vertical-align: middle;
+}

@@ -21,7 +21,7 @@ import { AuthService } from '../../core/auth/auth.service';
         <strong>{{ auth.user()?.permissions?.length || 0 }} autorisation(s)</strong>
       </div>
     </section>
-    @if (auth.hasPermission('leave.request')) {
+    @if (auth.hasPermission('leave.request') && auth.user()?.hasEmployee) {
       <section class="shortcuts" aria-label="Raccourcis">
         <a class="shortcut" routerLink="/requests/leaves" [queryParams]="{ nouvelle: 1 }">
           <span class="shortcut-icon" aria-hidden="true">＋</span>

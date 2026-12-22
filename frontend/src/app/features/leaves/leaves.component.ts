@@ -46,10 +46,13 @@ interface CalendarCell {
               Administration
             </button>
           }
-          <button class="button button-primary" type="button" (click)="openRequestDialog()" [disabled]="loading() || activeTypes().length === 0" aria-controls="leave-request-dialog">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-            Nouvelle demande
-          </button>
+          <!-- Sans fiche employé (ex. super administrateur) : pas de solde, donc pas de demande. -->
+          @if (auth.user()?.hasEmployee) {
+            <button class="button button-primary" type="button" (click)="openRequestDialog()" [disabled]="loading() || activeTypes().length === 0" aria-controls="leave-request-dialog">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              Nouvelle demande
+            </button>
+          }
         </div>
       </header>
 
@@ -859,7 +862,7 @@ export class LeavesComponent implements OnInit {
       next: (result) => {
         this.types.set(result.types);
         // Arrivée depuis « Demander un congé » du tableau de bord : ouvrir la fenêtre une fois.
-        if (this.route.snapshot.queryParamMap.has('nouvelle') && !this.openedFromLink) {
+        if (this.route.snapshot.queryParamMap.has('nouvelle') && !this.openedFromLink && this.auth.user()?.hasEmployee) {
           this.openedFromLink = true;
           setTimeout(() => this.openRequestDialog());
         }

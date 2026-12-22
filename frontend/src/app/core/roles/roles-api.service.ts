@@ -17,6 +17,10 @@ export interface PermissionSummary {
 
 export interface ManagedRole extends RoleSummary {
   permissions: PermissionSummary[];
+  /** Nombre de comptes ayant ce rôle. */
+  userCount?: number;
+  /** Rôle du système (super administrateur, RH, employé) : non supprimable. */
+  isSystem?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -37,6 +41,14 @@ export class RolesApiService {
     permissionIds: string[];
   }): Observable<ManagedRole> {
     return this.http.post<ManagedRole>(`${API_URL}/roles`, input);
+  }
+
+  renameRole(id: string, name: string): Observable<ManagedRole> {
+    return this.http.patch<ManagedRole>(`${API_URL}/roles/${id}`, { name });
+  }
+
+  deleteRole(id: string): Observable<{ id: string }> {
+    return this.http.delete<{ id: string }>(`${API_URL}/roles/${id}`);
   }
 
   updateRolePermissions(id: string, permissionIds: string[]): Observable<ManagedRole> {

@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from './core/auth/auth.service';
 import { NotificationCenterComponent } from './features/notifications/notification-center.component';
@@ -25,6 +25,18 @@ export class App {
   readonly logoutError = signal('');
   /** Barre latérale repliée (icônes seules) ; le choix est gardé d'une visite à l'autre. */
   readonly sidebarCollapsed = signal(readSidebarPreference());
+
+  /** En-tête de la barre latérale selon le profil : super administrateur, RH ou employé. */
+  readonly brand = computed(() => {
+    const roles = this.auth.user()?.roles ?? [];
+    if (roles.includes('ADMIN')) {
+      return { mark: 'SA', title: 'Super Admin', subtitle: 'ESPACE ADMINISTRATION' };
+    }
+    if (roles.includes('HR_MANAGER')) {
+      return { mark: 'RH', title: 'Gestion RH', subtitle: 'ESPACE RH' };
+    }
+    return { mark: 'ME', title: 'Mon espace', subtitle: 'ESPACE EMPLOYÉ' };
+  });
 
   hasPermission(permission: string): boolean {
     return this.auth.user()?.permissions.includes(permission) ?? false;

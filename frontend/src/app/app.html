@@ -12,8 +12,8 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
       </button>
       <a class="brand" routerLink="/">
-        <span class="brand-mark">RH</span>
-        <span>Gestion RH<small>ESPACE ENTREPRISE</small></span>
+        <span class="brand-mark">{{ brand().mark }}</span>
+        <span>{{ brand().title }}<small>{{ brand().subtitle }}</small></span>
       </a>
 
       <nav aria-label="Navigation principale" [hidden]="user.mustChangePassword">

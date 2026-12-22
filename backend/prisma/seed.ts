@@ -10,43 +10,83 @@ import { seedEmployeeReferenceData } from './employee-reference-data';
 const prisma = new PrismaClient();
 
 const permissions = [
-  ['role.read', 'View roles and permissions'],
-  ['role.create', 'Create roles'],
-  ['role.manage', 'Assign permissions to roles'],
-  ['organization.read', 'View the organization structure'],
+  ['role.read', 'Voir les rôles et leurs permissions'],
+  ['role.create', 'Créer des rôles'],
+  ['role.manage', 'Modifier les permissions des rôles'],
+  [
+    'organization.read',
+    'Voir l’organisation (entreprises, branches, départements, équipes)',
+  ],
   [
     'organization.manage',
-    'Manage companies, branches, departments, teams and positions',
+    'Gérer les entreprises, branches, départements, équipes et postes',
   ],
-  ['employee.read', 'View own employee profile and employee records'],
-  ['employee.manage', 'Manage employee profiles, contracts and documents'],
-  ['leave.read', 'View leave types, balances, requests and calendar'],
-  ['leave.request', 'Submit and cancel own leave requests'],
-  ['leave.manage', 'Review leave requests and view all balances'],
+  ['employee.read', 'Voir sa fiche et les fiches des employés'],
+  [
+    'employee.manage',
+    'Gérer les employés, leurs comptes, contrats et documents',
+  ],
+  ['leave.read', 'Voir les types de congé, soldes, demandes et le calendrier'],
+  ['leave.request', 'Demander et annuler ses propres congés'],
+  ['leave.manage', 'Traiter les demandes de congé et voir tous les soldes'],
   [
     'leave.configure',
-    'Configure leave types, balance accrual rules and balances',
+    'Paramétrer les types de congé, règles d’acquisition et soldes',
   ],
-  ['notification.read', 'View and manage own in-app notifications'],
-  ['certificate.read', 'View and generate employee certificates'],
-  ['certificate.manage', 'Manage certificate templates'],
-  ['certificate.request', 'Request own certificates'],
-  ['payroll.read', 'View salary settings, payroll periods and payslips'],
-  ['payroll.manage', 'Manage salaries, calculate and validate payroll'],
-  ['accounting.read', 'View accounts, journals and financial movements'],
-  ['accounting.manage', 'Manage accounts, journals and accounting entries'],
-  ['legal.read', 'View legal records, documents and deadlines'],
-  ['legal.manage', 'Manage legal records, documents and deadlines'],
-  ['project.read', 'View own projects and the project dashboard'],
-  ['project.manage', 'Create, edit and archive all projects'],
-  ['project.self', 'See own projects and tasks, update own task status'],
-  ['training.read', 'View the training catalog, own enrollments and requests'],
-  ['training.manage', 'Manage courses, enrollments and training requests'],
+  ['notification.read', 'Voir et gérer ses notifications'],
+  ['certificate.read', 'Voir et générer les attestations des employés'],
+  [
+    'certificate.manage',
+    'Gérer les modèles et traiter les demandes d’attestation',
+  ],
+  ['certificate.request', 'Demander ses propres attestations'],
+  ['payroll.read', 'Voir les salaires, périodes de paie et bulletins'],
+  ['payroll.manage', 'Gérer les salaires, calculer et valider la paie'],
+  ['accounting.read', 'Voir les comptes, journaux et mouvements financiers'],
+  ['accounting.manage', 'Gérer les comptes, journaux et écritures comptables'],
+  ['legal.read', 'Voir les dossiers, documents et échéances juridiques'],
+  ['legal.manage', 'Gérer les dossiers, documents et échéances juridiques'],
+  ['project.read', 'Voir ses projets et le tableau de bord des projets'],
+  ['project.manage', 'Créer, modifier et archiver tous les projets'],
+  [
+    'project.self',
+    'Voir ses projets et tâches, changer le statut de ses tâches',
+  ],
+  [
+    'training.read',
+    'Voir le catalogue de formations, ses inscriptions et demandes',
+  ],
+  [
+    'training.manage',
+    'Gérer les formations, inscriptions et demandes de formation',
+  ],
   [
     'config.manage',
-    'Configuration (administrator only): reference lists, leave types, public holidays and work schedules',
+    'Configuration (super administrateur) : listes de référence, congés, jours fériés, horaires, workflows',
   ],
 ] as const;
+
+type PermissionCode = (typeof permissions)[number][0];
+
+/** Réservées au super administrateur : jamais accordées par défaut à un autre rôle. */
+const SUPER_ADMIN_ONLY: PermissionCode[] = [
+  'config.manage',
+  'role.read',
+  'role.create',
+  'role.manage',
+];
+
+/** Accès de base de tout employé. */
+const EMPLOYEE_DEFAULTS: PermissionCode[] = [
+  'leave.read',
+  'leave.request',
+  'certificate.request',
+  'employee.read',
+  'notification.read',
+  'project.read',
+  'project.self',
+  'training.read',
+];
 
 const starterAccounts = [
   {
@@ -210,76 +250,60 @@ async function seed() {
     );
   }
 
+  // Les permissions par défaut ne sont posées que sur un rôle nouveau ou pour une permission
+  // nouvelle : ce que le super administrateur a réglé dans « Rôles et permissions » est gardé.
+  const hrRoleIsNew = !(await prisma.role.findUnique({
+    where: { code: 'HR_MANAGER' },
+  }));
   const role = await prisma.role.upsert({
     where: { code: 'HR_MANAGER' },
-    update: { name: 'Responsable RH' },
+    update: {},
     create: { code: 'HR_MANAGER', name: 'Responsable RH' },
   });
 
-  // L'administrateur a toutes les permissions ; la configuration lui est réservée.
+  // Le super administrateur a toujours toutes les permissions. Le nom choisi dans
+  // « Rôles et permissions » est gardé (update vide).
   const adminRole = await prisma.role.upsert({
     where: { code: 'ADMIN' },
-    update: { name: 'Administrateur' },
-    create: { code: 'ADMIN', name: 'Administrateur' },
+    update: {},
+    create: { code: 'ADMIN', name: 'Super administrateur' },
   });
 
+  const employeeRoleIsNew = !(await prisma.role.findUnique({
+    where: { code: 'EMPLOYEE' },
+  }));
   const employeeRole = await prisma.role.upsert({
     where: { code: 'EMPLOYEE' },
-    update: { name: 'Employé' },
+    update: {},
     create: { code: 'EMPLOYEE', name: 'Employé' },
   });
 
+  const grant = (roleId: string, permissionId: string) =>
+    prisma.rolePermission.upsert({
+      where: { roleId_permissionId: { roleId, permissionId } },
+      update: {},
+      create: { roleId, permissionId },
+    });
+
   for (const [code, description] of permissions) {
+    const isNewPermission = !(await prisma.permission.findUnique({
+      where: { code },
+    }));
     const permission = await prisma.permission.upsert({
       where: { code },
       update: { description },
       create: { code, description },
     });
 
-    await prisma.rolePermission.upsert({
-      where: {
-        roleId_permissionId: {
-          roleId: adminRole.id,
-          permissionId: permission.id,
-        },
-      },
-      update: {},
-      create: { roleId: adminRole.id, permissionId: permission.id },
-    });
-
-    if (code !== 'config.manage') {
-      await prisma.rolePermission.upsert({
-        where: {
-          roleId_permissionId: {
-            roleId: role.id,
-            permissionId: permission.id,
-          },
-        },
-        update: {},
-        create: { roleId: role.id, permissionId: permission.id },
-      });
+    await grant(adminRole.id, permission.id);
+    if ((hrRoleIsNew || isNewPermission) && !SUPER_ADMIN_ONLY.includes(code)) {
+      await grant(role.id, permission.id);
     }
-
     if (
-      code === 'leave.read' ||
-      code === 'leave.request' ||
-      code === 'certificate.request' ||
-      code === 'employee.read' ||
-      code === 'notification.read' ||
-      code === 'project.read' ||
-      code === 'project.self' ||
-      code === 'training.read'
+      (employeeRoleIsNew || isNewPermission) &&
+      EMPLOYEE_DEFAULTS.includes(code)
     ) {
-      await prisma.rolePermission.upsert({
-        where: {
-          roleId_permissionId: {
-            roleId: employeeRole.id,
-            permissionId: permission.id,
-          },
-        },
-        update: {},
-        create: { roleId: employeeRole.id, permissionId: permission.id },
-      });
+      await grant(employeeRole.id, permission.id);
     }
   }
 
@@ -337,17 +361,6 @@ async function seed() {
       },
     });
   }
-
-  await prisma.userRole.upsert({
-    where: {
-      userId_roleId: {
-        userId: admin.id,
-        roleId: role.id,
-      },
-    },
-    update: {},
-    create: { userId: admin.id, roleId: role.id },
-  });
 
   await prisma.userRole.upsert({
     where: { userId_roleId: { userId: admin.id, roleId: adminRole.id } },
