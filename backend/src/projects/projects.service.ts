@@ -15,6 +15,7 @@ import {
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ProjectRulesService } from './project-rules.service';
 import {
   ArchiveProjectDto,
   CreateProjectDto,
@@ -79,6 +80,7 @@ export class ProjectsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly rules: ProjectRulesService,
   ) {}
 
   async list(user: AuthenticatedUser, query: ListProjectsQueryDto) {
@@ -410,16 +412,32 @@ export class ProjectsService {
     members: ProjectMemberDto[],
     scope: ProjectScope,
   ): Promise<void> {
-    const employeeIds = members.map((member) => member.employeeId);
-    if (new Set(employeeIds).size !== employeeIds.length) {
+    // Règles de l'entreprise du projet (Configuration › Projets), sinon la règle générale.
+    const rules = await this.rules.forCompany(scope.companyId);
+    const pairs = new Set(
+      members.map((member) => `${member.employeeId}:${member.role}`),
+    );
+    if (pairs.size !== members.length) {
       throw new BadRequestException(
-        'Un employé ne peut apparaître qu’une fois dans un projet.',
+        'Un employé ne peut pas avoir deux fois le même rôle dans un projet.',
       );
     }
-    for (const role of PROJECT_EDITOR_ROLES) {
-      if (members.filter((member) => member.role === role).length > 1) {
+    const employeeIds = [
+      ...new Set(members.map((member) => member.employeeId)),
+    ];
+    if (!rules.allowMultipleRoles && employeeIds.length !== members.length) {
+      throw new BadRequestException(
+        'Un employé ne peut avoir qu’un seul rôle dans un projet de cette entreprise (Configuration › Projets).',
+      );
+    }
+    const limits: [ProjectRole, number][] = [
+      [ProjectRole.SCRUM_MASTER, rules.maxScrumMasters],
+      [ProjectRole.PRODUCT_OWNER, rules.maxProductOwners],
+    ];
+    for (const [role, max] of limits) {
+      if (members.filter((member) => member.role === role).length > max) {
         throw new BadRequestException(
-          `Un projet a au plus un ${ROLE_LABELS[role]}.`,
+          `Un projet de cette entreprise a au plus ${max} ${ROLE_LABELS[role]} (Configuration › Projets).`,
         );
       }
     }
@@ -465,12 +483,22 @@ export class ProjectsService {
     previousMembers: Set<string>,
   ): Promise<void> {
     const company = project.company ? ` (${project.company.name})` : '';
+    // Une seule notification par personne, avec tous ses rôles.
+    const added = new Map<string, { userId: string | null; roles: string[] }>();
     for (const member of project.members) {
       if (previousMembers.has(member.employee.id)) continue;
-      await this.notifications.notifyUser(tx, member.employee.userId, {
+      const entry = added.get(member.employee.id) ?? {
+        userId: member.employee.userId,
+        roles: [],
+      };
+      entry.roles.push(ROLE_LABELS[member.role]);
+      added.set(member.employee.id, entry);
+    }
+    for (const { userId, roles } of added.values()) {
+      await this.notifications.notifyUser(tx, userId, {
         type: NotificationType.PROJECT_MEMBER_ADDED,
         title: 'Nouveau projet',
-        message: `Vous avez été ajouté au projet « ${project.name} »${company} en tant que ${ROLE_LABELS[member.role]}.`,
+        message: `Vous avez été ajouté au projet « ${project.name} »${company} en tant que ${roles.join(' et ')}.`,
         entityId: project.id,
       });
     }

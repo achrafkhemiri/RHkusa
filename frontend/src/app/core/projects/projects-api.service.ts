@@ -112,7 +112,7 @@ export interface ProjectTask {
 export interface ProjectTaskBoard {
   project: { id: string; name: string };
   canEdit: boolean;
-  members: { employeeId: string; name: string; role: ProjectRole }[];
+  members: { employeeId: string; name: string; role: ProjectRole; roles?: ProjectRole[] }[];
   tasks: ProjectTask[];
 }
 
@@ -135,6 +135,7 @@ export interface MyProject {
   endDate: string;
   company?: { id: string; name: string } | null;
   role: ProjectRole;
+  roles?: ProjectRole[];
   canEditTasks: boolean;
   taskCount: number;
   doneCount: number;
@@ -145,6 +146,22 @@ export interface MyProjectWork {
   hasEmployee: boolean;
   projects: MyProject[];
   tasks: ProjectTask[];
+}
+
+/** Règles de composition des projets d'une entreprise (Configuration › Projets). */
+export interface ProjectRules {
+  maxScrumMasters: number;
+  maxProductOwners: number;
+  allowMultipleRoles: boolean;
+}
+
+export interface AppliedProjectRules extends ProjectRules {
+  source: 'company' | 'general' | 'default';
+}
+
+export interface ProjectRulesOverview {
+  general: ProjectRules;
+  companies: { id: string; name: string; rules: ProjectRules | null }[];
 }
 
 export interface ProjectFilters {
@@ -206,6 +223,22 @@ export class ProjectsApiService {
 
   restore(id: string): Observable<Project> {
     return this.http.post<Project>(`${this.baseUrl}/${id}/restore`, {});
+  }
+
+  rules(companyId: string): Observable<AppliedProjectRules> {
+    return this.http.get<AppliedProjectRules>(`${this.baseUrl}/rules`, { params: { companyId } });
+  }
+
+  rulesOverview(): Observable<ProjectRulesOverview> {
+    return this.http.get<ProjectRulesOverview>(`${API_URL}/configuration/project-rules`);
+  }
+
+  saveRules(rules: ProjectRules & { companyId?: string }): Observable<ProjectRules> {
+    return this.http.put<ProjectRules>(`${API_URL}/configuration/project-rules`, rules);
+  }
+
+  resetCompanyRules(companyId: string): Observable<AppliedProjectRules> {
+    return this.http.delete<AppliedProjectRules>(`${API_URL}/configuration/project-rules/${companyId}`);
   }
 
   myWork(): Observable<MyProjectWork> {

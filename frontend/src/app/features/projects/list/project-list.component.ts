@@ -21,7 +21,9 @@ import {
   ProjectRole,
   ProjectsApiService,
   ProjectStatus,
+  AppliedProjectRules,
 } from '../../../core/projects/projects-api.service';
+import { apiErrorMessage } from '../../../core/http-error';
 import { ProjectTasksDialogComponent } from '../tasks/project-tasks-dialog.component';
 
 const PAGE_SIZE = 10;
@@ -80,6 +82,34 @@ export class ProjectListComponent implements OnInit {
   readonly roleLabels = PROJECT_ROLE_LABELS;
   readonly statuses = Object.keys(PROJECT_STATUS_LABELS) as ProjectStatus[];
   readonly teamRoles: ProjectRole[] = ['DEVELOPER', 'TESTER'];
+  /** Règle de l'entreprise choisie (Configuration › Projets). */
+  readonly rules = signal<AppliedProjectRules>({
+    maxScrumMasters: 1,
+    maxProductOwners: 1,
+    allowMultipleRoles: false,
+    source: 'default',
+  });
+
+  /** Rôles proposés sur les lignes « Membre » : SM / PO en plus si l'entreprise en autorise plusieurs. */
+  readonly memberRoles = computed<ProjectRole[]>(() => {
+    const rules = this.rules();
+    return [
+      ...this.teamRoles,
+      ...(rules.maxScrumMasters > 1 ? (['SCRUM_MASTER'] as ProjectRole[]) : []),
+      ...(rules.maxProductOwners > 1 ? (['PRODUCT_OWNER'] as ProjectRole[]) : []),
+    ];
+  });
+
+  readonly rulesSummary = computed(() => {
+    const rules = this.rules();
+    const plural = (count: number, label: string) => `${count} ${label}${count > 1 ? 's' : ''}`;
+    const origin =
+      rules.source === 'company' ? 'Règle de l’entreprise' : 'Règle générale';
+    return `${origin} : jusqu’à ${plural(rules.maxScrumMasters, 'Scrum Master')} et ${plural(
+      rules.maxProductOwners,
+      'Product Owner',
+    )} ; ${rules.allowMultipleRoles ? 'une personne peut cumuler plusieurs rôles' : 'un seul rôle par personne'}.`;
+  });
   readonly canManage = () => this.auth.hasPermission('project.manage');
 
   readonly loading = signal(true);
@@ -149,8 +179,10 @@ export class ProjectListComponent implements OnInit {
   // ── Display helpers ──
 
   memberName(project: Project, role: ProjectRole): string {
-    const member = project.members.find((item) => item.role === role);
-    return member ? `${member.employee.firstName} ${member.employee.lastName}` : '—';
+    const names = project.members
+      .filter((item) => item.role === role)
+      .map((item) => `${item.employee.firstName} ${item.employee.lastName}`);
+    return names.length ? names.join(', ') : '—';
   }
 
   organization(project: Project): string {
@@ -211,6 +243,8 @@ export class ProjectListComponent implements OnInit {
 
   /** Employees in scope not yet used in another slot of the form. */
   availableEmployees(current: string) {
+    // Cumul autorisé : la même personne peut occuper plusieurs lignes (avec des rôles différents).
+    if (this.rules().allowMultipleRoles) return this.scopedEmployees();
     const used = new Set(
       [this.form.scrumMasterId, this.form.productOwnerId, ...this.form.team.map((item) => item.employeeId)].filter(
         (id) => id && id !== current,
@@ -219,7 +253,17 @@ export class ProjectListComponent implements OnInit {
     return this.scopedEmployees().filter((employee) => !used.has(employee.id));
   }
 
+  /** Charge la règle de l'entreprise pour adapter le formulaire. */
+  private loadRules(companyId: string): void {
+    if (!companyId) return;
+    this.api.rules(companyId).subscribe({
+      next: (rules) => this.rules.set(rules),
+      error: () => undefined,
+    });
+  }
+
   onCompanyChange(): void {
+    this.loadRules(this.form.companyId);
     this.form.branchId = '';
     this.form.departmentId = '';
     this.form.teamId = '';
@@ -276,12 +320,16 @@ export class ProjectListComponent implements OnInit {
 
   openCreate(): void {
     this.form = emptyForm();
+    this.rules.set({ maxScrumMasters: 1, maxProductOwners: 1, allowMultipleRoles: false, source: 'default' });
     this.editingId.set(null);
     this.openFormDialog();
   }
 
   openEdit(project: Project): void {
     const find = (role: ProjectRole) => project.members.find((item) => item.role === role)?.employee.id ?? '';
+    const scrumMasterId = find('SCRUM_MASTER');
+    const productOwnerId = find('PRODUCT_OWNER');
+    this.loadRules(project.company?.id ?? '');
     this.form = {
       name: project.name,
       description: project.description ?? '',
@@ -293,10 +341,15 @@ export class ProjectListComponent implements OnInit {
       branchId: project.branch?.id ?? '',
       departmentId: project.department?.id ?? '',
       teamId: project.team?.id ?? '',
-      scrumMasterId: find('SCRUM_MASTER'),
-      productOwnerId: find('PRODUCT_OWNER'),
+      scrumMasterId,
+      productOwnerId,
+      // Les SM / PO supplémentaires (si la règle le permet) vont dans les lignes « Membre ».
       team: project.members
-        .filter((item) => this.teamRoles.includes(item.role))
+        .filter(
+          (item) =>
+            !(item.role === 'SCRUM_MASTER' && item.employee.id === scrumMasterId) &&
+            !(item.role === 'PRODUCT_OWNER' && item.employee.id === productOwnerId),
+        )
         .map((item) => ({ employeeId: item.employee.id, role: item.role })),
     };
     this.editingId.set(project.id);
@@ -435,6 +488,9 @@ export class ProjectListComponent implements OnInit {
 
   private messageOf(error: unknown, fallback: string): string {
     if (error instanceof HttpErrorResponse) {
+      if (error.status === 400) {
+        return apiErrorMessage(error, fallback);
+      }
       if (error.status === 409) {
         return 'Un projet porte déjà ce nom.';
       }

@@ -104,7 +104,7 @@ type TaskFilter = 'OPEN' | ProjectTaskStatus | 'ALL';
                 <div class="project-top">
                   <div>
                     <h3>{{ project.name }}</h3>
-                    <p>{{ project.company?.name || 'Sans entreprise' }} · {{ roleLabels[project.role] }}</p>
+                    <p>{{ project.company?.name || 'Sans entreprise' }} · {{ rolesOf(project) }}</p>
                   </div>
                   <span class="status-pill" [class]="'status-pill status-' + project.status">{{ projectStatusLabels[project.status] }}</span>
                 </div>
@@ -173,6 +173,10 @@ export class MyProjectWorkComponent implements OnInit {
         this.error.set(apiErrorMessage(error, 'Impossible de charger vos projets.'));
       },
     });
+  }
+
+  rolesOf(project: MyProjectWork['projects'][number]): string {
+    return (project.roles ?? [project.role]).map((role) => this.roleLabels[role]).join(' + ');
   }
 
   countBy(status: ProjectTaskStatus): number {

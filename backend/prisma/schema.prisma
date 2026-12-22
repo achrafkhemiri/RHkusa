@@ -889,8 +889,23 @@ model ProjectMember {
   employee   Employee    @relation(fields: [employeeId], references: [id])
   createdAt  DateTime    @default(now())
 
-  @@unique([projectId, employeeId])
+  // Une ligne par rôle : un employé peut cumuler plusieurs rôles si la règle de son entreprise le permet.
+  @@unique([projectId, employeeId, role])
   @@index([employeeId])
+}
+
+/// Règles de composition des projets (Configuration › Projets). companyId absent = règle générale ;
+/// une entreprise peut avoir la sienne (grande entreprise, start-up…).
+model ProjectRules {
+  id                 String   @id @default(uuid()) @map("_id")
+  companyId          String?
+  maxScrumMasters    Int      @default(1)
+  maxProductOwners   Int      @default(1)
+  allowMultipleRoles Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([companyId])
 }
 
 // ── Formation (reprise de kusa-erp) ──

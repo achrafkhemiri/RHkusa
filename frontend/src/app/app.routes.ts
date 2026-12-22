@@ -160,6 +160,15 @@ export const routes: Routes = [
         ),
     },
     {
+      label: 'Projets',
+      path: 'projects',
+      permission: 'config.manage',
+      loadComponent: () =>
+        import('./features/configuration/projects/project-rules.component').then(
+          (module) => module.ProjectRulesComponent,
+        ),
+    },
+    {
       label: 'Workflows de validation',
       path: 'workflows',
       permission: 'config.manage',

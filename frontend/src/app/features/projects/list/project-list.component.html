@@ -233,6 +233,9 @@
       @if (scopeNotice()) {
         <p class="scope-hint scope-warning span-2" role="status">{{ scopeNotice() }}</p>
       }
+      @if (form.companyId) {
+        <p class="scope-hint span-2 rules-hint">{{ rulesSummary() }}</p>
+      }
       <label class="field">
         <span>Scrum Master</span>
         <select name="scrumMasterId" [(ngModel)]="form.scrumMasterId">
@@ -267,7 +270,7 @@
             <label class="field">
               <span>Rôle</span>
               <select [name]="'member-role-' + index" [(ngModel)]="member.role">
-                @for (role of teamRoles; track role) {
+                @for (role of memberRoles(); track role) {
                   <option [value]="role">{{ roleLabels[role] }}</option>
                 }
               </select>

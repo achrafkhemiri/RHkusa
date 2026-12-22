@@ -4,6 +4,10 @@ import { ProjectRole, ProjectStatus } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  DEFAULT_PROJECT_RULES,
+  ProjectRulesService,
+} from './project-rules.service';
 import { ProjectsService } from './projects.service';
 
 const manager: AuthenticatedUser = {
@@ -73,10 +77,15 @@ describe('ProjectsService', () => {
     $transaction: jest.fn(),
   };
   const notificationsMock = { notifyUser: jest.fn() };
+  const rulesMock = { forCompany: jest.fn() };
 
   beforeEach(async () => {
     jest.clearAllMocks();
     prismaMock.company.findUnique.mockResolvedValue({ id: COMPANY_ID });
+    rulesMock.forCompany.mockResolvedValue({
+      ...DEFAULT_PROJECT_RULES,
+      source: 'default',
+    });
     prismaMock.$transaction.mockImplementation(
       (callback: (tx: typeof prismaMock) => unknown) => callback(prismaMock),
     );
@@ -85,6 +94,7 @@ describe('ProjectsService', () => {
         ProjectsService,
         { provide: PrismaService, useValue: prismaMock },
         { provide: NotificationsService, useValue: notificationsMock },
+        { provide: ProjectRulesService, useValue: rulesMock },
       ],
     }).compile();
     service = module.get(ProjectsService);
@@ -155,6 +165,70 @@ describe('ProjectsService', () => {
         manager,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  const twoRolesForOnePerson = {
+    name: 'ERP',
+    companyId: COMPANY_ID,
+    startDate: '2026-01-01',
+    endDate: '2026-06-30',
+    members: [
+      { employeeId: 'employee-id', role: ProjectRole.SCRUM_MASTER },
+      { employeeId: 'employee-id', role: ProjectRole.DEVELOPER },
+    ],
+  };
+
+  it('refuses two roles for one person under the default rules', async () => {
+    await expect(
+      service.create(twoRolesForOnePerson, manager),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('accepts two roles for one person when the company allows it', async () => {
+    rulesMock.forCompany.mockResolvedValue({
+      maxScrumMasters: 1,
+      maxProductOwners: 1,
+      allowMultipleRoles: true,
+      source: 'company',
+    });
+    prismaMock.employee.count.mockResolvedValue(1);
+    prismaMock.project.create.mockResolvedValue(
+      projectRecord(ProjectRole.SCRUM_MASTER),
+    );
+
+    await service.create(twoRolesForOnePerson, manager);
+
+    expect(rulesMock.forCompany).toHaveBeenCalledWith(COMPANY_ID);
+    expect(prismaMock.project.create).toHaveBeenCalled();
+  });
+
+  it('accepts two Scrum Masters when the company allows it', async () => {
+    rulesMock.forCompany.mockResolvedValue({
+      maxScrumMasters: 2,
+      maxProductOwners: 1,
+      allowMultipleRoles: false,
+      source: 'company',
+    });
+    prismaMock.employee.count.mockResolvedValue(2);
+    prismaMock.project.create.mockResolvedValue(
+      projectRecord(ProjectRole.SCRUM_MASTER),
+    );
+
+    await service.create(
+      {
+        name: 'ERP',
+        companyId: COMPANY_ID,
+        startDate: '2026-01-01',
+        endDate: '2026-06-30',
+        members: [
+          { employeeId: 'a', role: ProjectRole.SCRUM_MASTER },
+          { employeeId: 'b', role: ProjectRole.SCRUM_MASTER },
+        ],
+      },
+      manager,
+    );
+
+    expect(prismaMock.project.create).toHaveBeenCalled();
   });
 
   it('refuses an end date before the start date', async () => {

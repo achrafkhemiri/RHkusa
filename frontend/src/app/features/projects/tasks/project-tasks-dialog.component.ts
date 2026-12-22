@@ -78,7 +78,7 @@ function emptyTaskForm(): TaskForm {
                   <select name="assignee" [(ngModel)]="form.assigneeEmployeeId">
                     <option value="">— Non assignée —</option>
                     @for (member of data.members; track member.employeeId) {
-                      <option [value]="member.employeeId">{{ member.name }} · {{ roleLabels[member.role] }}</option>
+                      <option [value]="member.employeeId">{{ member.name }} · {{ rolesOf(member) }}</option>
                     }
                   </select>
                 </label>
@@ -199,6 +199,10 @@ export class ProjectTasksDialogComponent {
   onClosed(): void {
     if (this.dirty) this.changed.emit();
     this.dirty = false;
+  }
+
+  rolesOf(member: ProjectTaskBoard['members'][number]): string {
+    return (member.roles ?? [member.role]).map((role) => this.roleLabels[role]).join(' + ');
   }
 
   tasksBy(status: ProjectTaskStatus): ProjectTask[] {

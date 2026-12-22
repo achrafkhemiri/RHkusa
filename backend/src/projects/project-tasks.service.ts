@@ -84,11 +84,7 @@ export class ProjectTasksService {
     return {
       project: { id: project.id, name: project.name },
       canEdit,
-      members: project.members.map((member) => ({
-        employeeId: member.employee.id,
-        name: `${member.employee.firstName} ${member.employee.lastName}`,
-        role: member.role,
-      })),
+      members: this.groupMembers(project),
       tasks: tasks.map((task) => this.present(task, canEdit, myEmployeeId)),
     };
   }
@@ -232,8 +228,8 @@ export class ProjectTasksService {
     ]);
     return {
       hasEmployee: true,
-      projects: memberships
-        .map(({ role, project }) => ({
+      projects: this.groupMemberships(memberships)
+        .map(({ roles, project }) => ({
           id: project.id,
           name: project.name,
           description: project.description,
@@ -241,8 +237,9 @@ export class ProjectTasksService {
           startDate: project.startDate,
           endDate: project.endDate,
           company: project.company,
-          role,
-          canEditTasks: TASK_EDITOR_ROLES.includes(role),
+          role: roles[0],
+          roles,
+          canEditTasks: roles.some((role) => TASK_EDITOR_ROLES.includes(role)),
           taskCount: project.tasks.length,
           doneCount: project.tasks.filter(
             (task) => task.status === ProjectTaskStatus.DONE,
@@ -259,6 +256,46 @@ export class ProjectTasksService {
   }
 
   // ─── Outils ─────────────────────────────────────────────────────────────────
+
+  /** Une ligne par personne, avec tous ses rôles (cumul possible selon Configuration › Projets). */
+  private groupMembers(project: ProjectAccess) {
+    const byEmployee = new Map<
+      string,
+      {
+        employeeId: string;
+        name: string;
+        role: ProjectRole;
+        roles: ProjectRole[];
+      }
+    >();
+    for (const member of project.members) {
+      const existing = byEmployee.get(member.employee.id);
+      if (existing) {
+        existing.roles.push(member.role);
+        continue;
+      }
+      byEmployee.set(member.employee.id, {
+        employeeId: member.employee.id,
+        name: `${member.employee.firstName} ${member.employee.lastName}`,
+        role: member.role,
+        roles: [member.role],
+      });
+    }
+    return [...byEmployee.values()];
+  }
+
+  /** Un projet par entrée, avec les rôles de l'employé dans ce projet. */
+  private groupMemberships<T extends { id: string }>(
+    memberships: { role: ProjectRole; project: T }[],
+  ): { roles: ProjectRole[]; project: T }[] {
+    const byProject = new Map<string, { roles: ProjectRole[]; project: T }>();
+    for (const { role, project } of memberships) {
+      const existing = byProject.get(project.id);
+      if (existing) existing.roles.push(role);
+      else byProject.set(project.id, { roles: [role], project });
+    }
+    return [...byProject.values()];
+  }
 
   private present<T extends { assigneeEmployeeId: string | null }>(
     task: T,
