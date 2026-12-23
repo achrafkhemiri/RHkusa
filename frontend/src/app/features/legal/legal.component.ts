@@ -368,7 +368,7 @@ import {
       margin-bottom: 1.5rem;
     }
     .page-heading h1 {
-      color: #17213a;
+      color: var(--text);
       font-size: 2rem;
       margin: 0.35rem 0;
     }
@@ -376,18 +376,18 @@ import {
     .helper-text,
     .empty-state,
     .record-meta {
-      color: #6b7488;
+      color: var(--text-3);
     }
     .eyebrow {
-      color: #64708a;
+      color: var(--text-3);
       font-size: 0.72rem;
       font-weight: 700;
       letter-spacing: 0.12em;
     }
     .panel,
     .record-card {
-      background: #fff;
-      border: 1px solid #e8ebf2;
+      background: var(--surface);
+      border: 1px solid var(--line);
       border-radius: 0.9rem;
       margin-bottom: 1.25rem;
       padding: 1.25rem;
@@ -403,16 +403,16 @@ import {
       max-width: 950px;
     }
     label {
-      color: #56617a;
+      color: var(--text-2);
       font-size: 0.85rem;
     }
     input,
     select,
     textarea {
-      background: #fff;
-      border: 1px solid #dce1eb;
+      background: var(--surface);
+      border: 1px solid var(--line);
       border-radius: 0.45rem;
-      color: #17213a;
+      color: var(--text);
       font: inherit;
       min-height: 2.45rem;
       padding: 0.55rem 0.65rem;
@@ -422,8 +422,8 @@ import {
       resize: vertical;
     }
     button {
-      background: #3658d4;
-      border: 1px solid #3658d4;
+      background: var(--accent);
+      border: 1px solid var(--accent);
       border-radius: 0.45rem;
       color: #fff;
       cursor: pointer;
@@ -435,14 +435,14 @@ import {
       opacity: 0.55;
     }
     .secondary {
-      background: #fff;
-      border-color: #dce1eb;
-      color: #34405a;
+      background: var(--surface);
+      border-color: var(--line);
+      color: var(--text-2);
     }
     .danger {
-      background: #fff;
-      border-color: #efc7c4;
-      color: #b42318;
+      background: var(--surface);
+      border-color: var(--danger-line);
+      color: var(--danger-text);
     }
     .form-actions {
       grid-column: 2;
@@ -457,21 +457,21 @@ import {
     }
     th,
     td {
-      border-bottom: 1px solid #edf0f5;
+      border-bottom: 1px solid var(--divider);
       padding: 0.7rem 0.55rem;
       text-align: left;
       vertical-align: top;
     }
     th {
-      color: #56617a;
+      color: var(--text-2);
       font-size: 0.8rem;
     }
     td {
-      color: #26324b;
+      color: var(--text);
       font-size: 0.86rem;
     }
     .subline {
-      color: #6b7488;
+      color: var(--text-3);
       display: block;
       margin-top: 0.3rem;
     }
@@ -490,7 +490,7 @@ import {
       grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     }
     .record-editor {
-      border-bottom: 1px solid #edf0f5;
+      border-bottom: 1px solid var(--divider);
       margin: 0.9rem 0;
       padding-bottom: 0.9rem;
     }
@@ -509,14 +509,14 @@ import {
       margin: 0.25rem 0;
     }
     .type-chip {
-      background: #eef2ff;
+      background: var(--accent-soft);
       border-radius: 999px;
-      color: #344da6;
+      color: var(--accent-text);
       font-size: 0.75rem;
       padding: 0.25rem 0.55rem;
     }
     .document-area {
-      border-top: 1px solid #edf0f5;
+      border-top: 1px solid var(--divider);
       margin-top: 1rem;
       padding-top: 0.75rem;
     }
@@ -530,7 +530,7 @@ import {
     }
     .document-area li {
       align-items: center;
-      border-bottom: 1px solid #f0f2f6;
+      border-bottom: 1px solid var(--divider);
       display: flex;
       gap: 0.6rem;
       justify-content: space-between;
@@ -539,15 +539,15 @@ import {
     .link-button {
       background: none;
       border: 0;
-      color: #3658d4;
+      color: var(--accent-text);
       padding: 0;
       text-align: left;
       text-decoration: underline;
     }
     .upload-control {
       align-items: center;
-      background: #f7f8fb;
-      border: 1px dashed #cdd4e2;
+      background: var(--surface-2);
+      border: 1px dashed var(--line-strong);
       border-radius: 0.5rem;
       cursor: pointer;
       display: flex;
@@ -562,10 +562,10 @@ import {
       padding: 0;
     }
     .disclaimer {
-      background: #eef6ff;
-      border: 1px solid #cfe4fb;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-line);
       border-radius: 0.65rem;
-      color: #244a6e;
+      color: var(--accent-text);
       line-height: 1.55;
       margin-bottom: 1rem;
       padding: 0.8rem 1rem;

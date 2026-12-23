@@ -1,6 +1,6 @@
 @if (auth.user(); as user) {
-  <div class="application-shell">
-    <aside class="sidebar" [class.is-collapsed]="sidebarCollapsed()">
+  <div class="application-shell" [class.nav-open]="mobileNavOpen()">
+    <aside class="sidebar" [class.is-collapsed]="sidebarCollapsed()" [class.is-open]="mobileNavOpen()">
       <button
         class="sidebar-toggle"
         type="button"
@@ -11,83 +11,117 @@
       >
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
       </button>
+
       <a class="brand" routerLink="/">
         <span class="brand-mark">{{ brand().mark }}</span>
-        <span>{{ brand().title }}<small>{{ brand().subtitle }}</small></span>
+        <span class="brand-text">{{ brand().title }}<small>{{ brand().subtitle }}</small></span>
       </a>
 
       <nav aria-label="Navigation principale" [hidden]="user.mustChangePassword">
-        <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" [attr.title]="sidebarCollapsed() ? 'Tableau de bord' : null">
-          <span class="nav-icon">⌂</span>
-          <span class="nav-label">Tableau de bord</span>
-        </a>
-        @if (hasPermission('role.read')) {
-          <a routerLink="/roles" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Rôles et permissions' : null">
-            <span class="nav-icon">⚙</span>
-            <span class="nav-label">Rôles et permissions</span>
-          </a>
-        }
-        @if (hasPermission('organization.read')) {
-          <a routerLink="/organization" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Organisation' : null">
-            <span class="nav-icon">▦</span>
-            <span class="nav-label">Organisation</span>
-          </a>
-        }
-        @if (hasPermission('employee.read')) {
-          <a routerLink="/employees" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Employés' : null">
-            <span class="nav-icon">♙</span>
-            <span class="nav-label">Employés</span>
-          </a>
-        }
-        @if (hasPermission('leave.read') || hasPermission('certificate.read') || hasPermission('certificate.request')) {
-          <a routerLink="/requests" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Gestion des demandes' : null">
-            <span class="nav-icon">✉</span>
-            <span class="nav-label">Gestion des demandes</span>
-          </a>
-        }
-        @if (hasPermission('project.read') || hasPermission('project.self')) {
-          <a routerLink="/projects" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Projets' : null">
-            <span class="nav-icon">◫</span>
-            <span class="nav-label">Projets</span>
-          </a>
-        }
-        @if (hasPermission('training.read')) {
-          <a routerLink="/training" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Formation' : null">
-            <span class="nav-icon">✎</span>
-            <span class="nav-label">Formation</span>
-          </a>
-        }
-        @if (hasPermission('payroll.read') || hasPermission('accounting.read') || hasPermission('legal.read')) {
-          <a routerLink="/administration" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Gestion administrative et financière' : null">
-            <span class="nav-icon">€</span>
-            <span class="nav-label">Gestion administrative et financière</span>
-          </a>
-        }
-        @if (hasPermission('config.manage')) {
-          <a routerLink="/configuration" routerLinkActive="active" [attr.title]="sidebarCollapsed() ? 'Configuration' : null">
-            <span class="nav-icon">⚙</span>
-            <span class="nav-label">Configuration</span>
-          </a>
+        @for (group of navigation(); track group.label) {
+          <p class="nav-group">{{ group.label }}</p>
+          @for (item of group.items; track item.path) {
+            <a
+              [routerLink]="item.path"
+              routerLinkActive="active"
+              [routerLinkActiveOptions]="{ exact: !!item.exact }"
+              [attr.title]="sidebarCollapsed() ? item.label : null"
+            >
+              <span class="nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  @for (d of icons[item.icon]; track $index) {
+                    <path [attr.d]="d" />
+                  }
+                </svg>
+              </span>
+              <span class="nav-label">{{ item.label }}</span>
+            </a>
+          }
         }
       </nav>
 
       <div class="sidebar-footer">
-        <span class="online-dot"></span>
-        <span class="nav-label">Connexion sécurisée</span>
+        <span class="footer-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            @for (d of icons.lock; track $index) {
+              <path [attr.d]="d" />
+            }
+          </svg>
+          <span class="online-dot"></span>
+        </span>
+        <span class="nav-label">Connexion sécurisée<small>Session chiffrée</small></span>
       </div>
     </aside>
 
+    <button
+      class="nav-scrim"
+      type="button"
+      tabindex="-1"
+      aria-label="Fermer le menu"
+      (click)="mobileNavOpen.set(false)"
+    ></button>
+
     <div class="main-column">
       <header class="topbar">
-        <div>
-          <span class="topbar-label">Connecté en tant que</span>
-          <strong>{{ user.email }}</strong>@if (user.roleNames?.length) { <span class="topbar-position"> · {{ user.roleNames?.join(', ') }}</span> }
+        <button
+          class="icon-action menu-button"
+          type="button"
+          (click)="toggleMobileNav()"
+          aria-label="Ouvrir le menu"
+          [attr.aria-expanded]="mobileNavOpen()"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            @for (d of icons.menu; track $index) {
+              <path [attr.d]="d" />
+            }
+          </svg>
+        </button>
+
+        <div class="breadcrumb">
+          <span class="breadcrumb-root">{{ brand().subtitle }}</span>
+          <svg class="breadcrumb-sep" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+          <strong>{{ currentSection() }}</strong>
         </div>
-        @if (!user.mustChangePassword) {
-          <app-notification-center />
-        }
-        <a class="profile-link" routerLink="/profile" routerLinkActive="active">Mon profil</a>
-        <button class="logout-button" type="button" (click)="logout()">Déconnexion</button>
+
+        <div class="topbar-actions">
+          <button
+            class="icon-action theme-toggle"
+            type="button"
+            (click)="theme.toggle()"
+            [attr.aria-label]="theme.isDark() ? 'Passer au thème clair' : 'Passer au thème sombre'"
+            [title]="theme.isDark() ? 'Thème clair' : 'Thème sombre'"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              @for (d of theme.isDark() ? icons.sun : icons.moon; track $index) {
+                <path [attr.d]="d" />
+              }
+            </svg>
+          </button>
+
+          @if (!user.mustChangePassword) {
+            <app-notification-center />
+          }
+
+          <span class="topbar-divider" aria-hidden="true"></span>
+
+          <a class="profile-link" routerLink="/profile" routerLinkActive="active" title="Mon profil">
+            <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+            <span class="profile-text">
+              <strong>{{ displayName() || user.email }}</strong>
+              <span class="topbar-position">{{ user.roleNames?.length ? user.roleNames?.join(', ') : user.email }}</span>
+            </span>
+            <span class="visually-hidden">Mon profil</span>
+          </a>
+
+          <button class="logout-button" type="button" (click)="logout()" title="Déconnexion">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              @for (d of icons.logout; track $index) {
+                <path [attr.d]="d" />
+              }
+            </svg>
+            <span class="logout-label">Déconnexion</span>
+          </button>
+        </div>
       </header>
 
       @if (logoutError()) {

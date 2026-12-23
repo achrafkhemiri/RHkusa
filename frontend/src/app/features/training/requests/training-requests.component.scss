@@ -3,23 +3,23 @@
 }
 
 .request-PENDING {
-  background: #fff4e5;
-  color: #b06c10;
+  background: var(--warning-soft);
+  color: var(--warning-text);
 }
 
 .request-APPROVED {
-  background: #eaf8f1;
-  color: #16895e;
+  background: var(--success-soft);
+  color: var(--success-text);
 }
 
 .request-REJECTED {
-  background: #fff1f0;
-  color: #b42318;
+  background: var(--danger-soft);
+  color: var(--danger-text);
 }
 
 .request-CANCELLED {
-  background: #f2f4f8;
-  color: #67748c;
+  background: var(--surface-3);
+  color: var(--text-3);
 }
 
 .kind-switch {

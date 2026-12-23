@@ -1,18 +1,355 @@
-* {
+/* ==========================================================================
+   Système de design — Gestion RH
+   Tous les composants lisent ces variables : le thème (clair / sombre) se
+   change en posant data-theme sur <html> (voir core/theme/theme.service.ts).
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Typographie */
+  --font-sans: 'Inter', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: var(--font-sans);
+
+  /* Rayons, rythme, mouvements */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 140ms;
+  --dur: 220ms;
+
+  /* Surfaces et texte */
+  --bg: #f4f5f9;
+  --surface: #ffffff;
+  --surface-2: #f8f9fc;
+  --surface-3: #f1f3f8;
+  --surface-4: #e2e6ef;
+  --divider: #eef0f5;
+  --line: #e3e6ee;
+  --line-strong: #cdd3df;
+  --text: #0f1729;
+  --text-2: #334056;
+  --text-3: #5d6780;
+  --text-4: #8b93a7;
+  --ink: #131a2c;
+  --ink-2: #363f57;
+
+  /* Couleur de marque : indigo */
+  --accent: #5046e5;
+  --accent-strong: #4338ca;
+  --accent-text: #4338ca;
+  --accent-soft: #eef0ff;
+  --accent-line: #c9ccfc;
+  --accent-gradient: linear-gradient(135deg, #6366f1 0%, #5046e5 45%, #8b5cf6 100%);
+
+  /* Couleurs sémantiques */
+  --success: #10a36e;
+  --success-strong: #0b7f55;
+  --success-text: #08774f;
+  --success-soft: #e8f8f0;
+  --success-line: #b2e7cf;
+
+  --warning: #e08a0b;
+  --warning-strong: #b45309;
+  --warning-text: #a24d05;
+  --warning-soft: #fff6e3;
+  --warning-line: #f9d797;
+
+  --danger: #e5484d;
+  --danger-strong: #c3313a;
+  --danger-text: #bd2a33;
+  --danger-soft: #fff1f1;
+  --danger-line: #f6c4c6;
+
+  --teal: #0d9aa6;
+  --teal-strong: #0b7983;
+  --teal-text: #0a717c;
+  --teal-soft: #e5f7f8;
+  --teal-line: #ade2e7;
+
+  --violet: #9b5cf6;
+  --violet-strong: #7c3aed;
+  --violet-text: #7033d8;
+  --violet-soft: #f4eeff;
+  --violet-line: #dbc8fd;
+
+  --pink: #e0468f;
+  --pink-strong: #be2a72;
+  --pink-text: #b3286a;
+  --pink-soft: #fdeff5;
+  --pink-line: #f5c3da;
+
+  /* Élévation */
+  --shadow-xs: 0 1px 2px rgb(16 24 40 / 5%);
+  --shadow-sm: 0 1px 3px rgb(16 24 40 / 7%), 0 1px 2px rgb(16 24 40 / 4%);
+  --shadow-md: 0 10px 28px -8px rgb(16 24 40 / 12%), 0 2px 6px rgb(16 24 40 / 4%);
+  --shadow-lg: 0 28px 70px -16px rgb(16 24 40 / 28%), 0 6px 16px rgb(16 24 40 / 6%);
+  --ring: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
+
+  /* Barre latérale (sombre dans les deux thèmes) */
+  --sidebar-bg: #0c1020;
+  --sidebar-bg-2: #131935;
+  --sidebar-text: #a3abc4;
+  --sidebar-text-strong: #f3f5fb;
+  --sidebar-muted: #646d89;
+  --sidebar-hover: rgb(255 255 255 / 6%);
+  --sidebar-active: rgb(255 255 255 / 9%);
+  --sidebar-line: rgb(255 255 255 / 7%);
+
+  --topbar-bg: rgb(255 255 255 / 78%);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #090c15;
+  --surface: #10141f;
+  --surface-2: #141927;
+  --surface-3: #191f2f;
+  --surface-4: #252c41;
+  --divider: #1c2232;
+  --line: #252c3f;
+  --line-strong: #343c54;
+  --text: #eef1f8;
+  --text-2: #c4cad9;
+  --text-3: #959db3;
+  --text-4: #6c748b;
+  --ink: #283048;
+  --ink-2: #353e58;
+
+  --accent: #7c72ff;
+  --accent-strong: #6a60f4;
+  --accent-text: #b0aaff;
+  --accent-soft: rgb(124 114 255 / 14%);
+  --accent-line: rgb(124 114 255 / 38%);
+  --accent-gradient: linear-gradient(135deg, #7c83ff 0%, #6a60f4 45%, #a77bff 100%);
+
+  --success: #2cc489;
+  --success-strong: #1fa572;
+  --success-text: #63dcab;
+  --success-soft: rgb(44 196 137 / 13%);
+  --success-line: rgb(44 196 137 / 35%);
+
+  --warning: #f2a53a;
+  --warning-strong: #d4891a;
+  --warning-text: #fbc56f;
+  --warning-soft: rgb(242 165 58 / 13%);
+  --warning-line: rgb(242 165 58 / 35%);
+
+  --danger: #ff5f66;
+  --danger-strong: #e5484d;
+  --danger-text: #ff989c;
+  --danger-soft: rgb(255 95 102 / 13%);
+  --danger-line: rgb(255 95 102 / 35%);
+
+  --teal: #22c2ce;
+  --teal-strong: #15a3ae;
+  --teal-text: #72dfe7;
+  --teal-soft: rgb(34 194 206 / 13%);
+  --teal-line: rgb(34 194 206 / 35%);
+
+  --violet: #ae84ff;
+  --violet-strong: #9a65f8;
+  --violet-text: #ceb3ff;
+  --violet-soft: rgb(174 132 255 / 14%);
+  --violet-line: rgb(174 132 255 / 36%);
+
+  --pink: #f36aa9;
+  --pink-strong: #e0468f;
+  --pink-text: #ff9fca;
+  --pink-soft: rgb(243 106 169 / 13%);
+  --pink-line: rgb(243 106 169 / 35%);
+
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 35%), 0 0 0 1px rgb(255 255 255 / 2%);
+  --shadow-md: 0 12px 30px -8px rgb(0 0 0 / 55%), 0 0 0 1px rgb(255 255 255 / 3%);
+  --shadow-lg: 0 30px 80px -16px rgb(0 0 0 / 70%), 0 0 0 1px rgb(255 255 255 / 4%);
+
+  --sidebar-bg: #080b14;
+  --sidebar-bg-2: #0e1328;
+  --sidebar-line: rgb(255 255 255 / 6%);
+
+  --topbar-bg: rgb(16 20 31 / 72%);
+}
+
+/* ---------- Base ---------- */
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
-body {
-  background: #f5f7fb;
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
-  margin: 0;
+html {
+  -webkit-text-size-adjust: 100%;
+  background: var(--bg);
 }
 
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  line-height: 1.5;
+  margin: 0;
+  text-rendering: optimizeLegibility;
+  transition: background-color var(--dur) ease, color var(--dur) ease;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'],
+progress {
+  accent-color: var(--accent);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+a {
+  color: var(--accent-text);
+}
+
+td,
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Champs : placeholder et liste déroulante cohérents dans les deux thèmes */
+::placeholder {
+  color: var(--text-4);
+  opacity: 1;
+}
+
+select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* Barres de défilement discrètes */
+* {
+  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+  height: 10px;
+  width: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------- Mouvements ---------- */
+@keyframes rh-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes rh-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes rh-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Entrée douce de chaque page */
+.page-content > :not(router-outlet) {
+  animation: rh-fade-up 380ms var(--ease-out) both;
+}
+
+/* Fenêtres modales : apparition et voile flouté pour toute l'application */
+dialog[open] {
+  animation: rh-dialog-in 260ms var(--ease-out) both;
+  color: var(--text);
+}
+
+dialog::backdrop {
+  animation: rh-fade-in 220ms ease both;
+  backdrop-filter: blur(6px) saturate(120%);
+  background: rgb(8 11 22 / 50%);
+}
+
+/* Boutons et cartes : léger retour tactile */
+button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.visually-hidden {
+  border: 0;
+  clip: rect(0 0 0 0);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* Bloque le défilement de la page derrière les grandes fenêtres */
 body:has(app-employees dialog.employee-dialog[open]),
 body:has(app-employees dialog.profile-dialog[open]:not(.is-inline)),
 body:has(app-leaves dialog.leave-dialog[open]),

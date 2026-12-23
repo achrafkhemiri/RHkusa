@@ -76,22 +76,22 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
     .profile-page { display: grid; gap: 1.1rem; max-width: 640px; }
     h1 { margin: 0; }
     h2 { font-size: 1.05rem; margin: 0 0 .8rem; }
-    .muted { color: #64728a; margin: .25rem 0 0; }
-    .card { background: #fff; border: 1px solid #e5eaf2; border-radius: 14px; padding: 1.2rem; }
+    .muted { color: var(--text-3); margin: .25rem 0 0; }
+    .card { background: var(--surface); border: 1px solid var(--accent-line); border-radius: 14px; padding: 1.2rem; }
     dl { display: grid; gap: .6rem; margin: 0; }
-    dt { color: #64728a; font-size: .8rem; }
+    dt { color: var(--text-3); font-size: .8rem; }
     dd { font-weight: 650; margin: 0; }
     form { display: grid; gap: .45rem; }
     label { font-size: .85rem; font-weight: 650; margin-top: .4rem; }
-    input { border: 1px solid #d9e0ec; border-radius: 10px; font: inherit; padding: .6rem .75rem; }
-    small { color: #64728a; }
-    small.error { color: #b42318; }
-    button { background: #3156d3; border: 0; border-radius: 10px; color: #fff; cursor: pointer; font: inherit; font-weight: 650; margin-top: .8rem; padding: .7rem 1rem; }
+    input { border: 1px solid var(--accent-line); border-radius: 10px; font: inherit; padding: .6rem .75rem; }
+    small { color: var(--text-3); }
+    small.error { color: var(--danger-text); }
+    button { background: var(--accent); border: 0; border-radius: 10px; color: #fff; cursor: pointer; font: inherit; font-weight: 650; margin-top: .8rem; padding: .7rem 1rem; }
     button:disabled { cursor: not-allowed; opacity: .55; }
     .notice { border-radius: 10px; margin: 0; padding: .7rem .9rem; }
-    .notice.warning { background: #fff7e0; color: #7a5200; }
-    .notice.error { background: #fdecec; color: #b42318; }
-    .notice.success { background: #e8f6ee; color: #146c43; }
+    .notice.warning { background: var(--warning-soft); color: var(--warning-text); }
+    .notice.error { background: var(--danger-soft); color: var(--danger-text); }
+    .notice.success { background: var(--success-soft); color: var(--success-text); }
   `,
 })
 export class ProfileComponent {

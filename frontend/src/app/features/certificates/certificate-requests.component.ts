@@ -32,53 +32,53 @@ const STATUS_LABELS: Record<CertificateRequestStatus, string> = {
   styles: `
     .request-block { margin-bottom: 1.4rem; }
     .block-heading { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin-bottom: 0.8rem; }
-    .block-heading h2 { color: #1d2b49; font-size: 1.05rem; margin: 0; }
-    .block-heading p { color: #738098; font-size: 0.82rem; margin: 0.15rem 0 0; }
-    .count { background: #edf2ff; border-radius: 999px; color: #2d4bb3; font-size: 0.78rem; font-weight: 700; padding: 0.2rem 0.65rem; }
-    .approve-box { background: #fffaf0; border-color: #f3dcb2; }
+    .block-heading h2 { color: var(--text); font-size: 1.05rem; margin: 0; }
+    .block-heading p { color: var(--text-3); font-size: 0.82rem; margin: 0.15rem 0 0; }
+    .count { background: var(--accent-soft); border-radius: 999px; color: var(--accent-text); font-size: 0.78rem; font-weight: 700; padding: 0.2rem 0.65rem; }
+    .approve-box { background: var(--warning-soft); border-color: var(--warning-line); }
     table { border-collapse: collapse; width: 100%; }
-    th { color: #738098; font-size: 0.72rem; letter-spacing: 0.04em; padding: 0.55rem 0.6rem; text-align: left; text-transform: uppercase; }
-    td { border-top: 1px solid #edf0f6; color: #1d2b49; font-size: 0.86rem; padding: 0.65rem 0.6rem; vertical-align: top; }
-    td small { color: #738098; display: block; font-size: 0.76rem; margin-top: 0.2rem; }
+    th { color: var(--text-3); font-size: 0.72rem; letter-spacing: 0.04em; padding: 0.55rem 0.6rem; text-align: left; text-transform: uppercase; }
+    td { border-top: 1px solid var(--accent-line); color: var(--text); font-size: 0.86rem; padding: 0.65rem 0.6rem; vertical-align: top; }
+    td small { color: var(--text-3); display: block; font-size: 0.76rem; margin-top: 0.2rem; }
     .pill { border-radius: 999px; display: inline-block; font-size: 0.75rem; font-weight: 700; padding: 0.2rem 0.6rem; }
-    .pill-PENDING { background: #fff4de; color: #9a6400; }
-    .pill-APPROVED { background: #e5f6ec; color: #1d7a45; }
-    .pill-REJECTED { background: #fde8e8; color: #b42318; }
-    .pill-CANCELLED { background: #f1f3f7; color: #667085; }
+    .pill-PENDING { background: var(--warning-soft); color: var(--warning-text); }
+    .pill-APPROVED { background: var(--success-soft); color: var(--success-text); }
+    .pill-REJECTED { background: var(--danger-soft); color: var(--danger-text); }
+    .pill-CANCELLED { background: var(--surface-3); color: var(--text-3); }
     .filters { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-    .filters button { background: #fff; border: 1px solid #dde3ee; border-radius: 999px; color: #4d5b75; cursor: pointer; font: inherit; font-size: 0.8rem; font-weight: 620; padding: 0.3rem 0.75rem; }
-    .filters button.is-active { background: #edf2ff; border-color: #c9d6fa; color: #2d4bb3; }
+    .filters button { background: var(--surface); border: 1px solid var(--accent-line); border-radius: 999px; color: var(--text-2); cursor: pointer; font: inherit; font-size: 0.8rem; font-weight: 620; padding: 0.3rem 0.75rem; }
+    .filters button.is-active { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-text); }
     .request-dialog { max-width: 34rem; width: calc(100% - 2rem); }
     .request-card { display: grid; gap: 1.1rem; padding: 1.4rem 1.5rem; }
-    .request-header { align-items: flex-start; border-bottom: 1px solid #edf0f6; display: flex; gap: 0.9rem; padding-bottom: 1rem; }
+    .request-header { align-items: flex-start; border-bottom: 1px solid var(--accent-line); display: flex; gap: 0.9rem; padding-bottom: 1rem; }
     .request-header > div { flex: 1; }
-    .request-header h2 { color: #17213a; font-size: 1.1rem; margin: 0; }
-    .request-header p { color: #6b7488; font-size: 0.83rem; margin: 0.25rem 0 0; }
-    .request-icon { align-items: center; background: #edf2ff; border-radius: 0.75rem; color: #2d4bb3; display: inline-flex; flex: none; height: 2.6rem; justify-content: center; width: 2.6rem; }
+    .request-header h2 { color: var(--text); font-size: 1.1rem; margin: 0; }
+    .request-header p { color: var(--text-3); font-size: 0.83rem; margin: 0.25rem 0 0; }
+    .request-icon { align-items: center; background: var(--accent-soft); border-radius: 0.75rem; color: var(--accent-text); display: inline-flex; flex: none; height: 2.6rem; justify-content: center; width: 2.6rem; }
     .request-icon svg, .type-info svg { fill: none; height: 1.3rem; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; width: 1.3rem; }
     .request-body { display: grid; gap: 1rem; }
     .form-field { display: grid; gap: 0.4rem; position: relative; }
-    .form-label { color: #2b3752; font-size: 0.84rem; font-weight: 650; }
-    .form-label em { color: #c2410c; font-style: normal; }
-    .form-label small { color: #8a93a6; font-weight: 500; }
+    .form-label { color: var(--text-2); font-size: 0.84rem; font-weight: 650; }
+    .form-label em { color: var(--warning-text); font-style: normal; }
+    .form-label small { color: var(--text-4); font-weight: 500; }
     .form-field select, .form-field textarea {
-      background: #fff; border: 1px solid #d8deea; border-radius: 0.6rem; color: #17213a; font: inherit; font-size: 0.9rem;
+      background: var(--surface); border: 1px solid var(--line); border-radius: 0.6rem; color: var(--text); font: inherit; font-size: 0.9rem;
       padding: 0.6rem 0.75rem; transition: border-color 0.15s, box-shadow 0.15s; width: 100%;
     }
     .form-field select { appearance: auto; cursor: pointer; }
     .form-field textarea { min-height: 5.5rem; resize: vertical; }
-    .form-field select:focus, .form-field textarea:focus { border-color: #5b7be0; box-shadow: 0 0 0 3px rgba(91, 123, 224, 0.15); outline: none; }
-    .counter { color: #9aa3b5; font-size: 0.72rem; justify-self: end; }
-    .type-info { align-items: flex-start; background: #f6f8fd; border: 1px solid #e3e9f7; border-radius: 0.65rem; color: #2d4bb3; display: flex; gap: 0.6rem; padding: 0.7rem 0.85rem; }
-    .type-info p { color: #4d5b75; font-size: 0.83rem; line-height: 1.45; margin: 0; }
-    .tag { background: #fff4de; border-radius: 999px; color: #9a6400; display: inline-block; font-size: 0.72rem; font-weight: 700; margin-top: 0.4rem; padding: 0.15rem 0.55rem; }
-    .steps { color: #6b7488; display: flex; font-size: 0.78rem; gap: 0.5rem; justify-content: space-between; list-style: none; margin: 0; padding: 0; }
+    .form-field select:focus, .form-field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); outline: none; }
+    .counter { color: var(--text-4); font-size: 0.72rem; justify-self: end; }
+    .type-info { align-items: flex-start; background: var(--surface-2); border: 1px solid var(--accent-line); border-radius: 0.65rem; color: var(--accent-text); display: flex; gap: 0.6rem; padding: 0.7rem 0.85rem; }
+    .type-info p { color: var(--text-2); font-size: 0.83rem; line-height: 1.45; margin: 0; }
+    .tag { background: var(--warning-soft); border-radius: 999px; color: var(--warning-text); display: inline-block; font-size: 0.72rem; font-weight: 700; margin-top: 0.4rem; padding: 0.15rem 0.55rem; }
+    .steps { color: var(--text-3); display: flex; font-size: 0.78rem; gap: 0.5rem; justify-content: space-between; list-style: none; margin: 0; padding: 0; }
     .steps li { align-items: center; display: flex; gap: 0.4rem; }
-    .steps span { align-items: center; background: #eef1f7; border-radius: 50%; color: #4d5b75; display: inline-flex; font-size: 0.7rem; font-weight: 700; height: 1.35rem; justify-content: center; width: 1.35rem; }
-    .request-footer { border-top: 1px solid #edf0f6; display: flex; gap: 0.6rem; justify-content: flex-end; padding-top: 1rem; }
+    .steps span { align-items: center; background: var(--surface-3); border-radius: 50%; color: var(--text-2); display: inline-flex; font-size: 0.7rem; font-weight: 700; height: 1.35rem; justify-content: center; width: 1.35rem; }
+    .request-footer { border-top: 1px solid var(--accent-line); display: flex; gap: 0.6rem; justify-content: flex-end; padding-top: 1rem; }
     .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
     .small { font-size: 0.78rem; padding: 0.35rem 0.7rem; }
-    .templates-area { border-top: 1px dashed #dde3ee; margin-top: 2rem; padding-top: 1.5rem; }
+    .templates-area { border-top: 1px dashed var(--accent-line); margin-top: 2rem; padding-top: 1.5rem; }
   `,
   template: `
     <section class="page-heading">

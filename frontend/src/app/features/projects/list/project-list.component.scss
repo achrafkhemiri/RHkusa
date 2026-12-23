@@ -27,8 +27,8 @@
   }
 }
 
-.scope-hint { background: #f4f7ff; border: 1px solid #dbe4ff; border-radius: 0.65rem; color: #34425d; font-size: 0.8rem; line-height: 1.5; margin: 0; padding: 0.6rem 0.8rem; }
-.scope-warning { background: #fff8ec; border-color: #f3dcb2; color: #8a5a12; }
+.scope-hint { background: var(--surface-2); border: 1px solid var(--accent-line); border-radius: 0.65rem; color: var(--text-2); font-size: 0.8rem; line-height: 1.5; margin: 0; padding: 0.6rem 0.8rem; }
+.scope-warning { background: var(--warning-soft); border-color: var(--warning-line); color: var(--warning-text); }
 
 .assigners-field {
   border: 0;
@@ -39,7 +39,7 @@
 }
 
 .assigners-field legend {
-  color: #1d2b49;
+  color: var(--text);
   font-size: 0.85rem;
   font-weight: 700;
   margin-bottom: 0.35rem;
@@ -54,8 +54,8 @@
 
 .assigner-option {
   align-items: flex-start;
-  background: #f8fafd;
-  border: 1px solid #e1e6ef;
+  background: var(--surface-2);
+  border: 1px solid var(--accent-line);
   border-radius: 0.7rem;
   cursor: pointer;
   display: flex;
@@ -64,30 +64,30 @@
 }
 
 .assigner-option.is-checked {
-  background: #eef2fb;
-  border-color: #b9c8f6;
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
 }
 
 .assigner-option input {
-  accent-color: #2c4a86;
+  accent-color: var(--accent-text);
   margin-top: 0.15rem;
 }
 
 .assigner-option strong {
-  color: #1d2b49;
+  color: var(--text);
   display: block;
   font-size: 0.82rem;
 }
 
 .assigner-option small {
-  color: #78859c;
+  color: var(--text-3);
   font-size: 0.72rem;
 }
 
 .link-button {
   background: none;
   border: 0;
-  color: #2d4bb3;
+  color: var(--accent-text);
   cursor: pointer;
   font: inherit;
   font-weight: 600;

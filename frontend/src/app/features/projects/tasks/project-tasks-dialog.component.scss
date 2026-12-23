@@ -12,10 +12,10 @@
 }
 
 .tasks-card {
-  background: #fff;
-  border: 1px solid #e5e9f1;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 1.05rem;
-  box-shadow: 0 28px 90px rgb(17 28 50 / 28%);
+  box-shadow: var(--shadow-lg);
   display: grid;
   gap: 1rem;
   padding: 1.4rem;
@@ -29,34 +29,34 @@
 }
 
 .tasks-heading h2 {
-  color: #1d2b49;
+  color: var(--text);
   font-size: 1.15rem;
   margin: 0;
 }
 
 .tasks-progress-text {
-  color: #78859c;
+  color: var(--text-3);
   font-size: 0.8rem;
   margin: 0.25rem 0 0;
 }
 
 .tasks-progress {
-  background: #edf0f5;
+  background: var(--surface-3);
   border-radius: 999px;
   height: 0.42rem;
   overflow: hidden;
 }
 
 .tasks-progress span {
-  background: linear-gradient(90deg, #2c4a86, #16895e);
+  background: linear-gradient(90deg, var(--accent-strong), var(--success-strong));
   display: block;
   height: 100%;
   transition: width 200ms ease;
 }
 
 .task-form {
-  background: #f7f9fc;
-  border: 1px solid #e5e9f1;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
   border-radius: 0.85rem;
   display: grid;
   gap: 0.75rem;
@@ -65,7 +65,7 @@
 
 .task-form-title {
   align-items: center;
-  color: #1d2b49;
+  color: var(--text);
   display: flex;
   font-size: 0.9rem;
   justify-content: space-between;
@@ -93,8 +93,8 @@
 }
 
 .task-column {
-  background: #f7f9fc;
-  border: 1px solid #edf0f5;
+  background: var(--surface-2);
+  border: 1px solid var(--divider);
   border-radius: 0.85rem;
   display: grid;
   align-content: start;
@@ -105,7 +105,7 @@
 
 .task-column h3 {
   align-items: center;
-  color: #33415f;
+  color: var(--text-2);
   display: flex;
   font-size: 0.82rem;
   gap: 0.45rem;
@@ -115,9 +115,9 @@
 }
 
 .task-column h3 small {
-  background: #e5e9f1;
+  background: var(--surface-4);
   border-radius: 999px;
-  color: #4f5d78;
+  color: var(--text-2);
   font-size: 0.72rem;
   padding: 0.05rem 0.5rem;
 }
@@ -129,13 +129,13 @@
   width: 0.55rem;
 }
 
-.dot-TODO { background: #8a96ad; }
-.dot-IN_PROGRESS { background: #4164da; }
-.dot-DONE { background: #16895e; }
+.dot-TODO { background: var(--text-3); }
+.dot-IN_PROGRESS { background: var(--accent); }
+.dot-DONE { background: var(--success-strong); }
 
 .task-item {
-  background: #fff;
-  border: 1px solid #e5e9f1;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 0.7rem;
   display: grid;
   gap: 0.45rem;
@@ -143,7 +143,7 @@
 }
 
 .task-item.is-overdue {
-  border-left: 3px solid #c2413c;
+  border-left: 3px solid var(--danger);
 }
 
 .task-top {
@@ -154,12 +154,12 @@
 }
 
 .task-top strong {
-  color: #1d2b49;
+  color: var(--text);
   font-size: 0.88rem;
 }
 
 .task-description {
-  color: #5d6a82;
+  color: var(--text-3);
   font-size: 0.78rem;
   margin: 0;
   white-space: pre-line;
@@ -173,12 +173,12 @@
   white-space: nowrap;
 }
 
-.priority-HIGH { background: #fff1f0; color: #c2413c; }
-.priority-MEDIUM { background: #fff4e5; color: #c47a18; }
-.priority-LOW { background: #eaf8f1; color: #16895e; }
+.priority-HIGH { background: var(--danger-soft); color: var(--danger-text); }
+.priority-MEDIUM { background: var(--warning-soft); color: var(--warning-text); }
+.priority-LOW { background: var(--success-soft); color: var(--success-text); }
 
 .task-meta {
-  color: #6b7891;
+  color: var(--text-3);
   display: flex;
   flex-wrap: wrap;
   font-size: 0.74rem;
@@ -186,7 +186,7 @@
 }
 
 .task-meta .overdue {
-  color: #c2413c;
+  color: var(--danger-text);
   font-weight: 700;
 }
 
@@ -198,7 +198,7 @@
 }
 
 .task-actions select {
-  border: 1px solid #d9dfea;
+  border: 1px solid var(--line);
   border-radius: 0.5rem;
   font-size: 0.76rem;
   padding: 0.25rem 0.4rem;
@@ -207,18 +207,18 @@
 .link-button {
   background: none;
   border: 0;
-  color: #2c4a86;
+  color: var(--accent-text);
   font-size: 0.76rem;
   font-weight: 650;
   padding: 0;
 }
 
 .link-button.danger {
-  color: #c2413c;
+  color: var(--danger-text);
 }
 
 .tasks-empty {
-  color: #8a96ad;
+  color: var(--text-4);
   font-size: 0.8rem;
   margin: 0;
 }

@@ -70,10 +70,10 @@ import {
     }
     .notification-toggle {
       align-items: center;
-      background: #fff;
-      border: 1px solid #dce1eb;
+      background: var(--surface);
+      border: 1px solid var(--line);
       border-radius: 0.6rem;
-      color: #34405a;
+      color: var(--text-2);
       cursor: pointer;
       display: inline-flex;
       height: 2.6rem;
@@ -84,9 +84,9 @@ import {
     }
     .notification-toggle:hover,
     .notification-toggle[aria-expanded='true'] {
-      background: #f3f6fd;
-      border-color: #c9d6fa;
-      color: #2d4bb3;
+      background: var(--accent-soft);
+      border-color: var(--accent-line);
+      color: var(--accent-text);
     }
     .bell {
       fill: none;
@@ -110,8 +110,8 @@ import {
     }
     .badge {
       align-items: center;
-      background: #e11d48;
-      border: 2px solid #fff;
+      background: var(--danger);
+      border: 2px solid var(--surface);
       border-radius: 999px;
       color: #fff;
       display: inline-flex;
@@ -127,18 +127,18 @@ import {
       top: -0.45rem;
     }
     .unread-label {
-      background: #ffe4e8;
+      background: var(--danger-soft);
       border-radius: 999px;
-      color: #be123c;
+      color: var(--danger-text);
       font-size: 0.72rem;
       margin-left: 0.4rem;
       padding: 0.1rem 0.5rem;
     }
     .notification-panel {
-      background: #fff;
-      border: 1px solid #e1e5ed;
+      background: var(--surface);
+      border: 1px solid var(--line);
       border-radius: 0.7rem;
-      box-shadow: 0 12px 32px rgb(23 33 58 / 16%);
+      box-shadow: var(--shadow-md);
       max-height: 28rem;
       overflow: auto;
       position: absolute;
@@ -149,7 +149,7 @@ import {
     }
     .panel-heading {
       align-items: center;
-      border-bottom: 1px solid #edf0f5;
+      border-bottom: 1px solid var(--divider);
       display: flex;
       justify-content: space-between;
       padding: 0.8rem 0.9rem;
@@ -158,10 +158,10 @@ import {
       display: grid;
     }
     .notification-item {
-      background: #fff;
+      background: var(--surface);
       border: 0;
-      border-bottom: 1px solid #edf0f5;
-      color: #26324b;
+      border-bottom: 1px solid var(--divider);
+      color: var(--text);
       cursor: pointer;
       display: grid;
       gap: 0.3rem;
@@ -170,10 +170,10 @@ import {
       width: 100%;
     }
     .notification-item:hover {
-      background: #f8f9fc;
+      background: var(--surface-2);
     }
     .notification-item.unread {
-      background: #f1f4ff;
+      background: var(--accent-soft);
     }
     .notification-item span {
       font-size: 0.85rem;
@@ -181,14 +181,14 @@ import {
     }
     .notification-item small,
     .empty {
-      color: #6b7488;
+      color: var(--text-3);
       font-size: 0.75rem;
     }
     .empty {
       padding: 0.7rem 0.9rem;
     }
     .notification-error {
-      color: #b42318;
+      color: var(--danger-text);
       font-size: 0.8rem;
       padding: 0 0.9rem;
     }

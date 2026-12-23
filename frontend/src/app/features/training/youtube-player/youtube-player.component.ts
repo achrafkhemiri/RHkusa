@@ -99,17 +99,17 @@ function loadYoutubeApi(): Promise<YtNamespace> {
   `,
   styles: `
     :host { display: block; }
-    .player-shell { aspect-ratio: 16 / 9; background: #0f172a; border-radius: 0.8rem; overflow: hidden; position: relative; }
+    .player-shell { aspect-ratio: 16 / 9; background: var(--ink); border-radius: 0.8rem; overflow: hidden; position: relative; }
     .player-frame, .player-frame > div, .player-frame ::ng-deep iframe { height: 100%; width: 100%; }
     .player-frame.hidden { visibility: hidden; }
     .player-status { align-items: center; color: #cbd5e1; display: flex; font-size: 0.88rem; gap: 0.6rem; inset: 0; justify-content: center; padding: 1rem; position: absolute; text-align: center; }
     .player-status.error { color: #fecaca; }
-    .loading-dot { animation: pulse 1.1s ease-in-out infinite; background: #93a8f4; border-radius: 50%; height: 0.55rem; width: 0.55rem; }
+    .loading-dot { animation: pulse 1.1s ease-in-out infinite; background: var(--accent-line); border-radius: 50%; height: 0.55rem; width: 0.55rem; }
     @keyframes pulse { 50% { opacity: 0.35; } }
-    .player-progress { align-items: center; color: #5d6b85; display: flex; font-size: 0.8rem; gap: 0.8rem; margin-top: 0.8rem; }
-    .progress { background: #eef1f7; border-radius: 999px; flex: 1; height: 0.45rem; overflow: hidden; }
-    .progress span { background: #4262d3; border-radius: inherit; display: block; height: 100%; transition: width 300ms ease; }
-    .progress span.done { background: #16895e; }
+    .player-progress { align-items: center; color: var(--text-3); display: flex; font-size: 0.8rem; gap: 0.8rem; margin-top: 0.8rem; }
+    .progress { background: var(--surface-3); border-radius: 999px; flex: 1; height: 0.45rem; overflow: hidden; }
+    .progress span { background: var(--accent); border-radius: inherit; display: block; height: 100%; transition: width 300ms ease; }
+    .progress span.done { background: var(--success-strong); }
   `,
 })
 export class YoutubePlayerComponent implements OnDestroy {

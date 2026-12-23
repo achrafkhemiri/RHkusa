@@ -319,24 +319,24 @@ import {
       margin-bottom: 1.5rem;
     }
     .page-heading h1 {
-      color: #17213a;
+      color: var(--text);
       font-size: 2rem;
       margin: 0.35rem 0;
     }
     .page-heading p:last-child,
     .helper-text,
     .empty-state {
-      color: #6b7488;
+      color: var(--text-3);
     }
     .eyebrow {
-      color: #64708a;
+      color: var(--text-3);
       font-size: 0.72rem;
       font-weight: 700;
       letter-spacing: 0.12em;
     }
     .panel {
-      background: #fff;
-      border: 1px solid #e8ebf2;
+      background: var(--surface);
+      border: 1px solid var(--line);
       border-radius: 0.9rem;
       margin-bottom: 1.25rem;
       padding: 1.25rem;
@@ -345,7 +345,7 @@ import {
       margin-top: 0;
     }
     .panel h3 {
-      color: #34405a;
+      color: var(--text-2);
       font-size: 0.95rem;
       margin-top: 1.5rem;
     }
@@ -368,23 +368,23 @@ import {
         auto;
     }
     label {
-      color: #56617a;
+      color: var(--text-2);
       font-size: 0.85rem;
     }
     input,
     select {
-      background: #fff;
-      border: 1px solid #dce1eb;
+      background: var(--surface);
+      border: 1px solid var(--line);
       border-radius: 0.45rem;
-      color: #17213a;
+      color: var(--text);
       font: inherit;
       min-height: 2.45rem;
       padding: 0.55rem 0.65rem;
       width: 100%;
     }
     button {
-      background: #3658d4;
-      border: 1px solid #3658d4;
+      background: var(--accent);
+      border: 1px solid var(--accent);
       border-radius: 0.45rem;
       color: #fff;
       cursor: pointer;
@@ -396,9 +396,9 @@ import {
       opacity: 0.55;
     }
     .secondary {
-      background: #fff;
-      border-color: #dce1eb;
-      color: #34405a;
+      background: var(--surface);
+      border-color: var(--line);
+      color: var(--text-2);
     }
     .form-actions {
       grid-column: 2;
@@ -410,21 +410,21 @@ import {
     }
     .period-choice {
       align-items: flex-start;
-      background: #f8f9fc;
-      border-color: #e8ebf2;
-      color: #34405a;
+      background: var(--surface-2);
+      border-color: var(--line);
+      color: var(--text-2);
       display: grid;
       gap: 0.25rem;
       min-width: 180px;
       text-align: left;
     }
     .period-choice.selected {
-      background: #f1f4ff;
-      border-color: #3658d4;
+      background: var(--accent-soft);
+      border-color: var(--accent);
     }
     .period-choice small,
     .status {
-      color: #6b7488;
+      color: var(--text-3);
       font-size: 0.78rem;
     }
     .table-wrap {
@@ -437,17 +437,17 @@ import {
     }
     th,
     td {
-      border-bottom: 1px solid #edf0f5;
+      border-bottom: 1px solid var(--divider);
       padding: 0.7rem 0.55rem;
       text-align: left;
       white-space: nowrap;
     }
     th {
-      color: #56617a;
+      color: var(--text-2);
       font-size: 0.8rem;
     }
     td {
-      color: #26324b;
+      color: var(--text);
       font-size: 0.88rem;
     }
     .actions {
@@ -455,7 +455,7 @@ import {
       gap: 0.35rem;
     }
     .line-row td {
-      background: #fafbfe;
+      background: var(--surface-2);
       white-space: normal;
     }
     .line-heading {
@@ -473,15 +473,15 @@ import {
     .text-button {
       background: transparent;
       border: 0;
-      color: #b42318;
+      color: var(--danger-text);
       padding: 0.1rem 0.25rem;
       text-decoration: underline;
     }
     .disclaimer {
-      background: #fff8e6;
-      border: 1px solid #f3dfaa;
+      background: var(--warning-soft);
+      border: 1px solid var(--warning-line);
       border-radius: 0.65rem;
-      color: #674d12;
+      color: var(--warning-text);
       line-height: 1.55;
       margin-bottom: 1rem;
       padding: 0.8rem 1rem;

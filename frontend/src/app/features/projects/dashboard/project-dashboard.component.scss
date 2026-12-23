@@ -1,14 +1,14 @@
-.kpi-active .kpi-icon { background: #edf2ff; color: #4164da; }
-.kpi-scheduled .kpi-icon { background: #fff4e5; color: #c47a18; }
-.kpi-delayed .kpi-icon { background: #fff1f0; color: #c2413c; }
-.kpi-closed .kpi-icon { background: #eaf8f1; color: #16895e; }
+.kpi-active .kpi-icon { background: var(--accent-soft); color: var(--accent-text); }
+.kpi-scheduled .kpi-icon { background: var(--warning-soft); color: var(--warning-text); }
+.kpi-delayed .kpi-icon { background: var(--danger-soft); color: var(--danger-text); }
+.kpi-closed .kpi-icon { background: var(--success-soft); color: var(--success-text); }
 
 .search-box {
   align-items: center;
-  background: #fff;
-  border: 1px solid #e1e6ef;
+  background: var(--surface);
+  border: 1px solid var(--accent-line);
   border-radius: 0.8rem;
-  color: #7f8ba3;
+  color: var(--text-3);
   display: flex;
   gap: 0.6rem;
   padding: 0 0.9rem;
@@ -17,7 +17,7 @@
 .search-box input {
   background: transparent;
   border: 0;
-  color: #1d2b49;
+  color: var(--text);
   flex: 1;
   font-size: 0.88rem;
   min-height: 2.9rem;
@@ -25,8 +25,8 @@
 }
 
 .search-box:focus-within {
-  border-color: #8ea4ec;
-  box-shadow: 0 0 0 3px rgb(66 98 211 / 12%);
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .section-label {
@@ -38,7 +38,7 @@
 .clear-filter {
   background: none;
   border: 0;
-  color: #3156d3;
+  color: var(--accent-text);
   font-size: 0.75rem;
   font-weight: 650;
   letter-spacing: 0;
@@ -53,8 +53,8 @@
 }
 
 .project-card {
-  background: #fff;
-  border: 1px solid #e6eaf2;
+  background: var(--surface);
+  border: 1px solid var(--accent-line);
   border-radius: 0.95rem;
   display: flex;
   flex-direction: column;
@@ -71,7 +71,7 @@
 }
 
 .project-card h2 {
-  color: #1d2b49;
+  color: var(--text);
   font-size: 1rem;
   font-weight: 740;
   margin: 0;
@@ -83,7 +83,7 @@
 
 .project-meta {
   align-items: center;
-  color: #71809a;
+  color: var(--text-3);
   display: flex;
   flex-wrap: wrap;
   font-size: 0.78rem;
@@ -92,9 +92,9 @@
 }
 
 .role-badge {
-  background: #f1f4fd;
+  background: var(--accent-soft);
   border-radius: 999px;
-  color: #3e5fd0;
+  color: var(--accent-text);
   font-size: 0.68rem;
   font-weight: 700;
   padding: 0.22rem 0.55rem;
@@ -103,7 +103,7 @@
 .project-description {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  color: #5d6b85;
+  color: var(--text-3);
   display: -webkit-box;
   font-size: 0.8rem;
   line-height: 1.45;
@@ -112,7 +112,7 @@
 }
 
 .progress {
-  background: #eef1f7;
+  background: var(--surface-3);
   border-radius: 999px;
   height: 0.45rem;
   margin-top: auto;
@@ -120,18 +120,18 @@
 }
 
 .progress span {
-  background: #4262d3;
+  background: var(--accent);
   border-radius: inherit;
   display: block;
   height: 100%;
 }
 
 .progress span.late {
-  background: #c2413c;
+  background: var(--danger);
 }
 
 .project-card footer {
-  color: #7f8ba3;
+  color: var(--text-3);
   display: flex;
   font-size: 0.72rem;
   justify-content: space-between;
@@ -142,7 +142,7 @@
 }
 
 .list-link a {
-  color: #3156d3;
+  color: var(--accent-text);
   font-size: 0.85rem;
   font-weight: 650;
   text-decoration: none;
