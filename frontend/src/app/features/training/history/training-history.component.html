@@ -40,6 +40,7 @@
             <th scope="col">Formation</th>
             <th scope="col">Envoyée le</th>
             <th scope="col">Décision</th>
+            <th scope="col">Coût</th>
             <th scope="col">Traitée par</th>
             <th scope="col">Le</th>
           </tr>
@@ -55,13 +56,14 @@
               <td>{{ request.createdAt | date: 'dd/MM/yyyy' }}</td>
               <td>
                 <span class="status-pill" [class]="'request-' + request.status">{{ statusLabels[request.status] }}</span>
-                @if (request.reviewComment) { <small class="muted">« {{ request.reviewComment }} »</small> }
+                @if (request.reviewComment) { <small class="muted text-cell">« {{ request.reviewComment }} »</small> }
               </td>
+              <td>{{ cost(request) }}</td>
               <td>{{ personName(request.reviewer) }}</td>
               <td>{{ request.reviewedAt ? (request.reviewedAt | date: 'dd/MM/yyyy') : '—' }}</td>
             </tr>
           } @empty {
-            <tr><td colspan="6" class="empty-state">Aucune demande traitée.</td></tr>
+            <tr><td colspan="7" class="empty-state">Aucune demande traitée.</td></tr>
           }
         </tbody>
       </table>

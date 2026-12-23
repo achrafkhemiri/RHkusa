@@ -184,6 +184,14 @@ export interface CourseRequest {
   isCustomRequest: boolean;
   customCourseTitle?: string | null;
   customCourseDescription?: string | null;
+  /** Hors catalogue, saisi par l'employé : organisme ou plateforme, lien, montant estimé (TND). */
+  provider?: string | null;
+  providerUrl?: string | null;
+  requestedAmount?: number | null;
+  /** Saisi par le RH à l'approbation finale d'une demande hors catalogue. */
+  isPaid?: boolean | null;
+  paidAmount?: number | null;
+  /** Motif de la décision ; pour un hors catalogue approuvé : informations d'accès. */
   reviewComment?: string | null;
   reviewedAt?: string | null;
   createdAt: string;
@@ -194,6 +202,15 @@ export interface CourseRequest {
   currentStepLabel?: string | null;
   /** Vrai si c'est à l'utilisateur connecté de décider. */
   canDecide?: boolean;
+  /** Vrai si l'étape en cours est la dernière du circuit. */
+  isFinalStep?: boolean;
+}
+
+export interface RequestDecision {
+  action: 'APPROVE' | 'REJECT';
+  comment?: string;
+  isPaid?: boolean;
+  paidAmount?: number;
 }
 
 export interface ManagerOverview {
@@ -428,6 +445,9 @@ export class TrainingApiService {
     justification?: string;
     customCourseTitle?: string;
     customCourseDescription?: string;
+    provider?: string;
+    providerUrl?: string;
+    requestedAmount?: number;
   }): Observable<CourseRequest> {
     return this.http.post<CourseRequest>(`${this.baseUrl}/requests`, payload);
   }
@@ -436,9 +456,25 @@ export class TrainingApiService {
     return this.http.post<CourseRequest>(`${this.baseUrl}/requests/${id}/cancel`, {});
   }
 
-  decideRequest(id: string, action: 'APPROVE' | 'REJECT', comment?: string): Observable<CourseRequest> {
-    return this.http.patch<CourseRequest>(`${this.baseUrl}/requests/${id}/decision`, { action, comment });
+  decideRequest(id: string, decision: RequestDecision): Observable<CourseRequest> {
+    return this.http.patch<CourseRequest>(`${this.baseUrl}/requests/${id}/decision`, decision);
   }
+}
+
+/** « 1 250,5 TND » ; « Gratuite » sans montant. */
+export function tndLabel(amount: number | null | undefined): string {
+  if (!amount) {
+    return 'Gratuite';
+  }
+  return `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3 }).format(amount)} TND`;
+}
+
+/** Coût d'une demande hors catalogue approuvée : « Payante · 250 TND », « Gratuite », sinon « — ». */
+export function requestCost(request: CourseRequest): string {
+  if (!request.isCustomRequest || request.status !== 'APPROVED' || request.isPaid == null) {
+    return '—';
+  }
+  return request.isPaid ? `Payante · ${tndLabel(request.paidAmount)}` : 'Gratuite';
 }
 
 /** French message for a failed call; falls back to the given text. */
@@ -461,6 +497,11 @@ export function trainingError(error: unknown, fallback: string): string {
     'A session must end after it starts': 'Une session doit se terminer après son début.',
     'The availability end must follow its start': 'La fin de disponibilité doit suivre son début.',
     'This course needs an approved request': 'Cette formation demande une validation : faites une demande d’inscription.',
+    'Add the access details for the employee in the reason':
+      'Renseignez le motif : les informations d’accès que l’employé recevra.',
+    'Say whether the training is paid or free': 'Indiquez si la formation est payante ou gratuite.',
+    'Enter the amount paid for the training': 'Indiquez le montant payé pour la formation.',
+    'providerUrl must be a URL address': 'Le lien de la formation n’est pas valide (ex. https://…).',
     'This course is not open yet': 'Cette formation n’est pas encore ouverte.',
     'This course is no longer available': 'Cette formation n’est plus disponible.',
     'Course not found in your catalog': 'Cette formation ne fait pas partie de votre catalogue.',

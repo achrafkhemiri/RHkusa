@@ -1,7 +1,7 @@
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
-import { EMPTY, catchError, switchMap, timer } from 'rxjs';
+import { NavigationEnd, Router } from '@angular/router';
+import { EMPTY, catchError, debounceTime, filter, fromEvent, merge, switchMap, timer } from 'rxjs';
 import {
   AppNotification,
   NotificationsApiService,
@@ -208,8 +208,15 @@ export class NotificationCenterComponent implements OnInit {
   readonly error = signal('');
 
   ngOnInit(): void {
-    timer(0, 30_000)
+    // Toutes les 30 s, mais aussi à chaque changement de page et quand l'onglet redevient
+    // visible : une notification reçue apparaît sans attendre le prochain cycle.
+    merge(
+      timer(0, 30_000),
+      this.router.events.pipe(filter((event) => event instanceof NavigationEnd)),
+      fromEvent(document, 'visibilitychange').pipe(filter(() => document.visibilityState === 'visible')),
+    )
       .pipe(
+        debounceTime(300),
         // Une erreur passagère ne doit pas arrêter l'actualisation du compteur.
         switchMap(() => this.api.unreadCount().pipe(catchError(() => EMPTY))),
         takeUntilDestroyed(this.destroyRef),
@@ -259,7 +266,11 @@ export class NotificationCenterComponent implements OnInit {
     if (type === 'TRAINING_REQUEST_SUBMITTED') {
       return '/training/requests';
     }
-    if (type === 'TRAINING_REQUEST_DECIDED') {
+    // Décision ou étape validée : « Mes demandes » montre le statut et le motif (accès inclus).
+    if (type === 'TRAINING_REQUEST_DECIDED' || type === 'TRAINING_REQUEST_UPDATED') {
+      return '/training/requests';
+    }
+    if (type === 'TRAINING_ENROLLED') {
       return '/training/enrollments';
     }
     if (type === 'PROJECT_MEMBER_ADDED' || type === 'PROJECT_TASK_ASSIGNED') {

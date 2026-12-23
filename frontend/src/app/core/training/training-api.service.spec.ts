@@ -1,4 +1,4 @@
-import { catalogState, Course, trainingError } from './training-api.service';
+import { catalogState, Course, CourseRequest, requestCost, tndLabel, trainingError } from './training-api.service';
 
 function course(overrides: Partial<Course> = {}): Course {
   return {
@@ -60,5 +60,31 @@ describe('trainingError', () => {
     expect(trainingError({ status: 400, error: { message: 'This course needs an approved request' } }, 'x')).toContain(
       'demande',
     );
+  });
+});
+
+describe('training costs', () => {
+  const request = (overrides: Partial<CourseRequest>): CourseRequest => ({
+    id: 'r',
+    status: 'APPROVED',
+    isCustomRequest: true,
+    createdAt: '2026-12-01T00:00:00Z',
+    requester: { id: 'u', email: 'x' },
+    ...overrides,
+  });
+
+  it('labels free and paid amounts', () => {
+    expect(tndLabel(null)).toBe('Gratuite');
+    expect(tndLabel(0)).toBe('Gratuite');
+    expect(tndLabel(250)).toContain('250');
+    expect(tndLabel(250)).toContain('TND');
+  });
+
+  it('shows the cost of an approved off-catalogue request only', () => {
+    expect(requestCost(request({ isPaid: true, paidAmount: 120 }))).toContain('Payante');
+    expect(requestCost(request({ isPaid: false }))).toBe('Gratuite');
+    expect(requestCost(request({ isPaid: null }))).toBe('—');
+    expect(requestCost(request({ status: 'PENDING', isPaid: true }))).toBe('—');
+    expect(requestCost(request({ isCustomRequest: false, isPaid: true }))).toBe('—');
   });
 });

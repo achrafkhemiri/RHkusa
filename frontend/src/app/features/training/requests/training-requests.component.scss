@@ -94,3 +94,51 @@
 .enrollment-line small {
   color: var(--text-3);
 }
+
+.kind-hint {
+  font-size: 0.8rem;
+  margin: -0.4rem 0 0.9rem;
+}
+
+.link {
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.purchase-recap {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  display: grid;
+  font-size: 0.85rem;
+  gap: 0.3rem;
+  margin-bottom: 0.8rem;
+  padding: 0.7rem 0.85rem;
+}
+
+.access-box {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: 0.55rem;
+  margin-top: 0.4rem;
+  max-width: 320px;
+  padding: 0.5rem 0.65rem;
+}
+
+.access-box strong {
+  color: var(--accent-text);
+  display: block;
+  font-size: 0.75rem;
+}
+
+.access-box p {
+  font-size: 0.8rem;
+  margin: 0.2rem 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

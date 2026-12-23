@@ -10,7 +10,9 @@ import {
   ENROLLMENT_STATUS_LABELS,
   personName,
   REQUEST_STATUS_LABELS,
+  requestCost,
   TeamTraining,
+  tndLabel,
   TrainingApiService,
   trainingError,
 } from '../../../core/training/training-api.service';
@@ -54,7 +56,30 @@ export class TrainingRequestsComponent implements OnInit {
 
   readonly deciding = signal<{ request: CourseRequest; action: 'APPROVE' | 'REJECT' } | null>(null);
   decisionComment = '';
-  draft = { kind: 'catalog' as 'catalog' | 'custom', courseId: '', title: '', description: '', justification: '' };
+  /** Approbation finale hors catalogue : formation payante ou gratuite, montant payé. */
+  purchase = { paid: null as boolean | null, amount: null as number | null };
+  draft = this.emptyDraft();
+
+  private emptyDraft() {
+    return {
+      kind: 'catalog' as 'catalog' | 'custom',
+      courseId: '',
+      title: '',
+      description: '',
+      provider: '',
+      providerUrl: '',
+      amount: null as number | null,
+      justification: '',
+    };
+  }
+
+  readonly money = tndLabel;
+  readonly cost = requestCost;
+
+  /** L'approbation en cours clôt une demande hors catalogue : le RH saisit l'achat et les accès. */
+  isPurchaseDecision(current: { request: CourseRequest; action: 'APPROVE' | 'REJECT' }): boolean {
+    return current.action === 'APPROVE' && current.request.isCustomRequest && !!current.request.isFinalStep;
+  }
 
   ngOnInit(): void {
     this.load();
@@ -140,7 +165,7 @@ export class TrainingRequestsComponent implements OnInit {
   }
 
   openNew(): void {
-    this.draft = { kind: 'catalog', courseId: '', title: '', description: '', justification: '' };
+    this.draft = this.emptyDraft();
     this.dialogError.set('');
     this.success.set('');
     this.api.courses().subscribe({
@@ -169,6 +194,10 @@ export class TrainingRequestsComponent implements OnInit {
       this.dialogError.set('Donnez un titre à la formation souhaitée (3 caractères minimum).');
       return;
     }
+    if (draft.kind === 'custom' && draft.amount !== null && draft.amount < 0) {
+      this.dialogError.set('Le montant ne peut pas être négatif.');
+      return;
+    }
     const justification = draft.justification.trim() || undefined;
     const payload =
       draft.kind === 'catalog'
@@ -176,6 +205,9 @@ export class TrainingRequestsComponent implements OnInit {
         : {
             customCourseTitle: draft.title.trim(),
             customCourseDescription: draft.description.trim() || undefined,
+            provider: draft.provider.trim() || undefined,
+            providerUrl: draft.providerUrl.trim() || undefined,
+            requestedAmount: draft.amount || undefined,
             justification,
           };
     this.saving.set(true);
@@ -209,6 +241,7 @@ export class TrainingRequestsComponent implements OnInit {
   openDecision(request: CourseRequest, action: 'APPROVE' | 'REJECT'): void {
     this.deciding.set({ request, action });
     this.decisionComment = '';
+    this.purchase = { paid: null, amount: request.requestedAmount ?? null };
     this.dialogError.set('');
     this.success.set('');
     this.decisionDialog()?.nativeElement.showModal();
@@ -227,9 +260,33 @@ export class TrainingRequestsComponent implements OnInit {
       this.dialogError.set('Expliquez le refus en quelques mots (3 caractères minimum).');
       return;
     }
+    const purchase = this.isPurchaseDecision(current);
+    if (purchase) {
+      if (this.purchase.paid === null) {
+        this.dialogError.set('Indiquez si la formation est payante ou gratuite.');
+        return;
+      }
+      if (this.purchase.paid && !(this.purchase.amount && this.purchase.amount > 0)) {
+        this.dialogError.set('Indiquez le montant payé pour la formation.');
+        return;
+      }
+      if (this.decisionComment.trim().length < 3) {
+        this.dialogError.set('Renseignez le motif : les informations d’accès que l’employé recevra.');
+        return;
+      }
+    }
     this.saving.set(true);
     this.api
-      .decideRequest(current.request.id, current.action, this.decisionComment.trim() || undefined)
+      .decideRequest(current.request.id, {
+        action: current.action,
+        comment: this.decisionComment.trim() || undefined,
+        ...(purchase
+          ? {
+              isPaid: !!this.purchase.paid,
+              paidAmount: this.purchase.paid ? (this.purchase.amount ?? undefined) : undefined,
+            }
+          : {}),
+      })
       .subscribe({
         next: () => {
           this.saving.set(false);
@@ -237,7 +294,11 @@ export class TrainingRequestsComponent implements OnInit {
           const who = personName(current.request.requester);
           this.success.set(
             current.action === 'APPROVE'
-              ? `Demande de ${who} approuvée${current.request.course ? ' : inscription créée' : ''}.`
+              ? purchase
+                ? `Demande de ${who} approuvée : le motif et les informations d’accès lui ont été envoyés.`
+                : current.request.isFinalStep === false
+                  ? `Étape validée : la demande de ${who} passe à l’étape suivante.`
+                  : `Demande de ${who} approuvée${current.request.course ? ' : inscription créée' : ''}.`
               : `Demande de ${who} refusée.`,
           );
           this.load();

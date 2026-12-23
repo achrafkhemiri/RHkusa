@@ -293,6 +293,25 @@ export class CreateCourseRequestDto {
   @IsString()
   @MaxLength(2000)
   customCourseDescription?: string;
+
+  /** Hors catalogue : organisme ou plateforme de formation. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  provider?: string;
+
+  /** Hors catalogue : lien vers la formation. */
+  @IsOptional()
+  @IsUrl(URL_OPTIONS)
+  @MaxLength(500)
+  providerUrl?: string;
+
+  /** Hors catalogue : montant estimé en TND ; absent ou 0 = gratuite. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0)
+  @Max(1_000_000)
+  requestedAmount?: number;
 }
 
 export class RequestScopeQueryDto {
@@ -306,8 +325,21 @@ export class DecideCourseRequestDto {
   @IsIn(['APPROVE', 'REJECT'])
   action!: 'APPROVE' | 'REJECT';
 
+  /** Motif ; à l'approbation finale d'une demande hors catalogue : informations d'accès pour l'employé. */
   @IsOptional()
   @IsString()
-  @MaxLength(1000)
+  @MaxLength(2000)
   comment?: string;
+
+  /** Approbation finale hors catalogue : la formation achetée est-elle payante ? */
+  @IsOptional()
+  @IsBoolean()
+  isPaid?: boolean;
+
+  /** Montant payé en TND, exigé si isPaid. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0)
+  @Max(1_000_000)
+  paidAmount?: number;
 }

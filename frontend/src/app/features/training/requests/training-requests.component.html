@@ -151,6 +151,9 @@
                 {{ title(request) }}
                 @if (request.isCustomRequest) {
                   <span class="tag tag-grey">Hors catalogue</span>
+                  @if (request.provider) { <small class="muted">Organisme : {{ request.provider }}</small> }
+                  @if (request.providerUrl) { <small><a class="link" [href]="request.providerUrl" target="_blank" rel="noopener noreferrer">Voir la formation</a></small> }
+                  <small class="muted">Montant estimé : {{ money(request.requestedAmount) }}</small>
                   @if (request.customCourseDescription) { <small class="muted">{{ request.customCourseDescription }}</small> }
                 }
               </td>
@@ -159,7 +162,19 @@
               <td>
                 <span class="status-pill" [class]="'request-' + request.status">{{ statusLabels[request.status] }}</span>
                 @if (request.status === 'PENDING' && request.currentStepLabel) { <small class="muted">Étape : {{ request.currentStepLabel }}</small> }
-                @if (request.reviewComment) { <small class="muted">« {{ request.reviewComment }} »</small> }
+                @if (cost(request) !== '—') {
+                  <small class="muted">{{ cost(request) }}</small>
+                }
+                @if (request.reviewComment) {
+                  @if (request.isCustomRequest && request.status === 'APPROVED') {
+                    <div class="access-box">
+                      <strong>{{ scope() === 'mine' ? 'Vos informations d’accès' : 'Motif envoyé' }}</strong>
+                      <p>{{ request.reviewComment }}</p>
+                    </div>
+                  } @else {
+                    <small class="muted">« {{ request.reviewComment }} »</small>
+                  }
+                }
               </td>
               <td class="actions-col">
                 <div class="row-actions">
@@ -201,6 +216,9 @@
       <button type="button" role="radio" [attr.aria-checked]="draft.kind === 'catalog'" [class.active]="draft.kind === 'catalog'" (click)="draft.kind = 'catalog'" [disabled]="requestable().length === 0">Du catalogue</button>
       <button type="button" role="radio" [attr.aria-checked]="draft.kind === 'custom'" [class.active]="draft.kind === 'custom'" (click)="draft.kind = 'custom'">Hors catalogue</button>
     </div>
+    @if (requestable().length === 0) {
+      <p class="muted kind-hint">Aucun cours du catalogue ne demande de validation pour le moment : les cours en inscription libre se rejoignent directement depuis le Catalogue (« S’inscrire »).</p>
+    }
     <div class="stack">
       @if (draft.kind === 'catalog') {
         <label class="field">
@@ -217,9 +235,23 @@
           <span>Formation souhaitée *</span>
           <input name="title" [(ngModel)]="draft.title" maxlength="160" placeholder="ex. Certification AWS Solutions Architect" />
         </label>
+        <div class="form-grid">
+          <label class="field">
+            <span>Organisme / plateforme</span>
+            <input name="provider" [(ngModel)]="draft.provider" maxlength="160" placeholder="ex. Udemy, Coursera, AWS…" />
+          </label>
+          <label class="field">
+            <span>Montant de la formation (TND)</span>
+            <input name="amount" type="number" min="0" step="0.001" [(ngModel)]="draft.amount" placeholder="Vide ou 0 = gratuite" />
+          </label>
+          <label class="field span-2">
+            <span>Lien de la formation</span>
+            <input name="providerUrl" type="url" [(ngModel)]="draft.providerUrl" maxlength="500" placeholder="https://…" />
+          </label>
+        </div>
         <label class="field">
           <span>Description</span>
-          <textarea name="description" [(ngModel)]="draft.description" maxlength="2000" placeholder="Organisme, durée, coût estimé…"></textarea>
+          <textarea name="description" [(ngModel)]="draft.description" maxlength="2000" placeholder="Programme, durée, dates souhaitées…"></textarea>
         </label>
       }
       <label class="field">
@@ -254,13 +286,41 @@
         @if (current.action === 'APPROVE' && current.request.course) {
           L’employé sera inscrit à la formation.
         }
-        @if (current.action === 'APPROVE' && current.request.isCustomRequest) {
-          Formation hors catalogue : après approbation, créez le cours (onglet Cours) puis inscrivez-y l’employé.
+        @if (current.action === 'APPROVE' && current.request.isCustomRequest && !current.request.isFinalStep) {
+          Après votre validation, la demande passe à l’étape suivante du circuit.
         }
       </p>
+      @if (isPurchaseDecision(current)) {
+        <div class="purchase-recap">
+          <span><strong>Montant demandé :</strong> {{ money(current.request.requestedAmount) }}</span>
+          @if (current.request.provider) { <span><strong>Organisme :</strong> {{ current.request.provider }}</span> }
+          @if (current.request.providerUrl) { <a class="link" [href]="current.request.providerUrl" target="_blank" rel="noopener noreferrer">Voir la formation demandée</a> }
+        </div>
+        <p class="muted">Achetez ou réservez la formation, puis renseignez ce formulaire : le motif est envoyé à l’employé (notification et « Mes demandes »).</p>
+        <div class="segmented kind-switch" role="radiogroup" aria-label="Formation payante ou gratuite">
+          <button type="button" role="radio" [attr.aria-checked]="purchase.paid === false" [class.active]="purchase.paid === false" (click)="purchase.paid = false">Gratuite</button>
+          <button type="button" role="radio" [attr.aria-checked]="purchase.paid === true" [class.active]="purchase.paid === true" (click)="purchase.paid = true">Payante</button>
+        </div>
+        @if (purchase.paid) {
+          <label class="field">
+            <span>Montant payé (TND) *</span>
+            <input name="paidAmount" type="number" min="0" step="0.001" [(ngModel)]="purchase.amount" />
+          </label>
+        }
+      }
       <label class="field">
-        <span>{{ current.action === 'APPROVE' ? 'Commentaire' : 'Motif du refus *' }}</span>
-        <textarea name="comment" [(ngModel)]="decisionComment" maxlength="1000"></textarea>
+        <span>
+          @if (isPurchaseDecision(current)) { Motif et informations d’accès * }
+          @else if (current.action === 'APPROVE') { Commentaire }
+          @else { Motif du refus * }
+        </span>
+        <textarea
+          name="comment"
+          [(ngModel)]="decisionComment"
+          maxlength="2000"
+          [rows]="isPurchaseDecision(current) ? 5 : 3"
+          [placeholder]="isPurchaseDecision(current) ? 'Plateforme, lien de connexion, identifiant, mot de passe, dates d’accès…' : ''"
+        ></textarea>
       </label>
       <footer class="dialog-footer">
         <button class="button button-secondary" type="button" (click)="closeDecision()">Annuler</button>

@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  ApprovalStepStatus,
   CourseAudienceScope,
   CourseEnrollmentSource,
   CourseEnrollmentStatus,
@@ -18,7 +19,7 @@ import {
   WorkflowRequestType,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
-import { tndToMillimes } from '../common/money';
+import { millimesToTnd, tndToMillimes } from '../common/money';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -76,6 +77,26 @@ const requestInclude = {
   requester: { select: personSelect },
   reviewer: { select: personSelect },
 } satisfies Prisma.CourseRequestInclude;
+
+/** Request as the API returns it: amounts in TND instead of millimes. */
+function requestView<
+  T extends {
+    requestedAmountMillimes: number | null;
+    paidAmountMillimes: number | null;
+  },
+>({ requestedAmountMillimes, paidAmountMillimes, ...request }: T) {
+  return {
+    ...request,
+    requestedAmount:
+      typeof requestedAmountMillimes === 'number'
+        ? millimesToTnd(requestedAmountMillimes)
+        : null,
+    paidAmount:
+      typeof paidAmountMillimes === 'number'
+        ? millimesToTnd(paidAmountMillimes)
+        : null,
+  };
+}
 
 type CourseRecord = Prisma.CourseGetPayload<{ include: typeof courseInclude }>;
 
@@ -174,7 +195,7 @@ export class TrainingService {
         pendingRequests: pending.length,
         enrollmentRate: this.percent(enrolledUsers, activeUsers),
       },
-      pendingRequests: pending.slice(0, 5),
+      pendingRequests: pending.slice(0, 5).map(requestView),
       topCourses: courses
         .filter((course) => perCourse.has(course.id))
         .map((course) => ({
@@ -961,6 +982,12 @@ export class TrainingService {
           customCourseDescription: dto.courseId
             ? null
             : this.optionalText(dto.customCourseDescription),
+          provider: dto.courseId ? null : this.optionalText(dto.provider),
+          providerUrl: dto.courseId ? null : this.optionalText(dto.providerUrl),
+          requestedAmountMillimes:
+            dto.courseId || !dto.requestedAmount
+              ? null
+              : tndToMillimes(dto.requestedAmount, true),
         },
         include: requestInclude,
       });
@@ -972,7 +999,7 @@ export class TrainingService {
         } ».`,
         entityId: request.id,
       });
-      return request;
+      return requestView(request);
     });
   }
 
@@ -993,7 +1020,7 @@ export class TrainingService {
       orderBy: { createdAt: 'desc' },
     });
     const withApproval = requests.map((request) =>
-      this.withApproval(request, user),
+      this.withApproval(requestView(request), user),
     );
     return scope === 'pending' && !this.canManage(user)
       ? withApproval.filter((request) => request.canDecide)
@@ -1008,21 +1035,22 @@ export class TrainingService {
     },
   >(request: T, user: AuthenticatedUser) {
     const steps = this.workflows.stepsOf(request);
+    const index = currentStepIndex(steps);
     const step =
-      request.status === CourseRequestStatus.PENDING
-        ? steps[currentStepIndex(steps)]
-        : undefined;
+      request.status === CourseRequestStatus.PENDING ? steps[index] : undefined;
     return {
       ...request,
       approvalSteps: steps,
       currentStepLabel: step ? ROLE_LABELS[step.role] : null,
       canDecide: canActOnStep(step, user, request.userId, TRAINING_MANAGE),
+      /** Vrai si l'étape en cours est la dernière : l'approuver clôt la demande. */
+      isFinalStep: !!step && this.isLastPending(steps, index),
     };
   }
 
   /** Decided requests, newest decision first. */
-  history() {
-    return this.prisma.courseRequest.findMany({
+  async history() {
+    const requests = await this.prisma.courseRequest.findMany({
       where: {
         status: {
           in: [CourseRequestStatus.APPROVED, CourseRequestStatus.REJECTED],
@@ -1031,6 +1059,7 @@ export class TrainingService {
       include: requestInclude,
       orderBy: [{ reviewedAt: 'desc' }, { createdAt: 'desc' }],
     });
+    return requests.map(requestView);
   }
 
   async cancelRequest(id: string, user: AuthenticatedUser) {
@@ -1043,11 +1072,13 @@ export class TrainingService {
     if (request.status !== CourseRequestStatus.PENDING) {
       throw new BadRequestException('Only pending requests can be cancelled');
     }
-    return this.prisma.courseRequest.update({
-      where: { id },
-      data: { status: CourseRequestStatus.CANCELLED },
-      include: requestInclude,
-    });
+    return requestView(
+      await this.prisma.courseRequest.update({
+        where: { id },
+        data: { status: CourseRequestStatus.CANCELLED },
+        include: requestInclude,
+      }),
+    );
   }
 
   /** Approving a catalog request enrolls the requester. */
@@ -1060,7 +1091,9 @@ export class TrainingService {
       this.prisma.courseRequest.findUnique({
         where: { id },
         include: {
-          course: { select: { id: true, isArchived: true, seats: true } },
+          course: {
+            select: { id: true, title: true, isArchived: true, seats: true },
+          },
         },
       }),
       'Request',
@@ -1083,16 +1116,21 @@ export class TrainingService {
         `Cette étape revient à : ${steps[stepIndex] ? ROLE_LABELS[steps[stepIndex].role] : 'personne'}.`,
       );
     }
-    const result = applyDecision(
-      steps,
-      reviewer.id,
-      approve,
-      this.optionalText(dto.comment),
-    );
+    const comment = this.optionalText(dto.comment);
+    const result = applyDecision(steps, reviewer.id, approve, comment);
+    const title =
+      request.course?.title ?? request.customCourseTitle ?? 'formation';
+    // Approbation finale hors catalogue : le RH a acheté ou trouvé la formation ;
+    // le motif porte les informations d'accès envoyées à l'employé.
+    const purchase =
+      result.outcome === 'APPROVED' && request.isCustomRequest
+        ? this.purchaseOf(dto, comment)
+        : null;
 
     // Accord intermédiaire : l'étape suivante est prévenue, la demande reste en attente.
     if (!result.outcome && result.next) {
       const next = result.next;
+      const done = steps[stepIndex];
       return this.prisma.$transaction(async (tx) => {
         const moved = await tx.courseRequest.updateMany({
           where: {
@@ -1117,10 +1155,18 @@ export class TrainingService {
             'Une demande de formation validée à l’étape précédente attend votre décision.',
           entityId: id,
         });
-        return tx.courseRequest.findUniqueOrThrow({
-          where: { id },
-          include: requestInclude,
+        await this.notifications.notifyUser(tx, request.userId, {
+          type: NotificationType.TRAINING_REQUEST_UPDATED,
+          title: 'Demande de formation : étape validée',
+          message: `Votre demande « ${title} » a été validée (${ROLE_LABELS[done.role]}). Elle attend maintenant : ${ROLE_LABELS[next.role]}.`,
+          entityId: id,
         });
+        return requestView(
+          await tx.courseRequest.findUniqueOrThrow({
+            where: { id },
+            include: requestInclude,
+          }),
+        );
       });
     }
 
@@ -1149,10 +1195,11 @@ export class TrainingService {
             ? CourseRequestStatus.APPROVED
             : CourseRequestStatus.REJECTED,
           reviewerId: reviewer.id,
-          reviewComment: this.optionalText(dto.comment),
+          reviewComment: comment,
           reviewedAt: new Date(),
           approvalSteps: result.steps,
           currentStep: steps.length,
+          ...(purchase ?? {}),
         },
         include: requestInclude,
       });
@@ -1177,20 +1224,64 @@ export class TrainingService {
           },
         });
       }
-      const title =
-        updated.course?.title ?? updated.customCourseTitle ?? 'formation';
       await this.notifications.notifyUser(tx, request.userId, {
         type: NotificationType.TRAINING_REQUEST_DECIDED,
         title: approve
           ? 'Demande de formation approuvée'
           : 'Demande de formation refusée',
-        message: approve
-          ? `Votre demande pour « ${title} » a été approuvée.`
-          : `Votre demande pour « ${title} » a été refusée.`,
+        message: this.decisionMessage(
+          title,
+          approve,
+          !!request.course,
+          comment,
+        ),
         entityId: request.id,
       });
-      return updated;
+      return requestView(updated);
     });
+  }
+
+  /** Text of the notification the requester receives when the request is closed. */
+  private decisionMessage(
+    title: string,
+    approve: boolean,
+    fromCatalog: boolean,
+    comment: string | null,
+  ): string {
+    if (!approve) {
+      return `Votre demande pour « ${title} » a été refusée.${comment ? ` Motif : ${comment}` : ''}`;
+    }
+    const base = fromCatalog
+      ? `Votre demande pour « ${title} » a été approuvée : vous êtes inscrit(e), retrouvez-la dans Mes inscriptions.`
+      : `Votre demande pour « ${title} » a été approuvée.`;
+    return comment ? `${base} Message : ${comment}` : base;
+  }
+
+  /** What HR records when approving an off-catalogue request: paid or free, amount, access details. */
+  private purchaseOf(dto: DecideCourseRequestDto, comment: string | null) {
+    if (!comment) {
+      throw new BadRequestException(
+        'Add the access details for the employee in the reason',
+      );
+    }
+    if (dto.isPaid === undefined) {
+      throw new BadRequestException('Say whether the training is paid or free');
+    }
+    if (dto.isPaid && !dto.paidAmount) {
+      throw new BadRequestException('Enter the amount paid for the training');
+    }
+    return {
+      isPaid: dto.isPaid,
+      paidAmountMillimes:
+        dto.isPaid && dto.paidAmount ? tndToMillimes(dto.paidAmount) : null,
+    };
+  }
+
+  /** True if no step after `index` still waits for a decision. */
+  private isLastPending(steps: ApprovalStepState[], index: number): boolean {
+    return steps
+      .slice(index + 1)
+      .every((step) => step.status !== ApprovalStepStatus.PENDING);
   }
 
   // ── Helpers ──
@@ -1488,7 +1579,7 @@ export class TrainingService {
 
   /** Enrolls the users not yet enrolled, re-enrolls cancelled ones, within the seats. */
   private async enroll(
-    course: { id: string; seats: number | null },
+    course: { id: string; title: string; seats: number | null },
     userIds: string[],
     source: CourseEnrollmentSource,
   ) {
@@ -1526,6 +1617,24 @@ export class TrainingService {
             enrolledAt: new Date(),
             completedAt: null,
           },
+        });
+      }
+      // Chaque employé inscrit par les RH est prévenu.
+      const mandatory = source === CourseEnrollmentSource.MANDATORY;
+      const notified = [...fresh, ...revived.map((item) => item.userId)];
+      if (notified.length) {
+        await tx.notification.createMany({
+          data: notified.map((userId) => ({
+            userId,
+            type: NotificationType.TRAINING_ENROLLED,
+            title: mandatory
+              ? 'Formation obligatoire'
+              : 'Inscription à une formation',
+            message: mandatory
+              ? `Vous êtes inscrit(e) à la formation obligatoire « ${course.title} ». Retrouvez-la dans Mes inscriptions.`
+              : `Les RH vous ont inscrit(e) à « ${course.title} ». Retrouvez-la dans Mes inscriptions.`,
+            entityId: course.id,
+          })),
         });
       }
     });

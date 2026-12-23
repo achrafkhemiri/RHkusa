@@ -5,6 +5,7 @@ import {
   CourseRequestStatus,
   personName,
   REQUEST_STATUS_LABELS,
+  requestCost,
   TrainingApiService,
   trainingError,
 } from '../../../core/training/training-api.service';
@@ -21,6 +22,7 @@ export class TrainingHistoryComponent implements OnInit {
 
   readonly statusLabels = REQUEST_STATUS_LABELS;
   readonly personName = personName;
+  readonly cost = requestCost;
   readonly loading = signal(true);
   readonly error = signal('');
   readonly requests = signal<CourseRequest[]>([]);

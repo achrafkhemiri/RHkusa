@@ -59,15 +59,22 @@ function courseDto(overrides: Partial<CourseDto> = {}): CourseDto {
 describe('TrainingService', () => {
   let service: TrainingService;
   const transactionMock = {
-    courseRequest: { create: jest.fn(), update: jest.fn() },
+    courseRequest: {
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+    },
     courseEnrollment: {
       upsert: jest.fn(),
       createMany: jest.fn(),
       updateMany: jest.fn(),
     },
+    notification: { createMany: jest.fn() },
   };
   const prismaMock = {
     $transaction: jest.fn(),
+    user: { count: jest.fn() },
     employee: { findUnique: jest.fn(), findMany: jest.fn() },
     team: { findMany: jest.fn() },
     department: { findMany: jest.fn() },
@@ -225,6 +232,129 @@ describe('TrainingService', () => {
       }),
     );
     expect(notificationsMock.notifyUser).toHaveBeenCalled();
+  });
+
+  describe('off-catalogue request, final approval', () => {
+    beforeEach(() => {
+      prismaMock.courseRequest.findUnique.mockResolvedValue({
+        id: 'request-id',
+        userId: employee.id,
+        status: CourseRequestStatus.PENDING,
+        isCustomRequest: true,
+        customCourseTitle: 'AWS Architect',
+        course: null,
+      });
+      transactionMock.courseRequest.update.mockResolvedValue({
+        course: null,
+        customCourseTitle: 'AWS Architect',
+        requestedAmountMillimes: 300000,
+        paidAmountMillimes: 250000,
+      });
+    });
+
+    it('asks for the access details, paid or free, and the amount paid', async () => {
+      await expect(
+        service.decideRequest(
+          'request-id',
+          { action: 'APPROVE', isPaid: false },
+          hr,
+        ),
+      ).rejects.toThrow('Add the access details');
+      await expect(
+        service.decideRequest(
+          'request-id',
+          { action: 'APPROVE', comment: 'Login : x' },
+          hr,
+        ),
+      ).rejects.toThrow('paid or free');
+      await expect(
+        service.decideRequest(
+          'request-id',
+          { action: 'APPROVE', comment: 'Login : x', isPaid: true },
+          hr,
+        ),
+      ).rejects.toThrow('amount paid');
+      expect(transactionMock.courseRequest.update).not.toHaveBeenCalled();
+    });
+
+    it('records the purchase and sends the access details to the employee', async () => {
+      const result = await service.decideRequest(
+        'request-id',
+        {
+          action: 'APPROVE',
+          comment: 'Plateforme : udemy, identifiant : a.b',
+          isPaid: true,
+          paidAmount: 250,
+        },
+        hr,
+      );
+
+      const [update] = transactionMock.courseRequest.update.mock.calls[0] as [
+        { data: Record<string, unknown> },
+      ];
+      expect(update.data).toMatchObject({
+        status: CourseRequestStatus.APPROVED,
+        isPaid: true,
+        paidAmountMillimes: 250000,
+        reviewComment: 'Plateforme : udemy, identifiant : a.b',
+      });
+      expect(transactionMock.courseEnrollment.upsert).not.toHaveBeenCalled();
+      expect(notificationsMock.notifyUser).toHaveBeenCalledWith(
+        transactionMock,
+        employee.id,
+        expect.objectContaining({
+          type: 'TRAINING_REQUEST_DECIDED',
+          message: expect.stringContaining(
+            'Plateforme : udemy, identifiant : a.b',
+          ) as string,
+        }),
+      );
+      expect(result).toMatchObject({ requestedAmount: 300, paidAmount: 250 });
+    });
+  });
+
+  it('tells the requester when an intermediate step approves', async () => {
+    const lead = { ...employee, id: 'lead-id' };
+    prismaMock.courseRequest.findUnique.mockResolvedValue({
+      id: 'request-id',
+      userId: employee.id,
+      status: CourseRequestStatus.PENDING,
+      currentStep: 0,
+      course: { id: 'course-id', title: 'Angular', isArchived: false },
+      approvalSteps: [
+        { ...legacySteps()[0], role: 'TEAM_LEAD', approverUserId: 'lead-id' },
+        legacySteps()[0],
+      ],
+    });
+    transactionMock.courseRequest.updateMany.mockResolvedValue({ count: 1 });
+    transactionMock.courseRequest.findUniqueOrThrow.mockResolvedValue({});
+
+    await service.decideRequest('request-id', { action: 'APPROVE' }, lead);
+
+    expect(notificationsMock.notifyUser).toHaveBeenCalledWith(
+      transactionMock,
+      employee.id,
+      expect.objectContaining({ type: 'TRAINING_REQUEST_UPDATED' }),
+    );
+  });
+
+  it('notifies the employees HR enrolls', async () => {
+    prismaMock.course.findUnique.mockResolvedValue({
+      id: 'course-id',
+      title: 'Sécurité',
+      seats: null,
+      isArchived: false,
+    });
+    prismaMock.user.count.mockResolvedValue(2);
+    prismaMock.courseEnrollment.findMany.mockResolvedValueOnce([]);
+
+    await service.enrollUsers('course-id', ['u1', 'u2']);
+
+    const [call] = transactionMock.notification.createMany.mock.calls[0] as [
+      { data: { userId: string; type: string }[] },
+    ];
+    expect(call.data.map((item) => item.userId)).toEqual(['u1', 'u2']);
+    expect(call.data[0].type).toBe('TRAINING_ENROLLED');
   });
 
   it('refuses approval when the course has no seat left', async () => {

@@ -61,6 +61,8 @@ enum NotificationType {
   CERTIFICATE_REQUEST_SUBMITTED
   CERTIFICATE_REQUEST_DECIDED
   PROJECT_TASK_ASSIGNED
+  TRAINING_REQUEST_UPDATED
+  TRAINING_ENROLLED
 }
 
 enum PayrollPeriodStatus {
@@ -1117,6 +1119,13 @@ model CourseRequest {
   isCustomRequest         Boolean             @default(false)
   customCourseTitle       String?
   customCourseDescription String?
+  // Hors catalogue, saisi par l'employé : organisme ou plateforme, lien, montant estimé (millimes ; null = gratuite)
+  provider                String?
+  providerUrl             String?
+  requestedAmountMillimes Int?
+  // Saisi par le RH à l'approbation finale d'une demande hors catalogue
+  isPaid                  Boolean?
+  paidAmountMillimes      Int?
   reviewerId              String?
   reviewComment           String?
   reviewedAt              DateTime?
