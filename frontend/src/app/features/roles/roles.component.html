@@ -75,7 +75,7 @@
         <table class="roles-table">
           <thead><tr><th scope="col">Rôle</th><th scope="col">Code</th><th scope="col">Permissions</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
-            @for (role of filteredRoles(); track role.id) {
+            @for (role of rolesPager.items(); track role.id) {
               <tr>
                 <td><div class="role-cell"><span class="role-avatar" aria-hidden="true">{{ role.name.slice(0, 1).toLocaleUpperCase() }}</span><span class="role-name"><strong>{{ role.name }}</strong><small>{{ role.userCount ?? 0 }} compte{{ (role.userCount ?? 0) > 1 ? 's' : '' }}</small></span></div></td>
                 <td><span class="role-code-badge">{{ role.code }}</span></td>
@@ -107,6 +107,7 @@
           </tbody>
         </table>
       </div>
+      <app-paginator [pager]="rolesPager" label="rôles" />
     }
   </section>
 

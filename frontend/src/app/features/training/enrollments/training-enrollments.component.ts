@@ -15,13 +15,17 @@ import {
 import { YoutubePlayerComponent } from '../youtube-player/youtube-player.component';
 
 /** « Inscriptions »: my courses (with the video player), and for HR every enrollment. */
+import { PaginatorComponent, pager } from '../../../shared/pagination';
+
 @Component({
   selector: 'app-training-enrollments',
-  imports: [DatePipe, RouterLink, YoutubePlayerComponent],
+  imports: [PaginatorComponent, DatePipe, RouterLink, YoutubePlayerComponent],
   templateUrl: './training-enrollments.component.html',
   styleUrls: ['../../../shared/page.scss', '../training.scss', './training-enrollments.component.scss'],
 })
 export class TrainingEnrollmentsComponent implements OnInit {
+  /** Pagination du tableau (inscriptions). */
+  readonly enrollmentsPager = pager(() => this.filtered());
   private readonly api = inject(TrainingApiService);
   private readonly auth = inject(AuthService);
   private readonly playerDialog = viewChild<ElementRef<HTMLDialogElement>>('playerDialog');

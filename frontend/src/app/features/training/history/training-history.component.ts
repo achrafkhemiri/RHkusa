@@ -11,13 +11,17 @@ import {
 } from '../../../core/training/training-api.service';
 
 /** « Historique »: every approved or refused training request (HR only). */
+import { PaginatorComponent, pager } from '../../../shared/pagination';
+
 @Component({
   selector: 'app-training-history',
-  imports: [DatePipe],
+  imports: [PaginatorComponent, DatePipe],
   templateUrl: './training-history.component.html',
   styleUrls: ['../../../shared/page.scss', '../training.scss', '../requests/training-requests.component.scss'],
 })
 export class TrainingHistoryComponent implements OnInit {
+  /** Pagination du tableau (demandes). */
+  readonly historyPager = pager(() => this.filtered());
   private readonly api = inject(TrainingApiService);
 
   readonly statusLabels = REQUEST_STATUS_LABELS;

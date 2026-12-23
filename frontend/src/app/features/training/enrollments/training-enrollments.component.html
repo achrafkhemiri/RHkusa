@@ -68,7 +68,7 @@
           </tr>
         </thead>
         <tbody>
-          @for (enrollment of filtered(); track enrollment.id) {
+          @for (enrollment of enrollmentsPager.items(); track enrollment.id) {
             <tr>
               <td><strong>{{ personName(enrollment.user) }}</strong><small class="muted">{{ enrollment.user.email }}</small></td>
               <td>{{ enrollment.course.title }}<small class="muted">{{ typeLabels[enrollment.course.courseType] }}{{ enrollment.course.isArchived ? ' · archivé' : '' }}</small></td>
@@ -96,6 +96,7 @@
         </tbody>
       </table>
     </div>
+    <app-paginator [pager]="enrollmentsPager" label="inscriptions" />
   </div>
 } @else {
   <section class="my-list">

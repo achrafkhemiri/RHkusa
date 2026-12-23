@@ -11,9 +11,11 @@ import {
   SalarySetting,
 } from '../../core/payroll/payroll-api.service';
 
+import { PaginatorComponent, pager } from '../../shared/pagination';
+
 @Component({
   selector: 'app-payroll',
-  imports: [ReactiveFormsModule],
+  imports: [PaginatorComponent, ReactiveFormsModule],
   template: `
     <section class="page-heading">
       <div>
@@ -94,7 +96,7 @@ import {
                 </tr>
               </thead>
               <tbody>
-                @for (setting of salarySettings(); track setting.id) {
+                @for (setting of salaryPager.items(); track setting.id) {
                   <tr>
                     <td>
                       {{ setting.employee.employeeNumber }} — {{ setting.employee.firstName }}
@@ -107,6 +109,7 @@ import {
               </tbody>
             </table>
           </div>
+          <app-paginator [pager]="salaryPager" label="salaires" />
         }
       </section>
 
@@ -502,6 +505,8 @@ import {
   `,
 })
 export class PayrollComponent implements OnInit {
+  /** Pagination du tableau (salaires). */
+  readonly salaryPager = pager(() => this.salarySettings());
   private readonly api = inject(PayrollApiService);
 
   readonly employees = signal<PayrollEmployee[]>([]);

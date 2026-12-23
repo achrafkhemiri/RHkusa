@@ -82,7 +82,7 @@
           </tr>
         </thead>
         <tbody>
-          @for (course of filtered(); track course.id) {
+          @for (course of coursesPager.items(); track course.id) {
             <tr>
               <td>
                 <a class="title-link" [routerLink]="['/training/course', course.id]">{{ course.title }}</a>
@@ -133,6 +133,7 @@
         </tbody>
       </table>
     </div>
+    <app-paginator [pager]="coursesPager" label="formations" />
   </div>
 } @else {
   <div class="content-card table-card">
@@ -150,7 +151,7 @@
           </tr>
         </thead>
         <tbody>
-          @for (course of filtered(); track course.id) {
+          @for (course of coursesPager.items(); track course.id) {
             <tr>
               <td>
                 <a class="title-link" [routerLink]="['/training/course', course.id]">{{ course.title }}</a>
@@ -181,6 +182,7 @@
         </tbody>
       </table>
     </div>
+    <app-paginator [pager]="coursesPager" label="formations" />
   </div>
 }
 

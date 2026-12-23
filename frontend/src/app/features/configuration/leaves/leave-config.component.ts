@@ -33,9 +33,11 @@ const MONTHS = [
 ];
 
 /** « Congés » : types de congés (calcul des soldes) et jours fériés. */
+import { PaginatorComponent, pager } from '../../../shared/pagination';
+
 @Component({
   selector: 'app-leave-config',
-  imports: [DatePipe, FormsModule, LeaveTypeSettingsComponent],
+  imports: [PaginatorComponent, DatePipe, FormsModule, LeaveTypeSettingsComponent],
   styleUrls: ['../../../shared/page.scss', '../configuration.scss'],
   template: `
     <section class="page-heading">
@@ -84,7 +86,7 @@ const MONTHS = [
               </tr>
             </thead>
             <tbody>
-              @for (holiday of holidays(); track holiday.id) {
+              @for (holiday of holidaysPager.items(); track holiday.id) {
                 <tr [class.is-inactive]="!holiday.isActive">
                   <td><strong>{{ holiday.name }}</strong></td>
                   <td>{{ holiday.isRecurring ? dayMonth(holiday.date) : (holiday.date | date: 'd MMMM yyyy' : 'UTC') }}</td>
@@ -108,6 +110,7 @@ const MONTHS = [
             </tbody>
           </table>
         </div>
+        <app-paginator [pager]="holidaysPager" label="jours fériés" />
       }
     </section>
 
@@ -148,6 +151,8 @@ const MONTHS = [
   `,
 })
 export class LeaveConfigComponent implements OnInit {
+  /** Pagination du tableau (jours fériés). */
+  readonly holidaysPager = pager(() => this.holidays());
   private readonly api = inject(ConfigurationApiService);
   private readonly leavesApi = inject(LeavesApiService);
   private readonly holidayDialog = viewChild<ElementRef<HTMLDialogElement>>('holidayDialog');

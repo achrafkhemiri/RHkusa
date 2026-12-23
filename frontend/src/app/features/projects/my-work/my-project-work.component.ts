@@ -17,9 +17,11 @@ import { ProjectTasksDialogComponent } from '../tasks/project-tasks-dialog.compo
 type TaskFilter = 'OPEN' | ProjectTaskStatus | 'ALL';
 
 /** Compte employé : les projets dont il est membre et les tâches qui lui sont assignées. */
+import { PaginatorComponent, pager } from '../../../shared/pagination';
+
 @Component({
   selector: 'app-my-project-work',
-  imports: [DatePipe, FormsModule, ProjectTasksDialogComponent],
+  imports: [PaginatorComponent, DatePipe, FormsModule, ProjectTasksDialogComponent],
   styleUrls: ['../../../shared/page.scss', './my-project-work.component.scss'],
   template: `
     <section class="page-heading">
@@ -70,7 +72,7 @@ type TaskFilter = 'OPEN' | ProjectTaskStatus | 'ALL';
                   </tr>
                 </thead>
                 <tbody>
-                  @for (task of filteredTasks(); track task.id) {
+                  @for (task of tasksPager.items(); track task.id) {
                     <tr [class.is-overdue]="isOverdue(task)">
                       <td>
                         <strong>{{ task.title }}</strong>
@@ -91,6 +93,7 @@ type TaskFilter = 'OPEN' | ProjectTaskStatus | 'ALL';
                 </tbody>
               </table>
             </div>
+            <app-paginator [pager]="tasksPager" label="tâches" />
           } @else {
             <p class="empty-state">Aucune tâche dans cette vue.</p>
           }
@@ -127,6 +130,8 @@ type TaskFilter = 'OPEN' | ProjectTaskStatus | 'ALL';
   `,
 })
 export class MyProjectWorkComponent implements OnInit {
+  /** Pagination du tableau (tâches). */
+  readonly tasksPager = pager(() => this.filteredTasks());
   private readonly api = inject(ProjectsApiService);
   readonly tasksDialog = viewChild.required(ProjectTasksDialogComponent);
 

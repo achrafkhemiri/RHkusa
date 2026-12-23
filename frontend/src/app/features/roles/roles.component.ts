@@ -5,13 +5,17 @@ import { AuthService } from '../../core/auth/auth.service';
 import { apiErrorMessage } from '../../core/http-error';
 import { PermissionGroup, groupPermissions, permissionCategoryLabel } from './permission-labels';
 
+import { PaginatorComponent, pager } from '../../shared/pagination';
+
 @Component({
   selector: 'app-roles',
-  imports: [ReactiveFormsModule],
+  imports: [PaginatorComponent, ReactiveFormsModule],
   templateUrl: './roles.component.html',
   styleUrl: './roles.component.scss',
 })
 export class RolesComponent implements OnInit {
+  /** Pagination du tableau (rôles). */
+  readonly rolesPager = pager(() => this.filteredRoles());
   private readonly api = inject(RolesApiService);
   readonly auth = inject(AuthService);
 

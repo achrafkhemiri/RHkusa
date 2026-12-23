@@ -263,9 +263,11 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
 }
 
 
+import { PaginatorComponent, pager } from '../../shared/pagination';
+
 @Component({
   selector: 'app-employees',
-  imports: [ReactiveFormsModule],
+  imports: [PaginatorComponent, ReactiveFormsModule],
   styleUrls: ['./employee-form.css'],
   template: `
     <section class="employees-page">
@@ -782,8 +784,8 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
               <table>
                 <thead>
                   <tr>
+                    <th>Code</th>
                     <th>Nom</th>
-                    <th>Matricule</th>
                     <th>Poste</th>
                     <th>Département</th>
                     <th>Nom d’utilisateur</th>
@@ -792,10 +794,10 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
                   </tr>
                 </thead>
                 <tbody>
-                  @for (employee of filteredEmployees(); track employee.id) {
+                  @for (employee of employeesPager.items(); track employee.id) {
                     <tr>
-                      <td><div class="employee-identity"><span class="avatar" aria-hidden="true">{{ initials(employee.firstName, employee.lastName) }}</span><span class="employee-copy"><strong>{{ employee.firstName }} {{ employee.lastName }}</strong><small>{{ employee.email || 'E-mail non renseigné' }}</small></span></div></td>
-                      <td>{{ employee.employeeNumber }}</td>
+                      <td><span class="employee-code">{{ employee.employeeNumber }}</span></td>
+                      <td><div class="employee-identity"><span class="employee-copy"><strong>{{ employee.firstName }} {{ employee.lastName }}</strong><small>{{ employee.email || 'E-mail non renseigné' }}</small></span></div></td>
                       <td>{{ roleName(employee) }}</td>
                       <td>{{ employee.department?.name ?? '—' }}</td>
                       <td>{{ employee.user?.username ?? 'Aucun compte' }}</td>
@@ -831,6 +833,7 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
                 </tbody>
               </table>
             </div>
+            <app-paginator [pager]="employeesPager" label="employés" />
             <footer class="directory-footer">Affichage de {{ filteredEmployees().length }} sur {{ employees().length }} employé{{ employees().length === 1 ? '' : 's' }}</footer>
           }
         </section>
@@ -1528,6 +1531,8 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
   `,
 })
 export class EmployeesComponent implements OnInit {
+  /** Pagination du tableau (employés). */
+  readonly employeesPager = pager(() => this.filteredEmployees());
   @ViewChild('employeeDialog') private employeeDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('profileDialog') private profileDialog?: ElementRef<HTMLDialogElement>;
 

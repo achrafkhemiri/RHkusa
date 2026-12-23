@@ -142,7 +142,7 @@
           </tr>
         </thead>
         <tbody>
-          @for (request of requests(); track request.id) {
+          @for (request of requestsPager.items(); track request.id) {
             <tr>
               @if (scope() === 'pending') {
                 <td><strong>{{ personName(request.requester) }}</strong><small class="muted">{{ request.requester.email }}</small></td>
@@ -195,6 +195,7 @@
         </tbody>
       </table>
     </div>
+    <app-paginator [pager]="requestsPager" label="demandes" />
   </div>
 }
 

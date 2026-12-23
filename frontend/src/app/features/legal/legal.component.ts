@@ -11,9 +11,11 @@ import {
   LegalRecordType,
 } from '../../core/legal/legal-api.service';
 
+import { PaginatorComponent, pager } from '../../shared/pagination';
+
 @Component({
   selector: 'app-legal',
-  imports: [ReactiveFormsModule],
+  imports: [PaginatorComponent, ReactiveFormsModule],
   template: `
     <section class="page-heading">
       <div>
@@ -113,7 +115,7 @@ import {
                 </tr>
               </thead>
               <tbody>
-                @for (deadline of deadlines(); track deadline.id) {
+                @for (deadline of deadlinesPager.items(); track deadline.id) {
                   <tr>
                     <td>
                       <strong>{{ deadline.title }}</strong>
@@ -210,6 +212,7 @@ import {
               </tbody>
             </table>
           </div>
+          <app-paginator [pager]="deadlinesPager" label="échéances" />
         }
       </section>
 
@@ -585,6 +588,8 @@ import {
   `,
 })
 export class LegalComponent implements OnInit {
+  /** Pagination du tableau (échéances). */
+  readonly deadlinesPager = pager(() => this.deadlines());
   private readonly api = inject(LegalApiService);
   readonly auth = inject(AuthService);
   readonly isManager = () => this.auth.hasPermission('legal.manage');

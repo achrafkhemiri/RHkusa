@@ -46,7 +46,7 @@
           </tr>
         </thead>
         <tbody>
-          @for (request of filtered(); track request.id) {
+          @for (request of historyPager.items(); track request.id) {
             <tr>
               <td><strong>{{ personName(request.requester) }}</strong><small class="muted">{{ request.requester.email }}</small></td>
               <td>
@@ -68,5 +68,6 @@
         </tbody>
       </table>
     </div>
+    <app-paginator [pager]="historyPager" label="demandes" />
   </div>
 }

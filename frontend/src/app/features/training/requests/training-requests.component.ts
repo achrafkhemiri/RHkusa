@@ -23,13 +23,17 @@ type RequestsView = 'pending' | 'mine' | 'team';
  * « Demandes » (RH : à traiter / mes demandes) et « Mes demandes » (employé : mes demandes,
  * puis « À valider » et « Mon équipe » pour un chef d'équipe ou un manager de département).
  */
+import { PaginatorComponent, pager } from '../../../shared/pagination';
+
 @Component({
   selector: 'app-training-requests',
-  imports: [DatePipe, FormsModule],
+  imports: [PaginatorComponent, DatePipe, FormsModule],
   templateUrl: './training-requests.component.html',
   styleUrls: ['../../../shared/page.scss', '../training.scss', './training-requests.component.scss'],
 })
 export class TrainingRequestsComponent implements OnInit {
+  /** Pagination du tableau (demandes). */
+  readonly requestsPager = pager(() => this.requests());
   private readonly api = inject(TrainingApiService);
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);

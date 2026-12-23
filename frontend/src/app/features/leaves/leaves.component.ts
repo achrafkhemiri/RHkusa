@@ -24,9 +24,11 @@ interface CalendarCell {
   date: string | null;
 }
 
+import { PaginatorComponent, pager } from '../../shared/pagination';
+
 @Component({
   selector: 'app-leaves',
-  imports: [ReactiveFormsModule],
+  imports: [PaginatorComponent, ReactiveFormsModule],
   template: `
     <section class="leaves-page">
       <header class="page-heading">
@@ -131,11 +133,12 @@ interface CalendarCell {
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Employé</th><th>Type</th><th>Période</th><th>Durée</th><th>Motif</th><th>Votre étape</th><th>Action</th></tr>
+                  <tr><th>Code</th><th>Employé</th><th>Type</th><th>Période</th><th>Durée</th><th>Motif</th><th>Votre étape</th><th>Action</th></tr>
                 </thead>
                 <tbody>
-                  @for (request of toApprove(); track request.id) {
+                  @for (request of toApprovePager.items(); track request.id) {
                     <tr>
+                      <td><span class="employee-code">{{ request.employee.employeeNumber || '—' }}</span></td>
                       <td>{{ employeeName(request.employee) }}</td>
                       <td>{{ request.leaveType.name }}</td>
                       <td>{{ formatDate(request.startDate) }} — {{ formatDate(request.endDate) }}</td>
@@ -153,6 +156,7 @@ interface CalendarCell {
                 </tbody>
               </table>
             </div>
+            <app-paginator [pager]="toApprovePager" label="demandes" />
           </div>
         }
         <div class="section-heading">
@@ -178,7 +182,7 @@ interface CalendarCell {
             <table>
               <thead>
                 <tr>
-                  @if (isManager()) { <th>Employé</th> }
+                  @if (isManager()) { <th>Code</th><th>Employé</th> }
                   <th>Type</th>
                   <th>Période</th>
                   <th>Durée</th>
@@ -188,9 +192,10 @@ interface CalendarCell {
                 </tr>
               </thead>
               <tbody>
-                @for (request of filteredRequests(); track request.id) {
+                @for (request of requestsPager.items(); track request.id) {
                   <tr>
                     @if (isManager()) {
+                      <td><span class="employee-code">{{ request.employee.employeeNumber || '—' }}</span></td>
                       <td>{{ employeeName(request.employee) }}</td>
                     }
                     <td>{{ request.leaveType.name }}</td>
@@ -232,6 +237,7 @@ interface CalendarCell {
               </tbody>
             </table>
           </div>
+          <app-paginator [pager]="requestsPager" label="demandes" />
         }
       </section>
 
@@ -293,7 +299,7 @@ interface CalendarCell {
             <table>
               <thead>
                 <tr>
-                  @if (seesAllBalances()) { <th>Employé</th> }
+                  @if (seesAllBalances()) { <th>Code</th><th>Employé</th> }
                   <th>Type</th>
                   <th>Droit acquis</th>
                   <th>Utilisé</th>
@@ -301,9 +307,10 @@ interface CalendarCell {
                 </tr>
               </thead>
               <tbody>
-                @for (balance of balances(); track balance.id) {
+                @for (balance of balancesPager.items(); track balance.id) {
                   <tr>
                     @if (seesAllBalances()) {
+                      <td><span class="employee-code">{{ balance.employee?.employeeNumber || '—' }}</span></td>
                       <td>{{ employeeName(balance.employee) }}</td>
                     }
                     <td>{{ balance.leaveType.name }}@if (ruleLabel(balance.leaveType); as rule) { <small class="balance-detail">{{ rule }}</small> }</td>
@@ -315,6 +322,7 @@ interface CalendarCell {
               </tbody>
             </table>
           </div>
+          <app-paginator [pager]="balancesPager" label="soldes" />
         }
       </section>
       @if (canConfigure()) {
@@ -647,6 +655,7 @@ interface CalendarCell {
     .approve:hover:not(:disabled) { background: var(--success-soft); }
     .actions { align-items: center; }
     .leave-dialog { background: var(--surface); border: 0; border-radius: 1rem; box-shadow: var(--shadow-lg); color: inherit; margin: auto; max-height: calc(100dvh - 2rem); max-width: none; overflow: auto; padding: 0; scrollbar-color: var(--surface-4) var(--surface); scrollbar-width: thin; width: min(680px, calc(100vw - 2rem)); }
+    .employee-code { background: #eef2fb; border: 1px solid #dce5fb; border-radius: 0.4rem; color: #3b4fd0; display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.74rem; font-weight: 700; padding: 0.15rem 0.45rem; white-space: nowrap; }
     .calendar-dialog { width: min(1100px, calc(100vw - 2rem)); }
     .calendar-dialog-body { display: grid; gap: 1rem; padding: 1.4rem 1.5rem 1.5rem; }
     .leave-dialog::backdrop { backdrop-filter: blur(3px); background: rgb(17 28 50 / 52%); }
@@ -730,6 +739,12 @@ interface CalendarCell {
   `,
 })
 export class LeavesComponent implements OnInit {
+  /** Pagination du tableau (demandes). */
+  readonly toApprovePager = pager(() => this.toApprove());
+  /** Pagination du tableau (demandes). */
+  readonly requestsPager = pager(() => this.filteredRequests());
+  /** Pagination du tableau (soldes). */
+  readonly balancesPager = pager(() => this.balances());
   @ViewChild('requestDialog') private requestDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('adminDialog') private adminDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('calendarDialog') private calendarDialog?: ElementRef<HTMLDialogElement>;
@@ -1084,9 +1099,8 @@ export class LeavesComponent implements OnInit {
   }
 
   employeeName(employee?: LeaveEmployee): string {
-    return employee
-      ? `${employee.firstName} ${employee.lastName} (${employee.employeeNumber})`
-      : 'Mon compte';
+    // Le matricule a sa propre colonne « Code ».
+    return employee ? `${employee.firstName} ${employee.lastName}` : 'Mon compte';
   }
 
   formatDate(date: string): string {

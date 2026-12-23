@@ -10,9 +10,11 @@ import {
 import { RolesApiService } from '../../../core/roles/roles-api.service';
 
 /** « Données de référence » : les listes déroulantes du dossier employé. */
+import { PaginatorComponent, pager } from '../../../shared/pagination';
+
 @Component({
   selector: 'app-reference-data',
-  imports: [FormsModule],
+  imports: [PaginatorComponent, FormsModule],
   styleUrls: ['../../../shared/page.scss', '../configuration.scss'],
   template: `
     <section class="page-heading">
@@ -93,7 +95,7 @@ import { RolesApiService } from '../../../core/roles/roles-api.service';
                 </tr>
               </thead>
               <tbody>
-                @for (item of items(); track item.id) {
+                @for (item of itemsPager.items(); track item.id) {
                   <tr [class.is-inactive]="!item.isActive">
                     <td>
                       @if (editingId() === item.id) {
@@ -147,12 +149,15 @@ import { RolesApiService } from '../../../core/roles/roles-api.service';
               </tbody>
             </table>
           </div>
+          <app-paginator [pager]="itemsPager" label="valeurs" />
         }
       </section>
     </div>
   `,
 })
 export class ReferenceDataComponent implements OnInit {
+  /** Pagination du tableau (valeurs). */
+  readonly itemsPager = pager(() => this.items());
   private readonly api = inject(ConfigurationApiService);
   private readonly rolesApi = inject(RolesApiService);
 

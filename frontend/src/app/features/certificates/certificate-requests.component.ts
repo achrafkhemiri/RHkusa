@@ -25,9 +25,11 @@ const STATUS_LABELS: Record<CertificateRequestStatus, string> = {
  * suit le circuit de validation (RH / admin…), puis il télécharge son attestation.
  * Les RH gardent en dessous la gestion des modèles et la génération directe.
  */
+import { PaginatorComponent, pager } from '../../shared/pagination';
+
 @Component({
   selector: 'app-certificate-requests',
-  imports: [DatePipe, FormsModule, CertificatesComponent],
+  imports: [PaginatorComponent, DatePipe, FormsModule, CertificatesComponent],
   styleUrls: ['../../shared/page.scss'],
   styles: `
     .request-block { margin-bottom: 1.4rem; }
@@ -113,7 +115,7 @@ const STATUS_LABELS: Record<CertificateRequestStatus, string> = {
             <table>
               <thead><tr><th>Employé</th><th>Type</th><th>Motif</th><th>Demandée le</th><th>Action</th></tr></thead>
               <tbody>
-                @for (request of toApprove(); track request.id) {
+                @for (request of toApprovePager.items(); track request.id) {
                   <tr>
                     <td>{{ employeeName(request) }}</td>
                     <td>{{ request.template.name }}</td>
@@ -128,6 +130,7 @@ const STATUS_LABELS: Record<CertificateRequestStatus, string> = {
               </tbody>
             </table>
           </div>
+          <app-paginator [pager]="toApprovePager" label="demandes" />
         </section>
       }
 
@@ -147,7 +150,7 @@ const STATUS_LABELS: Record<CertificateRequestStatus, string> = {
             <table>
               <thead><tr><th>Employé</th><th>Type</th><th>Motif</th><th>Demandée le</th><th>Statut</th><th>Action</th></tr></thead>
               <tbody>
-                @for (request of filteredAll(); track request.id) {
+                @for (request of allRequestsPager.items(); track request.id) {
                   <tr>
                     <td>{{ employeeName(request) }}<small>{{ request.employee.employeeNumber }}</small></td>
                     <td>{{ request.template.name }}</td>
@@ -173,6 +176,7 @@ const STATUS_LABELS: Record<CertificateRequestStatus, string> = {
               </tbody>
             </table>
           </div>
+          <app-paginator [pager]="allRequestsPager" label="demandes" />
         </section>
       }
 
@@ -186,7 +190,7 @@ const STATUS_LABELS: Record<CertificateRequestStatus, string> = {
             <table>
               <thead><tr><th>Type</th><th>Motif</th><th>Demandée le</th><th>Statut</th><th>Action</th></tr></thead>
               <tbody>
-                @for (request of mine(); track request.id) {
+                @for (request of minePager.items(); track request.id) {
                   <tr>
                     <td>{{ request.template.name }}</td>
                     <td>{{ request.reason || '—' }}</td>
@@ -210,6 +214,7 @@ const STATUS_LABELS: Record<CertificateRequestStatus, string> = {
               </tbody>
             </table>
           </div>
+          <app-paginator [pager]="minePager" label="demandes" />
         </section>
       } @else if (!isManager()) {
         <div class="notice notice-error" role="status">
@@ -287,6 +292,12 @@ const STATUS_LABELS: Record<CertificateRequestStatus, string> = {
   `,
 })
 export class CertificateRequestsComponent implements OnInit {
+  /** Pagination du tableau (demandes). */
+  readonly toApprovePager = pager(() => this.toApprove());
+  /** Pagination du tableau (demandes). */
+  readonly allRequestsPager = pager(() => this.filteredAll());
+  /** Pagination du tableau (demandes). */
+  readonly minePager = pager(() => this.mine());
   private readonly api = inject(CertificatesApiService);
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);

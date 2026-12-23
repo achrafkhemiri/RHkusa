@@ -12,9 +12,11 @@ import {
   JournalEntry,
 } from '../../core/accounting/accounting-api.service';
 
+import { PaginatorComponent, pager } from '../../shared/pagination';
+
 @Component({
   selector: 'app-accounting',
-  imports: [ReactiveFormsModule],
+  imports: [PaginatorComponent, ReactiveFormsModule],
   template: `
     <section class="page-heading">
       <div>
@@ -87,7 +89,7 @@ import {
                 </tr>
               </thead>
               <tbody>
-                @for (account of accounts(); track account.id) {
+                @for (account of accountsPager.items(); track account.id) {
                   <tr>
                     <td>{{ account.code }}</td>
                     <td>
@@ -151,6 +153,7 @@ import {
               </tbody>
             </table>
           </div>
+          <app-paginator [pager]="accountsPager" label="comptes" />
         }
       </section>
 
@@ -363,7 +366,7 @@ import {
                 </tr>
               </thead>
               <tbody>
-                @for (entry of entries(); track entry.id) {
+                @for (entry of entriesPager.items(); track entry.id) {
                   <tr>
                     <td>{{ displayDate(entry.entryDate) }}</td>
                     <td>{{ entry.journal.code }}</td>
@@ -407,6 +410,7 @@ import {
               </tbody>
             </table>
           </div>
+          <app-paginator [pager]="entriesPager" label="écritures" />
           <p class="helper-text">Les 100 écritures les plus récentes sont affichées.</p>
         }
       </section>
@@ -431,7 +435,7 @@ import {
                 </tr>
               </thead>
               <tbody>
-                @for (movement of movements(); track movement.id) {
+                @for (movement of movementsPager.items(); track movement.id) {
                   <tr>
                     <td>{{ displayDate(movement.transactionDate) }}</td>
                     <td>{{ movement.type === 'EXPENSE' ? 'Dépense' : 'Recette' }}</td>
@@ -448,6 +452,7 @@ import {
               </tbody>
             </table>
           </div>
+          <app-paginator [pager]="movementsPager" label="mouvements" />
         }
       </section>
     }
@@ -623,6 +628,12 @@ import {
   `,
 })
 export class AccountingComponent implements OnInit {
+  /** Pagination du tableau (comptes). */
+  readonly accountsPager = pager(() => this.accounts());
+  /** Pagination du tableau (écritures). */
+  readonly entriesPager = pager(() => this.entries());
+  /** Pagination du tableau (mouvements). */
+  readonly movementsPager = pager(() => this.movements());
   private readonly api = inject(AccountingApiService);
   readonly auth = inject(AuthService);
   readonly isManager = () => this.auth.hasPermission('accounting.manage');

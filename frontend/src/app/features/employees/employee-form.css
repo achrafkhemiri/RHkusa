@@ -112,3 +112,4 @@ input.ng-invalid.ng-touched, select.ng-invalid.ng-touched { border-color: var(--
 .profile-photo-empty { align-items: center; background: #eef2fb; color: #3b4fd0; display: inline-flex; font-size: 1.1rem; font-weight: 800; justify-content: center; }
 .profile-header:has(.profile-photo) { align-items: center; }
 .profile-identity { align-items: center; display: flex; gap: 1rem; min-width: 0; }
+.employee-code { background: #eef2fb; border: 1px solid #dce5fb; border-radius: 0.4rem; color: #3b4fd0; display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.74rem; font-weight: 700; padding: 0.15rem 0.45rem; white-space: nowrap; }

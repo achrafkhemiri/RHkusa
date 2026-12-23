@@ -20,13 +20,17 @@ import {
  * archives filtrables (motif, commentaire, restauration) et gestion des catégories.
  * La création et la modification se font sur la page /training/course/….
  */
+import { PaginatorComponent, pager } from '../../../shared/pagination';
+
 @Component({
   selector: 'app-training-courses',
-  imports: [DatePipe, FormsModule, RouterLink],
+  imports: [PaginatorComponent, DatePipe, FormsModule, RouterLink],
   templateUrl: './training-courses.component.html',
   styleUrls: ['../../../shared/page.scss', '../training.scss', './training-courses.component.scss'],
 })
 export class TrainingCoursesComponent implements OnInit {
+  /** Pagination du tableau (formations). */
+  readonly coursesPager = pager(() => this.filtered());
   private readonly api = inject(TrainingApiService);
   private readonly router = inject(Router);
   private readonly enrollDialog = viewChild<ElementRef<HTMLDialogElement>>('enrollDialog');
