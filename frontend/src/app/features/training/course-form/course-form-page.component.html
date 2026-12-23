@@ -1,0 +1,369 @@
+<a class="back-link" routerLink="/training/courses">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+  Retour aux cours
+</a>
+
+<section class="page-heading">
+  <div>
+    <p class="section-kicker">Formation · {{ mode() === 'create' ? 'Nouveau cours' : mode() === 'edit' ? 'Modification' : 'Consultation' }}</p>
+    <h1>{{ heading() }}</h1>
+    <p>
+      @if (mode() === 'view') {
+        Fiche du cours en lecture seule. Cliquez sur « Modifier » pour la changer.
+      } @else {
+        Choisissez le type de cours, puis remplissez les sections. Les champs marqués * sont obligatoires.
+      }
+    </p>
+  </div>
+  @if (mode() === 'view' && course(); as current) {
+    <div class="heading-actions">
+      @if (!current.isArchived) {
+        <a class="button button-primary" [routerLink]="['/training/course', current.id, 'edit']">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
+          Modifier
+        </a>
+      }
+    </div>
+  }
+</section>
+
+@if (error()) {
+  <div class="notice notice-error" role="alert">{{ error() }}</div>
+}
+
+@if (loading()) {
+  <div class="content-card loading-card"><span class="loading-dot"></span>Chargement…</div>
+} @else if (mode() === 'create' || course()) {
+  @if (course(); as current) {
+    @if (current.isArchived) {
+      <div class="notice notice-error archived-note" role="status">
+        Cours archivé le {{ current.archivedAt | date: 'dd/MM/yyyy' }} — motif : {{ current.archivedReason }}{{ current.archivedComment ? ' (« ' + current.archivedComment + ' »)' : '' }}. Restaurez-le depuis « Cours › Archives » pour le modifier.
+      </div>
+    }
+  }
+
+  <form class="course-layout" (ngSubmit)="save()">
+    <fieldset class="course-main" [disabled]="readOnly()">
+      <!-- 1. Type -->
+      <section class="content-card form-block">
+        <header class="block-heading">
+          <span class="step">1</span>
+          <div><h2>Choisissez le type de cours</h2><p>Le type décide des détails demandés plus bas.</p></div>
+        </header>
+        <div class="type-cards" role="radiogroup" aria-label="Type de cours">
+          @for (card of typeCards; track card.type) {
+            <button type="button" class="type-card" role="radio" [attr.aria-checked]="form.courseType === card.type" [class.active]="form.courseType === card.type" (click)="chooseType(card.type)">
+              <span class="type-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="card.icon" /></svg></span>
+              <strong>{{ card.title }}</strong>
+              <small>{{ card.text }}</small>
+            </button>
+          }
+        </div>
+      </section>
+
+      <!-- 2. Informations générales -->
+      <section class="content-card form-block">
+        <header class="block-heading">
+          <span class="step">2</span>
+          <div><h2>Informations générales</h2><p>Ce que les employés voient dans le catalogue.</p></div>
+        </header>
+        <div class="form-grid">
+          <label class="field span-2">
+            <span>Titre du cours *</span>
+            <input name="title" [(ngModel)]="form.title" required minlength="2" maxlength="160" placeholder="ex. Angular avancé" />
+          </label>
+          <label class="field">
+            <span>Code</span>
+            <input name="code" [(ngModel)]="form.code" maxlength="40" placeholder="ex. ANG-201" />
+          </label>
+          <div class="field">
+            <span>Catégorie</span>
+            <div class="inline-control">
+              <select name="categoryId" [(ngModel)]="form.categoryId" aria-label="Catégorie">
+                <option value="">Sans catégorie</option>
+                @for (category of activeCategories(); track category.id) {
+                  <option [value]="category.id">{{ category.name }}</option>
+                }
+              </select>
+              @if (!readOnly()) {
+                <button class="button button-secondary small" type="button" (click)="openCategory()">+ Nouvelle</button>
+              }
+            </div>
+          </div>
+          <label class="field span-2">
+            <span>Description</span>
+            <textarea name="description" [(ngModel)]="form.description" maxlength="4000" placeholder="Objectifs, programme, prérequis…"></textarea>
+          </label>
+        </div>
+      </section>
+
+      <!-- 3. Détails selon le type -->
+      <section class="content-card form-block">
+        <header class="block-heading">
+          <span class="step">3</span>
+          <div>
+            <h2>{{ form.courseType === 'YOUTUBE' ? 'Détails de la vidéo YouTube' : form.courseType === 'PLAYLIST' ? 'Détails de la playlist' : 'Détails de la formation interne' }}</h2>
+            <p>{{ form.courseType === 'INTERNAL' ? 'Organisation pratique : formateur, lieu, budget.' : 'La progression est enregistrée pendant la lecture ; le cours est terminé à 80 %.' }}</p>
+          </div>
+        </header>
+        <div class="form-grid">
+          @if (form.courseType !== 'INTERNAL') {
+            <label class="field span-2">
+              <span>{{ form.courseType === 'YOUTUBE' ? 'Lien de la vidéo *' : 'Lien de la playlist *' }}</span>
+              <input name="video" [(ngModel)]="form.video" [placeholder]="form.courseType === 'YOUTUBE' ? 'https://www.youtube.com/watch?v=…' : 'https://www.youtube.com/playlist?list=…'" />
+            </label>
+            @if (previewId(); as id) {
+              <div class="video-preview span-2">
+                <img [src]="'https://img.youtube.com/vi/' + id + '/mqdefault.jpg'" alt="Aperçu de la vidéo" loading="lazy" />
+                <span>Vidéo reconnue : <code>{{ id }}</code></span>
+              </div>
+            }
+          } @else {
+            <label class="field">
+              <span>Organisme / prestataire</span>
+              <input name="provider" [(ngModel)]="form.provider" maxlength="160" />
+            </label>
+            <label class="field">
+              <span>Formateur</span>
+              <input name="instructorName" [(ngModel)]="form.instructorName" maxlength="160" />
+            </label>
+            <label class="field">
+              <span>Lieu / salle</span>
+              <input name="location" [(ngModel)]="form.location" maxlength="160" />
+            </label>
+            <label class="field">
+              <span>Lien de réunion</span>
+              <input type="url" name="meetingLink" [(ngModel)]="form.meetingLink" placeholder="https://…" />
+            </label>
+            <label class="field">
+              <span>Budget (TND)</span>
+              <input type="number" name="budget" [(ngModel)]="form.budget" min="0" step="0.001" />
+            </label>
+          }
+          <label class="field">
+            <span>Durée estimée (heures)</span>
+            <input type="number" name="durationHours" [(ngModel)]="form.durationHours" min="1" max="2000" />
+          </label>
+          <label class="field" [class.span-2]="form.courseType !== 'INTERNAL'">
+            <span>Lien du support</span>
+            <input type="url" name="materialUrl" [(ngModel)]="form.materialUrl" placeholder="https://…" />
+          </label>
+        </div>
+      </section>
+
+      <!-- 4. Paramètres -->
+      <section class="content-card form-block">
+        <header class="block-heading">
+          <span class="step">4</span>
+          <div><h2>Paramètres du cours</h2><p>Publication, inscription et disponibilité.</p></div>
+        </header>
+        <div class="switches">
+          <label class="switch-row">
+            <input type="checkbox" role="switch" name="isPublished" [(ngModel)]="form.isPublished" />
+            <span><strong>Publié</strong><small>Visible dans le catalogue des employés concernés.</small></span>
+          </label>
+          <label class="switch-row">
+            <input type="checkbox" role="switch" name="selfEnrollment" [(ngModel)]="form.selfEnrollment" />
+            <span><strong>Inscription libre</strong><small>L’employé clique « S’inscrire » et commence aussitôt. Décoché : il envoie une demande, validée selon le circuit Formation.</small></span>
+          </label>
+          <label class="switch-row">
+            <input type="checkbox" role="switch" name="isMandatory" [(ngModel)]="form.isMandatory" />
+            <span><strong>Obligatoire</strong><small>Signalé aux employés ; « Inscrire le public » inscrit d’un coup toute la cible.</small></span>
+          </label>
+        </div>
+        <div class="form-grid three">
+          <label class="field">
+            <span>Disponible à partir du</span>
+            <input type="date" name="availableFrom" [(ngModel)]="form.availableFrom" />
+          </label>
+          <label class="field">
+            <span>Disponible jusqu’au</span>
+            <input type="date" name="availableUntil" [(ngModel)]="form.availableUntil" [min]="form.availableFrom" />
+          </label>
+          <label class="field">
+            <span>Nombre de places</span>
+            <input type="number" name="seats" [(ngModel)]="form.seats" min="1" max="10000" placeholder="Illimité" />
+          </label>
+        </div>
+      </section>
+
+      <!-- 5. Ciblage -->
+      <section class="content-card form-block">
+        <header class="block-heading">
+          <span class="step">5</span>
+          <div><h2>Ciblage</h2><p>Qui voit ce cours dans son catalogue.</p></div>
+        </header>
+        <div class="segmented" role="radiogroup" aria-label="Visibilité">
+          <button type="button" role="radio" [attr.aria-checked]="form.visibility === 'PUBLIC'" [class.active]="form.visibility === 'PUBLIC'" (click)="form.visibility = 'PUBLIC'">Tous les employés</button>
+          <button type="button" role="radio" [attr.aria-checked]="form.visibility === 'TARGETED'" [class.active]="form.visibility === 'TARGETED'" (click)="form.visibility = 'TARGETED'">Public ciblé</button>
+        </div>
+        @if (form.visibility === 'TARGETED') {
+          <div class="rows">
+            @for (audience of form.audiences; track $index; let index = $index) {
+              <div class="row-line audience-row">
+                <label class="field">
+                  <span>Portée</span>
+                  <select [name]="'scope-' + index" [(ngModel)]="audience.scope" (ngModelChange)="audience.targetId = ''">
+                    @for (scope of scopes; track scope) {
+                      <option [value]="scope">{{ scopeLabels[scope] }}</option>
+                    }
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Cible</span>
+                  <select [name]="'target-' + index" [(ngModel)]="audience.targetId">
+                    <option value="">Choisir…</option>
+                    @for (target of targetsFor(audience.scope); track target.id) {
+                      <option [value]="target.id">{{ target.label }}</option>
+                    }
+                  </select>
+                </label>
+                <button class="icon-button danger" type="button" (click)="removeAudience(index)" [attr.aria-label]="'Retirer la cible ' + (index + 1)" title="Retirer">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                </button>
+              </div>
+            } @empty {
+              <p class="muted">Aucune cible pour le moment.</p>
+            }
+            <button class="button button-secondary small add-line" type="button" (click)="addAudience()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              Ajouter une cible
+            </button>
+          </div>
+        }
+      </section>
+
+      <!-- 6. Sessions (formation interne) -->
+      @if (form.courseType === 'INTERNAL' || form.sessions.length) {
+        <section class="content-card form-block">
+          <header class="block-heading">
+            <span class="step">6</span>
+            <div><h2>Sessions</h2><p>Dates de la formation, en salle ou en ligne. Les inscrits les voient dans « Mes inscriptions ».</p></div>
+          </header>
+          <div class="rows">
+            @for (session of form.sessions; track $index; let index = $index) {
+              <div class="session-card">
+                <div class="row-line session-row">
+                  <label class="field">
+                    <span>Titre</span>
+                    <input [name]="'session-title-' + index" [(ngModel)]="session.title" maxlength="120" placeholder="ex. Module 1" />
+                  </label>
+                  <label class="field">
+                    <span>Date</span>
+                    <input type="date" [name]="'session-date-' + index" [(ngModel)]="session.date" required />
+                  </label>
+                  <label class="field">
+                    <span>Début</span>
+                    <input type="time" [name]="'session-start-' + index" [(ngModel)]="session.start" required />
+                  </label>
+                  <label class="field">
+                    <span>Fin</span>
+                    <input type="time" [name]="'session-end-' + index" [(ngModel)]="session.end" required />
+                  </label>
+                  <button class="icon-button danger" type="button" (click)="removeSession(index)" [attr.aria-label]="'Retirer la session ' + (index + 1)" title="Retirer">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                  </button>
+                </div>
+                <div class="row-line session-row-2">
+                  <label class="check"><input type="checkbox" [name]="'session-online-' + index" [(ngModel)]="session.isOnline" /> En ligne</label>
+                  @if (session.isOnline) {
+                    <label class="field">
+                      <span>Lien de réunion</span>
+                      <input type="url" [name]="'session-link-' + index" [(ngModel)]="session.meetingLink" placeholder="https://…" />
+                    </label>
+                  } @else {
+                    <label class="field">
+                      <span>Lieu</span>
+                      <input [name]="'session-location-' + index" [(ngModel)]="session.location" maxlength="160" />
+                    </label>
+                  }
+                  <label class="field">
+                    <span>Capacité</span>
+                    <input type="number" [name]="'session-capacity-' + index" [(ngModel)]="session.capacity" min="1" />
+                  </label>
+                </div>
+              </div>
+            } @empty {
+              <p class="muted">Aucune session planifiée.</p>
+            }
+            <button class="button button-secondary small add-line" type="button" (click)="addSession()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              Ajouter une session
+            </button>
+          </div>
+        </section>
+      }
+    </fieldset>
+
+    <!-- Récapitulatif -->
+    <aside class="course-aside">
+      <div class="content-card summary">
+        <div class="summary-thumb" [class.video]="form.courseType !== 'INTERNAL'">
+          @if (previewId(); as id) {
+            <img [src]="'https://img.youtube.com/vi/' + id + '/mqdefault.jpg'" alt="" />
+          } @else {
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              @for (card of typeCards; track card.type) {
+                @if (card.type === form.courseType) { <path [attr.d]="card.icon" /> }
+              }
+            </svg>
+          }
+        </div>
+        <h2>{{ form.title || 'Titre du cours' }}</h2>
+        <p class="muted">{{ typeLabels[form.courseType] }} · {{ categoryName() }}</p>
+        <ul class="summary-list">
+          <li><span>Statut</span><strong>{{ course()?.isArchived ? 'Archivé' : form.isPublished ? 'Publié' : 'Brouillon' }}</strong></li>
+          <li><span>Inscription</span><strong>{{ form.selfEnrollment ? 'Libre' : 'Sur demande' }}</strong></li>
+          <li><span>Obligatoire</span><strong>{{ form.isMandatory ? 'Oui' : 'Non' }}</strong></li>
+          <li><span>Public</span><strong>{{ form.visibility === 'PUBLIC' ? 'Tous' : form.audiences.length + ' cible(s)' }}</strong></li>
+          <li><span>Places</span><strong>{{ form.seats || 'Illimitées' }}</strong></li>
+          @if (course(); as current) {
+            <li><span>Inscrits</span><strong>{{ current.enrolledCount }}</strong></li>
+          }
+          @if (form.sessions.length) {
+            <li><span>Sessions</span><strong>{{ form.sessions.length }}</strong></li>
+          }
+        </ul>
+      </div>
+      @if (!readOnly()) {
+        <div class="aside-actions">
+          <button class="button button-primary" type="submit" [disabled]="saving()">
+            {{ saving() ? 'Enregistrement…' : mode() === 'edit' ? 'Enregistrer les modifications' : 'Créer le cours' }}
+          </button>
+          <a class="button button-secondary" [routerLink]="course() ? ['/training/course', course()!.id] : '/training/courses'">Annuler</a>
+        </div>
+      }
+    </aside>
+  </form>
+}
+
+<dialog #categoryDialog class="app-dialog archive-dialog" aria-labelledby="new-category-title">
+  <form class="dialog-card" (ngSubmit)="saveCategory()">
+    <header class="dialog-heading">
+      <div>
+        <p class="section-kicker">Catégorie</p>
+        <h2 id="new-category-title">Nouvelle catégorie</h2>
+      </div>
+      <button class="icon-button" type="button" (click)="closeCategory()" aria-label="Fermer la fenêtre" title="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+    @if (categoryError()) {
+      <div class="notice notice-error" role="alert">{{ categoryError() }}</div>
+    }
+    <div class="stack">
+      <label class="field">
+        <span>Nom *</span>
+        <input name="newCategoryName" [(ngModel)]="categoryDraft.name" maxlength="80" required />
+      </label>
+      <label class="field">
+        <span>Description</span>
+        <input name="newCategoryDescription" [(ngModel)]="categoryDraft.description" maxlength="500" />
+      </label>
+    </div>
+    <footer class="dialog-footer">
+      <button class="button button-secondary" type="button" (click)="closeCategory()">Annuler</button>
+      <button class="button button-primary" type="submit">Créer et sélectionner</button>
+    </footer>
+  </form>
+</dialog>

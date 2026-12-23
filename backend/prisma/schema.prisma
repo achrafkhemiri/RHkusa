@@ -164,6 +164,7 @@ model User {
   createdProjects             Project[]            @relation("ProjectCreator")
   createdProjectTasks         ProjectTask[]        @relation("ProjectTaskCreator")
   createdCourses              Course[]             @relation("CourseCreator")
+  archivedCourses             Course[]             @relation("CourseArchiver")
   courseAudiences             CourseAudience[]
   courseEnrollments           CourseEnrollment[]
   courseRequests              CourseRequest[]      @relation("CourseRequester")
@@ -967,6 +968,7 @@ enum CourseEnrollmentSource {
   MANUAL
   MANDATORY
   REQUEST_APPROVED
+  SELF
 }
 
 enum CourseRequestStatus {
@@ -998,8 +1000,15 @@ model Course {
   isMandatory    Boolean            @default(false)
   isPublished    Boolean            @default(false)
   isArchived     Boolean            @default(false)
-  archivedReason String?
-  archivedAt     DateTime?
+  // Archivage : motif choisi dans la liste, commentaire libre, auteur ; restauration commentée
+  archivedReason  String?
+  archivedComment String?
+  archivedAt      DateTime?
+  archivedById    String?
+  restoredAt      DateTime?
+  restoreComment  String?
+  // Inscription libre depuis le catalogue (bouton « S'inscrire ») ; sinon demande validée
+  selfEnrollment  Boolean?
   visibility     CourseVisibility   @default(PUBLIC)
   availableFrom  DateTime?
   availableUntil DateTime?
@@ -1017,6 +1026,7 @@ model Course {
   createdById    String
   category       CourseCategory?    @relation(fields: [categoryId], references: [id])
   createdBy      User               @relation("CourseCreator", fields: [createdById], references: [id])
+  archivedBy     User?              @relation("CourseArchiver", fields: [archivedById], references: [id])
   audiences      CourseAudience[]
   sessions       CourseSession[]
   enrollments    CourseEnrollment[]

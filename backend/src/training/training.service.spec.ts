@@ -68,17 +68,23 @@ describe('TrainingService', () => {
   };
   const prismaMock = {
     $transaction: jest.fn(),
-    employee: { findUnique: jest.fn() },
+    employee: { findUnique: jest.fn(), findMany: jest.fn() },
+    team: { findMany: jest.fn() },
+    department: { findMany: jest.fn() },
     course: {
       findMany: jest.fn(),
       findFirst: jest.fn(),
       findUnique: jest.fn(),
+      update: jest.fn(),
+      count: jest.fn(),
     },
+    courseCategory: { findUnique: jest.fn(), delete: jest.fn() },
     courseEnrollment: {
       findFirst: jest.fn(),
       findUnique: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
       groupBy: jest.fn().mockResolvedValue([]),
+      create: jest.fn(),
       update: jest.fn(),
       count: jest.fn(),
     },
@@ -86,6 +92,7 @@ describe('TrainingService', () => {
       count: jest.fn(),
       findUnique: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn(),
     },
   };
   const notificationsMock = { notifyRole: jest.fn(), notifyUser: jest.fn() };
@@ -233,6 +240,191 @@ describe('TrainingService', () => {
     await expect(
       service.decideRequest('request-id', { action: 'APPROVE' }, hr),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  describe('self-enrollment (« S’inscrire »)', () => {
+    const open = {
+      id: 'course-id',
+      seats: null,
+      selfEnrollment: true,
+      availableFrom: null,
+      availableUntil: null,
+    };
+
+    it('enrolls the employee directly with the SELF source', async () => {
+      prismaMock.course.findFirst.mockResolvedValue(open);
+      prismaMock.courseEnrollment.findUnique.mockResolvedValue(null);
+      prismaMock.courseEnrollment.create.mockImplementation(
+        (args: unknown) => args,
+      );
+
+      await service.selfEnroll('course-id', employee);
+
+      expect(prismaMock.courseEnrollment.create).toHaveBeenCalledWith({
+        data: {
+          courseId: 'course-id',
+          userId: employee.id,
+          source: CourseEnrollmentSource.SELF,
+        },
+      });
+      expect(prismaMock.courseRequest.updateMany).toHaveBeenCalled();
+    });
+
+    it('sends the employee to a request when self-enrollment is off', async () => {
+      prismaMock.course.findFirst.mockResolvedValue({
+        ...open,
+        selfEnrollment: false,
+      });
+
+      await expect(
+        service.selfEnroll('course-id', employee),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('refuses outside the availability window', async () => {
+      prismaMock.course.findFirst.mockResolvedValue({
+        ...open,
+        availableUntil: new Date('2026-01-10T00:00:00.000Z'),
+      });
+
+      await expect(
+        service.selfEnroll(
+          'course-id',
+          employee,
+          new Date('2026-01-11T08:00:00.000Z'),
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('accepts the last day of the availability window', async () => {
+      prismaMock.course.findFirst.mockResolvedValue({
+        ...open,
+        availableUntil: new Date('2026-01-10T00:00:00.000Z'),
+      });
+      prismaMock.courseEnrollment.findUnique.mockResolvedValue(null);
+
+      await service.selfEnroll(
+        'course-id',
+        employee,
+        new Date('2026-01-10T17:00:00.000Z'),
+      );
+      expect(prismaMock.courseEnrollment.create).toHaveBeenCalled();
+    });
+
+    it('refuses a second enrollment and a full course', async () => {
+      prismaMock.course.findFirst.mockResolvedValue(open);
+      prismaMock.courseEnrollment.findUnique.mockResolvedValue({
+        id: 'enrollment-id',
+        status: CourseEnrollmentStatus.ENROLLED,
+      });
+      await expect(
+        service.selfEnroll('course-id', employee),
+      ).rejects.toBeInstanceOf(ConflictException);
+
+      prismaMock.course.findFirst.mockResolvedValue({ ...open, seats: 3 });
+      prismaMock.courseEnrollment.findUnique.mockResolvedValue(null);
+      prismaMock.courseEnrollment.count.mockResolvedValue(3);
+      await expect(
+        service.selfEnroll('course-id', employee),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('re-enrolls a cancelled enrollment', async () => {
+      prismaMock.course.findFirst.mockResolvedValue(open);
+      prismaMock.courseEnrollment.findUnique.mockResolvedValue({
+        id: 'enrollment-id',
+        status: CourseEnrollmentStatus.CANCELLED,
+      });
+
+      await service.selfEnroll('course-id', employee);
+
+      expect(prismaMock.courseEnrollment.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'enrollment-id' },
+          data: expect.objectContaining({
+            status: CourseEnrollmentStatus.ENROLLED,
+            source: CourseEnrollmentSource.SELF,
+          }) as unknown,
+        }),
+      );
+    });
+  });
+
+  it('refuses a request for a full course', async () => {
+    prismaMock.course.findFirst.mockResolvedValue({
+      id: 'course-id',
+      seats: 1,
+      availableFrom: null,
+      availableUntil: null,
+    });
+    prismaMock.courseEnrollment.count.mockResolvedValue(1);
+
+    await expect(
+      service.createRequest({ courseId: 'course-id' }, employee),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('archives with a reason, and asks for a comment when the reason is « Autre »', async () => {
+    prismaMock.course.findUnique.mockResolvedValue({
+      id: 'course-id',
+      isArchived: false,
+    });
+    await expect(
+      service.archiveCourse('course-id', 'Autre', '  ', hr),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prismaMock.course.update.mockResolvedValue({
+      id: 'course-id',
+      seats: null,
+      budgetMillimes: null,
+    });
+    await service.archiveCourse(
+      'course-id',
+      'Formation obsolète',
+      'Nouvelle version',
+      hr,
+    );
+    expect(prismaMock.course.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          isArchived: true,
+          archivedReason: 'Formation obsolète',
+          archivedComment: 'Nouvelle version',
+          archivedById: hr.id,
+        }) as unknown,
+      }),
+    );
+  });
+
+  it('only deletes a course nobody enrolled in or asked for', async () => {
+    prismaMock.course.findUnique.mockResolvedValue({ id: 'course-id' });
+    prismaMock.courseEnrollment.count.mockResolvedValue(2);
+    prismaMock.courseRequest.count.mockResolvedValue(0);
+
+    await expect(service.deleteCourse('course-id')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
+
+  it('only deletes an unused category', async () => {
+    prismaMock.courseCategory.findUnique.mockResolvedValue({ id: 'cat-id' });
+    prismaMock.course.count.mockResolvedValue(1);
+
+    await expect(service.deleteCategory('cat-id')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(prismaMock.courseCategory.delete).not.toHaveBeenCalled();
+  });
+
+  it('shows an employee without a team to lead that they are not a lead', async () => {
+    prismaMock.employee.findUnique.mockResolvedValue({ id: 'emp-id' });
+    prismaMock.team.findMany.mockResolvedValue([]);
+    prismaMock.department.findMany.mockResolvedValue([]);
+
+    const team = await service.team(employee);
+
+    expect(team.isLead).toBe(false);
+    expect(prismaMock.employee.findMany).not.toHaveBeenCalled();
   });
 
   it('does not let a manager decide on their own request', async () => {

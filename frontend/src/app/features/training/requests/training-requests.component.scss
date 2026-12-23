@@ -30,3 +30,67 @@
   display: grid;
   gap: 0.8rem;
 }
+
+.view-switch {
+  margin-bottom: 1rem;
+}
+
+.count-badge {
+  background: var(--danger);
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.66rem;
+  margin-left: 0.3rem;
+  padding: 0.05rem 0.4rem;
+}
+
+.member-row {
+  cursor: pointer;
+}
+
+.member-toggle {
+  background: none;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.member-toggle::before {
+  color: var(--text-3);
+  content: '▸ ';
+}
+
+.member-toggle[aria-expanded='true']::before {
+  content: '▾ ';
+}
+
+.member-detail td {
+  background: var(--surface-2);
+}
+
+.detail-line {
+  color: var(--text-2);
+  font-size: 0.82rem;
+  margin: 0 0 0.6rem;
+}
+
+.enrollment-line {
+  align-items: center;
+  border-top: 1px solid var(--divider);
+  display: grid;
+  font-size: 0.82rem;
+  gap: 0.8rem;
+  grid-template-columns: minmax(0, 1fr) 120px 48px auto;
+  padding: 0.45rem 0;
+}
+
+.enrollment-line:first-of-type {
+  border-top: 0;
+}
+
+.enrollment-line small {
+  color: var(--text-3);
+}

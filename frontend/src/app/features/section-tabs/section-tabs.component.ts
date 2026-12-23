@@ -17,6 +17,10 @@ export interface SectionTab {
   label: string;
   path: string;
   permission: string;
+  /** Hides the tab from users holding this permission (e.g. the employee tabs for HR). */
+  hideWhen?: string;
+  /** Label shown instead of `label` to users without `permission` of `altLabel`. */
+  altLabel?: { unless: string; label: string };
   component?: Route['component'];
   loadComponent?: Route['loadComponent'];
 }
@@ -27,11 +31,22 @@ function sectionTabs(route: ActivatedRouteSnapshot | null): SectionTab[] {
   return (route?.data[TABS_KEY] as SectionTab[] | undefined) ?? [];
 }
 
+/** The tabs shown to a user with these permissions. */
+export function visibleTabs(tabs: SectionTab[], permissions: string[]): SectionTab[] {
+  return tabs.filter(
+    (tab) => permissions.includes(tab.permission) && !(tab.hideWhen && permissions.includes(tab.hideWhen)),
+  );
+}
+
+export function tabLabel(tab: SectionTab, permissions: string[]): string {
+  return tab.altLabel && !permissions.includes(tab.altLabel.unless) ? tab.altLabel.label : tab.label;
+}
+
 /** Sends the section's own URL to the first tab the user may open. */
 const firstAllowedTabGuard: CanActivateFn = (route) => {
   const permissions = inject(AuthService).user()?.permissions ?? [];
   const router = inject(Router);
-  const tab = sectionTabs(route.parent).find((item) => permissions.includes(item.permission));
+  const tab = visibleTabs(sectionTabs(route.parent), permissions)[0];
   return router.createUrlTree(tab ? [...urlOf(route.parent), tab.path] : ['/']);
 };
 
@@ -69,7 +84,7 @@ export function sectionRoute(path: string, tabs: SectionTab[]): Route {
     <nav class="section-tabs" aria-label="Onglets de la section">
       @for (tab of tabs(); track tab.path) {
         <a [routerLink]="tab.path" routerLinkActive="active" ariaCurrentWhenActive="page">
-          {{ tab.label }}
+          {{ label(tab) }}
         </a>
       }
     </nav>
@@ -82,8 +97,11 @@ export class SectionTabsComponent {
   private readonly auth = inject(AuthService);
   private readonly allTabs = sectionTabs(inject(ActivatedRoute).snapshot);
 
-  readonly tabs = computed(() => {
-    const permissions = this.auth.user()?.permissions ?? [];
-    return this.allTabs.filter((tab) => permissions.includes(tab.permission));
-  });
+  private readonly permissions = computed(() => this.auth.user()?.permissions ?? []);
+
+  readonly tabs = computed(() => visibleTabs(this.allTabs, this.permissions()));
+
+  label(tab: SectionTab): string {
+    return tabLabel(tab, this.permissions());
+  }
 }

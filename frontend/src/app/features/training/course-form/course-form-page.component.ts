@@ -1,5 +1,7 @@
-import { Component, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
+import { Component, computed, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   Course,
   CourseAudienceScope,
@@ -30,7 +32,7 @@ interface SessionRow {
   capacity: number | null;
 }
 
-interface CourseForm {
+export interface CourseForm {
   title: string;
   code: string;
   description: string;
@@ -39,6 +41,7 @@ interface CourseForm {
   categoryId: string;
   isMandatory: boolean;
   isPublished: boolean;
+  selfEnrollment: boolean;
   visibility: 'PUBLIC' | 'TARGETED';
   availableFrom: string;
   availableUntil: string;
@@ -54,16 +57,19 @@ interface CourseForm {
   sessions: SessionRow[];
 }
 
-function emptyForm(): CourseForm {
+type Mode = 'create' | 'edit' | 'view';
+
+export function emptyCourseForm(): CourseForm {
   return {
     title: '',
     code: '',
     description: '',
-    courseType: 'INTERNAL',
+    courseType: 'YOUTUBE',
     video: '',
     categoryId: '',
     isMandatory: false,
     isPublished: true,
+    selfEnrollment: true,
     visibility: 'PUBLIC',
     availableFrom: '',
     availableUntil: '',
@@ -81,27 +87,46 @@ function emptyForm(): CourseForm {
 }
 
 const pad = (value: number) => String(value).padStart(2, '0');
-const localDate = (date: Date) =>
-  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const localDate = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 const localTime = (date: Date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 
-/** Create or edit a course: general info, video, internal details, audience and sessions. */
+/**
+ * Page « Créer / Modifier / Consulter un cours » (comme kusa-erp) : type de cours en cartes,
+ * informations générales, détails selon le type, paramètres, ciblage et sessions.
+ */
 @Component({
-  selector: 'app-course-form-dialog',
-  imports: [FormsModule],
-  templateUrl: './course-form-dialog.component.html',
-  styleUrls: ['../../../shared/page.scss', '../training.scss', './course-form-dialog.component.scss'],
+  selector: 'app-course-form-page',
+  imports: [DatePipe, FormsModule, RouterLink],
+  templateUrl: './course-form-page.component.html',
+  styleUrls: ['../../../shared/page.scss', '../training.scss', './course-form-page.component.scss'],
 })
-export class CourseFormDialogComponent {
+export class CourseFormPageComponent implements OnInit {
   private readonly api = inject(TrainingApiService);
-  private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
-
-  /** Empty until the parent has loaded them; the dialog opens only once they are there. */
-  readonly options = input<TrainingOptions>({ users: [], departments: [], teams: [], categories: [] });
-  readonly saved = output<Course>();
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly categoryDialog = viewChild<ElementRef<HTMLDialogElement>>('categoryDialog');
 
   readonly typeLabels = COURSE_TYPE_LABELS;
-  readonly courseTypes = Object.keys(COURSE_TYPE_LABELS) as CourseType[];
+  readonly typeCards: { type: CourseType; title: string; text: string; icon: string }[] = [
+    {
+      type: 'YOUTUBE',
+      title: 'Vidéo YouTube',
+      text: 'Une vidéo à regarder. Terminée à 80 % de visionnage.',
+      icon: 'M2 8a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4zM10 9l5 3-5 3z',
+    },
+    {
+      type: 'PLAYLIST',
+      title: 'Playlist YouTube',
+      text: 'Une série de vidéos suivie dans l’ordre.',
+      icon: 'M3 6h13M3 10h13M3 14h8M16 14l5 3-5 3z',
+    },
+    {
+      type: 'INTERNAL',
+      title: 'Formation interne',
+      text: 'En salle ou en ligne, avec formateur et sessions.',
+      icon: 'M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2zM8 7h6M8 11h6',
+    },
+  ];
   readonly scopeLabels: Record<CourseAudienceScope, string> = {
     DEPARTMENT: 'Département',
     TEAM: 'Équipe',
@@ -110,20 +135,71 @@ export class CourseFormDialogComponent {
   readonly scopes = Object.keys(this.scopeLabels) as CourseAudienceScope[];
   readonly personName = personName;
 
-  readonly editingId = signal<string | null>(null);
+  readonly mode = signal<Mode>((this.route.snapshot.data['mode'] as Mode | undefined) ?? 'create');
+  readonly readOnly = computed(() => this.mode() === 'view');
+  readonly loading = signal(true);
   readonly saving = signal(false);
   readonly error = signal('');
-  form: CourseForm = emptyForm();
+  readonly categoryError = signal('');
+  readonly options = signal<TrainingOptions>({ users: [], departments: [], teams: [], categories: [] });
+  readonly course = signal<Course | null>(null);
+  form: CourseForm = emptyCourseForm();
+  categoryDraft = { name: '', description: '' };
 
-  open(course?: Course): void {
-    this.error.set('');
-    this.editingId.set(course?.id ?? null);
-    this.form = course ? this.fromCourse(course) : emptyForm();
-    this.dialog().nativeElement.showModal();
+  ngOnInit(): void {
+    const id = this.route.snapshot.paramMap.get('id');
+    this.api.options().subscribe({
+      next: (options) => {
+        this.options.set(options);
+        if (!id) {
+          this.loading.set(false);
+          return;
+        }
+        this.api.course(id).subscribe({
+          next: (course) => {
+            this.course.set(course);
+            this.form = this.fromCourse(course);
+            this.loading.set(false);
+          },
+          error: (error: unknown) => {
+            this.error.set(trainingError(error, 'Formation introuvable.'));
+            this.loading.set(false);
+          },
+        });
+      },
+      error: (error: unknown) => {
+        this.error.set(trainingError(error, 'Impossible de charger les employés et les catégories.'));
+        this.loading.set(false);
+      },
+    });
   }
 
-  close(): void {
-    this.dialog().nativeElement.close();
+  heading(): string {
+    if (this.mode() === 'create') {
+      return 'Créer un cours';
+    }
+    return this.mode() === 'edit' ? 'Modifier le cours' : (this.course()?.title ?? 'Cours');
+  }
+
+  chooseType(type: CourseType): void {
+    if (this.readOnly() || this.form.courseType === type) {
+      return;
+    }
+    this.form.courseType = type;
+    this.form.video = '';
+  }
+
+  /** Miniature de la vidéo saisie, pour vérifier le lien. */
+  previewId(): string | null {
+    return this.form.courseType === 'YOUTUBE' ? youtubeVideoId(this.form.video) : null;
+  }
+
+  activeCategories() {
+    return this.options().categories.filter((item) => item.isActive || item.id === this.form.categoryId);
+  }
+
+  categoryName(): string {
+    return this.options().categories.find((item) => item.id === this.form.categoryId)?.name ?? 'Sans catégorie';
   }
 
   targetsFor(scope: CourseAudienceScope): { id: string; label: string }[] {
@@ -135,6 +211,10 @@ export class CourseFormDialogComponent {
       return options.teams.map((item) => ({ id: item.id, label: item.name }));
     }
     return options.users.map((item) => ({ id: item.id, label: `${personName(item)} (${item.email})` }));
+  }
+
+  targetLabel(audience: AudienceRow): string {
+    return this.targetsFor(audience.scope).find((item) => item.id === audience.targetId)?.label ?? '—';
   }
 
   addAudience(): void {
@@ -165,19 +245,56 @@ export class CourseFormDialogComponent {
     this.form.sessions = this.form.sessions.filter((_, position) => position !== index);
   }
 
+  // ── Nouvelle catégorie (modale) ──
+
+  openCategory(): void {
+    this.categoryDraft = { name: '', description: '' };
+    this.categoryError.set('');
+    this.categoryDialog()?.nativeElement.showModal();
+  }
+
+  closeCategory(): void {
+    this.categoryDialog()?.nativeElement.close();
+  }
+
+  saveCategory(): void {
+    const name = this.categoryDraft.name.trim();
+    if (name.length < 2) {
+      this.categoryError.set('Le nom de la catégorie doit contenir au moins 2 caractères.');
+      return;
+    }
+    this.api
+      .createCategory({ name, description: this.categoryDraft.description.trim() || null, isActive: true })
+      .subscribe({
+        next: (category) => {
+          this.options.update((options) => ({ ...options, categories: [...options.categories, category] }));
+          this.form.categoryId = category.id;
+          this.closeCategory();
+        },
+        error: (error: unknown) =>
+          this.categoryError.set(trainingError(error, "La catégorie n'a pas pu être créée.")),
+      });
+  }
+
+  // ── Enregistrement ──
+
   save(): void {
+    if (this.readOnly()) {
+      return;
+    }
     const payload = this.payload();
     if (!payload) {
       return;
     }
-    const id = this.editingId();
+    const id = this.course()?.id;
     this.saving.set(true);
     this.error.set('');
     (id ? this.api.updateCourse(id, payload) : this.api.createCourse(payload)).subscribe({
       next: (course) => {
         this.saving.set(false);
-        this.close();
-        this.saved.emit(course);
+        void this.router.navigate(['/training/courses'], {
+          state: { flash: `« ${course.title} » a été ${id ? 'mise à jour' : 'créée'}.` },
+        });
       },
       error: (error: unknown) => {
         this.saving.set(false);
@@ -191,6 +308,7 @@ export class CourseFormDialogComponent {
     const form = this.form;
     const fail = (message: string) => {
       this.error.set(message);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return null;
     };
     if (form.title.trim().length < 2) {
@@ -219,10 +337,10 @@ export class CourseFormDialogComponent {
     }
     if (form.visibility === 'TARGETED') {
       if (form.audiences.length === 0) {
-        return fail('Ajoutez au moins un public pour une formation ciblée.');
+        return fail('Ajoutez au moins une cible pour un cours ciblé.');
       }
       if (form.audiences.some((audience) => !audience.targetId)) {
-        return fail('Choisissez la cible de chaque public, ou retirez la ligne vide.');
+        return fail('Choisissez chaque cible, ou retirez la ligne vide.');
       }
     }
     const sessions = [];
@@ -254,6 +372,7 @@ export class CourseFormDialogComponent {
       categoryId: form.categoryId || null,
       isMandatory: form.isMandatory,
       isPublished: form.isPublished,
+      selfEnrollment: form.selfEnrollment,
       visibility: form.visibility,
       availableFrom: form.availableFrom || null,
       availableUntil: form.availableUntil || null,
@@ -264,7 +383,7 @@ export class CourseFormDialogComponent {
       meetingLink: internal ? text(form.meetingLink) : null,
       materialUrl: text(form.materialUrl),
       durationHours: form.durationHours || null,
-      budget: form.budget ?? null,
+      budget: internal ? (form.budget ?? null) : null,
       audiences:
         form.visibility === 'TARGETED'
           ? form.audiences.map(({ scope, targetId }) => ({
@@ -293,6 +412,7 @@ export class CourseFormDialogComponent {
       categoryId: course.category?.id ?? '',
       isMandatory: course.isMandatory,
       isPublished: course.isPublished,
+      selfEnrollment: course.selfEnrollment === true,
       visibility: course.visibility,
       availableFrom: course.availableFrom?.slice(0, 10) ?? '',
       availableUntil: course.availableUntil?.slice(0, 10) ?? '',

@@ -1,17 +1,26 @@
 import { Component, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
 import {
+  catalogState,
   Course,
   CourseRequest,
+  ENROLLMENT_STATUS_LABELS,
   personName,
   REQUEST_STATUS_LABELS,
+  TeamTraining,
   TrainingApiService,
   trainingError,
 } from '../../../core/training/training-api.service';
 
-/** « Demandes »: HR approve or refuse pending requests; everyone files and follows their own. */
+type RequestsView = 'pending' | 'mine' | 'team';
+
+/**
+ * « Demandes » (RH : à traiter / mes demandes) et « Mes demandes » (employé : mes demandes,
+ * puis « À valider » et « Mon équipe » pour un chef d'équipe ou un manager de département).
+ */
 @Component({
   selector: 'app-training-requests',
   imports: [DatePipe, FormsModule],
@@ -21,14 +30,20 @@ import {
 export class TrainingRequestsComponent implements OnInit {
   private readonly api = inject(TrainingApiService);
   private readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly newDialog = viewChild<ElementRef<HTMLDialogElement>>('newDialog');
   private readonly decisionDialog = viewChild<ElementRef<HTMLDialogElement>>('decisionDialog');
 
   readonly statusLabels = REQUEST_STATUS_LABELS;
+  readonly enrollmentLabels = ENROLLMENT_STATUS_LABELS;
   readonly personName = personName;
   readonly canManage = () => this.auth.hasPermission('training.manage');
 
-  readonly scope = signal<'pending' | 'mine'>(this.auth.hasPermission('training.manage') ? 'pending' : 'mine');
+  readonly scope = signal<RequestsView>(this.auth.hasPermission('training.manage') ? 'pending' : 'mine');
+  /** Données « Mon équipe » ; null tant qu'elles ne sont pas chargées (employé seulement). */
+  readonly team = signal<TeamTraining | null>(null);
+  readonly openMember = signal<string | null>(null);
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly error = signal('');
@@ -43,17 +58,65 @@ export class TrainingRequestsComponent implements OnInit {
 
   ngOnInit(): void {
     this.load();
+    if (!this.canManage()) {
+      this.loadTeam();
+    }
+    if (this.route.snapshot.queryParamMap.get('new')) {
+      void this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
+      this.openNew();
+    }
   }
 
-  setScope(scope: 'pending' | 'mine'): void {
+  /** « À valider » apparaît pour un encadrant ou dès qu'une demande attend l'utilisateur. */
+  showPendingTab(): boolean {
+    const team = this.team();
+    return this.canManage() || !!team?.isLead || (team?.pendingToValidate ?? 0) > 0;
+  }
+
+  showTeamTab(): boolean {
+    return !this.canManage() && !!this.team()?.isLead;
+  }
+
+  setScope(scope: RequestsView): void {
     this.scope.set(scope);
     this.load();
   }
 
+  titles(items: { title: string }[]): string {
+    return items.map((item) => item.title).join(' · ');
+  }
+
+  toggleMember(id: string): void {
+    this.openMember.update((current) => (current === id ? null : id));
+  }
+
+  private loadTeam(): void {
+    this.api.team().subscribe({
+      next: (team) => this.team.set(team),
+      error: () => this.team.set(null),
+    });
+  }
+
   load(): void {
+    if (this.scope() === 'team') {
+      this.loading.set(true);
+      this.error.set('');
+      this.api.team().subscribe({
+        next: (team) => {
+          this.team.set(team);
+          this.loading.set(false);
+        },
+        error: (error: unknown) => {
+          this.error.set(trainingError(error, 'Impossible de charger votre équipe.'));
+          this.loading.set(false);
+        },
+      });
+      return;
+    }
+    const scope = this.scope() === 'pending' ? 'pending' : 'mine';
     this.loading.set(true);
     this.error.set('');
-    this.api.requests(this.scope()).subscribe({
+    this.api.requests(scope).subscribe({
       next: (requests) => {
         this.requests.set(requests);
         this.loading.set(false);
@@ -71,15 +134,9 @@ export class TrainingRequestsComponent implements OnInit {
 
   // ── New request ──
 
-  /** Catalog courses the user can still ask for. */
+  /** Catalog courses that need a request (the open ones are joined with « S'inscrire »). */
   requestable(): Course[] {
-    return this.catalog().filter(
-      (course) =>
-        course.isPublished &&
-        !course.isArchived &&
-        !course.hasPendingRequest &&
-        (!course.myEnrollment || course.myEnrollment.status === 'CANCELLED'),
-    );
+    return this.catalog().filter((course) => catalogState(course) === 'request');
   }
 
   openNew(): void {
@@ -127,10 +184,8 @@ export class TrainingRequestsComponent implements OnInit {
       next: () => {
         this.saving.set(false);
         this.closeNew();
-        this.success.set('Votre demande a été envoyée aux RH.');
-        if (this.scope() === 'mine') {
-          this.load();
-        }
+        this.success.set('Votre demande est envoyée : elle suit le circuit de validation Formation.');
+        this.setScope('mine');
       },
       error: (error: unknown) => {
         this.saving.set(false);
@@ -186,6 +241,9 @@ export class TrainingRequestsComponent implements OnInit {
               : `Demande de ${who} refusée.`,
           );
           this.load();
+          if (!this.canManage()) {
+            this.loadTeam();
+          }
         },
         error: (error: unknown) => {
           this.saving.set(false);

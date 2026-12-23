@@ -28,18 +28,27 @@
 }
 
 <div class="toolbar">
+  @if (scope() === 'mine') {
+    <div class="segmented" role="tablist" aria-label="Filtrer mes inscriptions">
+      <button type="button" role="tab" [attr.aria-selected]="progressFilter() === 'all'" [class.active]="progressFilter() === 'all'" (click)="progressFilter.set('all')">Toutes ({{ counts().all }})</button>
+      <button type="button" role="tab" [attr.aria-selected]="progressFilter() === 'active'" [class.active]="progressFilter() === 'active'" (click)="progressFilter.set('active')">En cours ({{ counts().active }})</button>
+      <button type="button" role="tab" [attr.aria-selected]="progressFilter() === 'done'" [class.active]="progressFilter() === 'done'" (click)="progressFilter.set('done')">Terminées ({{ counts().done }})</button>
+    </div>
+  }
   <div class="search-box">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
     <input type="search" [placeholder]="scope() === 'all' ? 'Rechercher un employé ou une formation…' : 'Rechercher une formation…'" aria-label="Rechercher" [value]="search()" (input)="search.set($any($event.target).value)" />
   </div>
-  <div class="search-box status-filter">
-    <select aria-label="Filtrer par statut" [value]="statusFilter()" (change)="statusFilter.set($any($event.target).value)">
-      <option value="">Tous les statuts</option>
-      @for (status of statuses; track status) {
-        <option [value]="status">{{ statusLabels[status] }}</option>
-      }
-    </select>
-  </div>
+  @if (scope() === 'all') {
+    <div class="search-box status-filter">
+      <select aria-label="Filtrer par statut" [value]="statusFilter()" (change)="statusFilter.set($any($event.target).value)">
+        <option value="">Tous les statuts</option>
+        @for (status of statuses; track status) {
+          <option [value]="status">{{ statusLabels[status] }}</option>
+        }
+      </select>
+    </div>
+  }
 </div>
 
 @if (loading()) {
@@ -62,7 +71,7 @@
           @for (enrollment of filtered(); track enrollment.id) {
             <tr>
               <td><strong>{{ personName(enrollment.user) }}</strong><small class="muted">{{ enrollment.user.email }}</small></td>
-              <td>{{ enrollment.course.title }}<small class="muted">{{ typeLabels[enrollment.course.courseType] }}{{ enrollment.course.isArchived ? ' · archivée' : '' }}</small></td>
+              <td>{{ enrollment.course.title }}<small class="muted">{{ typeLabels[enrollment.course.courseType] }}{{ enrollment.course.isArchived ? ' · archivé' : '' }}</small></td>
               <td>{{ sourceLabels[enrollment.source] }}</td>
               <td>
                 @if (isVideo(enrollment)) {
@@ -108,8 +117,17 @@
             {{ typeLabels[enrollment.course.courseType] }} · {{ enrollment.course.category?.name ?? 'Sans catégorie' }} · inscrit le {{ enrollment.enrolledAt | date: 'dd/MM/yyyy' }}
           </p>
           @if (isVideo(enrollment)) {
-            <div class="mini-progress"><span [style.width.%]="enrollment.watchedPercent"></span></div>
-            <small class="muted">{{ enrollment.watchedPercent }} % regardé{{ enrollment.status === 'COMPLETED' && enrollment.completedAt ? ' · terminée le ' + (enrollment.completedAt | date: 'dd/MM/yyyy') : '' }}</small>
+            <div class="progress-line">
+              <div class="mini-progress"><span [style.width.%]="enrollment.watchedPercent"></span></div>
+              <strong>{{ enrollment.watchedPercent }} %</strong>
+            </div>
+            <small class="muted">
+              @if (enrollment.status === 'COMPLETED') {
+                Terminée{{ enrollment.completedAt ? ' le ' + (enrollment.completedAt | date: 'dd/MM/yyyy') : '' }}
+              } @else {
+                Terminée automatiquement à 80 % de visionnage
+              }
+            </small>
           } @else if (nextSession(enrollment); as session) {
             <small class="muted">Prochaine session : {{ session.startAt | date: 'dd/MM/yyyy HH:mm' }} · {{ session.isOnline ? 'en ligne' : (session.location || enrollment.course.location || 'lieu à préciser') }}</small>
           } @else if (enrollment.course.location) {
@@ -117,9 +135,14 @@
           }
           <footer>
             @if (isVideo(enrollment) && enrollment.status !== 'CANCELLED' && !enrollment.course.isArchived) {
-              <button class="button button-primary small" type="button" (click)="watch(enrollment)">
+              <button class="button small" [class.button-primary]="enrollment.status !== 'COMPLETED'" [class.button-secondary]="enrollment.status === 'COMPLETED'" type="button" (click)="watch(enrollment)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 4 14 8-14 8z" /></svg>
-                {{ enrollment.watchedPercent > 0 && enrollment.status !== 'COMPLETED' ? 'Reprendre' : 'Regarder' }}
+                {{ playLabel(enrollment) }}
+              </button>
+            }
+            @if (!isVideo(enrollment) && enrollment.course.sessions.length) {
+              <button class="button button-secondary small" type="button" (click)="openSessions(enrollment)">
+                Voir les sessions ({{ enrollment.course.sessions.length }})
               </button>
             }
             @if (nextSession(enrollment)?.isOnline && nextSession(enrollment)?.meetingLink) {
@@ -134,10 +157,48 @@
         </div>
       </article>
     } @empty {
-      <div class="content-card empty-state">Vous n’êtes inscrit à aucune formation. Parcourez l’onglet Formations pour en demander une.</div>
+      <div class="content-card empty-state">
+        @if (counts().all === 0) {
+          Vous n’êtes inscrit à aucune formation.
+          @if (!canManage()) { <a routerLink="../catalog">Parcourir le catalogue</a> }
+        } @else {
+          Aucune inscription dans ce filtre.
+        }
+      </div>
     }
   </section>
 }
+
+<dialog #sessionsDialog class="app-dialog archive-dialog" aria-labelledby="sessions-dialog-title">
+  @if (sessionsOf(); as enrollment) {
+    <div class="dialog-card">
+      <header class="dialog-heading">
+        <div>
+          <p class="section-kicker">Sessions de la formation</p>
+          <h2 id="sessions-dialog-title">{{ enrollment.course.title }}</h2>
+        </div>
+        <button class="icon-button" type="button" (click)="closeSessions()" aria-label="Fermer la fenêtre" title="Fermer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+      @for (session of enrollment.course.sessions; track $index) {
+        <div class="panel-row" [class.past]="isPast(session)">
+          <span class="date-chip">{{ session.startAt | date: 'dd' }}<small>{{ session.startAt | date: 'MMM' }}</small></span>
+          <div>
+            <strong>{{ session.title || 'Session ' + ($index + 1) }}{{ isPast(session) ? ' · passée' : '' }}</strong>
+            <small>{{ session.startAt | date: 'dd/MM/yyyy HH:mm' }} – {{ session.endAt | date: 'HH:mm' }} · {{ session.isOnline ? 'En ligne' : (session.location || enrollment.course.location || 'Lieu à préciser') }}</small>
+          </div>
+          @if (session.isOnline && session.meetingLink && !isPast(session)) {
+            <a class="button button-secondary small" [href]="session.meetingLink" target="_blank" rel="noopener">Rejoindre</a>
+          }
+        </div>
+      }
+      <footer class="dialog-footer">
+        <button class="button button-secondary" type="button" (click)="closeSessions()">Fermer</button>
+      </footer>
+    </div>
+  }
+</dialog>
 
 <dialog #playerDialog class="app-dialog player-dialog" aria-labelledby="player-dialog-title" (close)="onPlayerClosed()">
   @if (playing(); as enrollment) {

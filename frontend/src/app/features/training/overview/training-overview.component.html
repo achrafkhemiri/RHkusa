@@ -16,9 +16,9 @@
       Actualiser
     </button>
     @if (manager()) {
-      <a class="button button-primary" routerLink="../courses" [queryParams]="{ new: 1 }">
+      <a class="button button-primary" routerLink="/training/course/new">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        Nouvelle formation
+        Créer un cours
       </a>
     }
   </div>
@@ -98,7 +98,7 @@
       @for (course of data.alerts.mandatoryWithoutEnrollment; track course.id) {
         <div class="alert-row">
           <strong>« {{ course.title }} » est obligatoire mais n’a aucun inscrit</strong>
-          <small>Inscrivez son public depuis l’onglet Formations</small>
+          <small>Inscrivez son public depuis l’onglet Cours</small>
         </div>
       }
       <div class="alert-row success">
@@ -151,80 +151,5 @@
         </tbody>
       </table>
     </div>
-  </div>
-}
-
-@if (personal(); as data) {
-  <section class="kpi-grid" aria-label="Mes chiffres">
-    <div class="summary-card kpi kpi-blue">
-      <span class="kpi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2zM8 7h6" /></svg></span>
-      <span class="kpi-text"><span>Formations disponibles</span><strong>{{ data.stats.availableCourses }}</strong><small>Dans votre catalogue</small></span>
-    </div>
-    <div class="summary-card kpi kpi-violet">
-      <span class="kpi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 14 9-14 9z" /></svg></span>
-      <span class="kpi-text"><span>En cours</span><strong>{{ data.stats.activeEnrollments }}</strong><small>Mes inscriptions</small></span>
-    </div>
-    <div class="summary-card kpi kpi-green">
-      <span class="kpi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
-      <span class="kpi-text"><span>Terminées</span><strong>{{ data.stats.completedEnrollments }}</strong><small>Formations suivies</small></span>
-    </div>
-    <div class="summary-card kpi kpi-amber">
-      <span class="kpi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2" /><circle cx="12" cy="12" r="9" /></svg></span>
-      <span class="kpi-text"><span>Demandes en attente</span><strong>{{ data.stats.pendingRequests }}</strong><small>En cours de traitement</small></span>
-    </div>
-  </section>
-
-  <div class="panel-grid">
-    <section class="content-card panel">
-      <header class="panel-heading">
-        <h2>Mes formations en cours</h2>
-        <a routerLink="../enrollments">Tout voir</a>
-      </header>
-      @for (item of data.inProgress; track item.id) {
-        <div class="panel-row">
-          <div class="grow">
-            <strong>{{ item.course.title }}</strong>
-            @if (item.course.courseType !== 'INTERNAL') {
-              <div class="mini-progress"><span [style.width.%]="item.watchedPercent"></span></div>
-              <small>{{ item.watchedPercent }} % regardé</small>
-            } @else {
-              <small>Formation interne</small>
-            }
-          </div>
-        </div>
-      } @empty {
-        <p class="panel-empty">Aucune formation en cours. <a routerLink="../courses">Parcourir le catalogue</a></p>
-      }
-    </section>
-
-    <section class="content-card panel">
-      <header class="panel-heading"><h2>Formations obligatoires à suivre</h2></header>
-      @for (course of data.mandatoryToFollow; track course.id) {
-        <div class="alert-row">
-          <strong>{{ course.title }}</strong>
-          <small>Demandez votre inscription depuis l’onglet Formations</small>
-        </div>
-      } @empty {
-        <p class="panel-empty">Vous êtes à jour sur vos formations obligatoires.</p>
-      }
-    </section>
-
-    <section class="content-card panel span-all">
-      <header class="panel-heading"><h2>Mes prochaines sessions</h2></header>
-      @for (session of data.upcomingSessions; track session.id) {
-        <div class="panel-row">
-          <span class="date-chip">{{ session.startAt | date: 'dd' }}<small>{{ session.startAt | date: 'MMM' }}</small></span>
-          <div>
-            <strong>{{ session.course.title }}{{ session.title ? ' — ' + session.title : '' }}</strong>
-            <small>{{ session.startAt | date: 'dd/MM/yyyy HH:mm' }} – {{ session.endAt | date: 'HH:mm' }} · {{ session.isOnline ? 'En ligne' : (session.location || 'Lieu à préciser') }}</small>
-          </div>
-          @if (session.isOnline && session.meetingLink) {
-            <a class="button button-secondary small" [href]="session.meetingLink" target="_blank" rel="noopener">Rejoindre</a>
-          }
-        </div>
-      } @empty {
-        <p class="panel-empty">Aucune session à venir.</p>
-      }
-    </section>
   </div>
 }

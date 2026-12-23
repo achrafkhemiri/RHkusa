@@ -55,6 +55,7 @@ const personSelect = {
 const courseInclude = {
   category: { select: { id: true, name: true } },
   createdBy: { select: { id: true, email: true } },
+  archivedBy: { select: personSelect },
   audiences: {
     select: {
       id: true,
@@ -313,6 +314,22 @@ export class TrainingService {
     }
   }
 
+  /** Supprime une catégorie qu'aucune formation n'utilise (sinon : la désactiver). */
+  async deleteCategory(id: string) {
+    await this.findOr404(
+      this.prisma.courseCategory.findUnique({ where: { id } }),
+      'Category',
+    );
+    const used = await this.prisma.course.count({ where: { categoryId: id } });
+    if (used) {
+      throw new ConflictException(
+        'This category is used by courses; deactivate it instead',
+      );
+    }
+    await this.prisma.courseCategory.delete({ where: { id } });
+    return { id };
+  }
+
   // ── Courses ──
 
   /** Managers: every course (archived or not); others: the catalog they may follow. */
@@ -411,34 +428,87 @@ export class TrainingService {
     return (await this.presentCourses([course], user.id))[0];
   }
 
-  async archiveCourse(id: string, reason: string, user: AuthenticatedUser) {
-    await this.findOr404(
+  /** Archive avec un motif de la liste (« Autre » exige un commentaire). */
+  async archiveCourse(
+    id: string,
+    reason: string,
+    comment: string | undefined,
+    user: AuthenticatedUser,
+  ) {
+    const existing = await this.findOr404(
       this.prisma.course.findUnique({ where: { id } }),
       'Course',
     );
+    if (existing.isArchived) {
+      throw new BadRequestException('The course is already archived');
+    }
+    const note = this.optionalText(comment);
+    if (reason === 'Autre' && !note) {
+      throw new BadRequestException('Explain the reason in the comment');
+    }
     const course = await this.prisma.course.update({
       where: { id },
       data: {
         isArchived: true,
         archivedAt: new Date(),
         archivedReason: this.requiredText(reason),
+        archivedComment: note,
+        archivedById: user.id,
       },
       include: courseInclude,
     });
     return (await this.presentCourses([course], user.id))[0];
   }
 
-  async restoreCourse(id: string, user: AuthenticatedUser) {
-    await this.findOr404(
+  async restoreCourse(
+    id: string,
+    comment: string | undefined,
+    user: AuthenticatedUser,
+  ) {
+    const existing = await this.findOr404(
       this.prisma.course.findUnique({ where: { id } }),
       'Course',
     );
+    if (!existing.isArchived) {
+      throw new BadRequestException('The course is not archived');
+    }
     const course = await this.prisma.course.update({
       where: { id },
-      data: { isArchived: false, archivedAt: null, archivedReason: null },
+      data: {
+        isArchived: false,
+        archivedAt: null,
+        archivedReason: null,
+        archivedComment: null,
+        archivedById: null,
+        restoredAt: new Date(),
+        restoreComment: this.optionalText(comment),
+      },
       include: courseInclude,
     });
     return (await this.presentCourses([course], user.id))[0];
+  }
+
+  /** Supprime une formation jamais utilisée ; sinon il faut l'archiver (l'historique est gardé). */
+  async deleteCourse(id: string) {
+    await this.findOr404(
+      this.prisma.course.findUnique({ where: { id }, select: { id: true } }),
+      'Course',
+    );
+    const [enrollments, requests] = await Promise.all([
+      this.prisma.courseEnrollment.count({ where: { courseId: id } }),
+      this.prisma.courseRequest.count({ where: { courseId: id } }),
+    ]);
+    if (enrollments || requests) {
+      throw new ConflictException(
+        'This course has enrollments or requests; archive it instead',
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.courseAudience.deleteMany({ where: { courseId: id } });
+      await tx.courseSession.deleteMany({ where: { courseId: id } });
+      await tx.course.delete({ where: { id } });
+    });
+    return { id };
   }
 
   /** Choices for the course form and the enroll dialog. */
@@ -503,6 +573,218 @@ export class TrainingService {
       users.map((item) => item.id),
       CourseEnrollmentSource.MANDATORY,
     );
+  }
+
+  /**
+   * « S'inscrire » depuis le catalogue : la formation doit être ouverte à l'utilisateur,
+   * en inscription libre, dans ses dates et avec une place disponible.
+   */
+  async selfEnroll(
+    courseId: string,
+    user: AuthenticatedUser,
+    now = new Date(),
+  ) {
+    const viewer = await this.viewer(user);
+    const course = await this.prisma.course.findFirst({
+      where: { AND: [{ id: courseId }, this.catalogWhere(viewer)] },
+      select: {
+        id: true,
+        seats: true,
+        selfEnrollment: true,
+        availableFrom: true,
+        availableUntil: true,
+      },
+    });
+    if (!course) {
+      throw new NotFoundException('Course not found in your catalog');
+    }
+    if (course.selfEnrollment !== true) {
+      throw new BadRequestException('This course needs an approved request');
+    }
+    this.assertAvailable(course, now);
+    const existing = await this.prisma.courseEnrollment.findUnique({
+      where: { courseId_userId: { courseId, userId: user.id } },
+    });
+    if (existing && existing.status !== CourseEnrollmentStatus.CANCELLED) {
+      throw new ConflictException('You are already enrolled in this course');
+    }
+    await this.assertSeats(courseId, course.seats, 1);
+    const enrollment = existing
+      ? await this.prisma.courseEnrollment.update({
+          where: { id: existing.id },
+          data: {
+            status: CourseEnrollmentStatus.ENROLLED,
+            source: CourseEnrollmentSource.SELF,
+            enrolledAt: now,
+            completedAt: null,
+          },
+        })
+      : await this.prisma.courseEnrollment.create({
+          data: {
+            courseId,
+            userId: user.id,
+            source: CourseEnrollmentSource.SELF,
+          },
+        });
+    // Une demande encore en attente pour cette formation n'a plus d'objet.
+    await this.prisma.courseRequest.updateMany({
+      where: { courseId, userId: user.id, status: CourseRequestStatus.PENDING },
+      data: { status: CourseRequestStatus.CANCELLED },
+    });
+    return enrollment;
+  }
+
+  /**
+   * « Mon équipe » (chef d'équipe, manager de département) : les membres encadrés,
+   * leurs inscriptions, leur avancement et les formations obligatoires qu'il leur manque.
+   */
+  async team(user: AuthenticatedUser) {
+    const empty = {
+      isLead: false,
+      teams: [] as string[],
+      departments: [] as string[],
+      pendingToValidate: 0,
+      members: [] as unknown[],
+    };
+    const me = await this.prisma.employee.findUnique({
+      where: { userId: user.id },
+      select: { id: true },
+    });
+    if (!me) {
+      return empty;
+    }
+    const [teams, departments] = await Promise.all([
+      this.prisma.team.findMany({
+        where: { leadEmployeeId: me.id },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.department.findMany({
+        where: { managerEmployeeId: me.id },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+    if (!teams.length && !departments.length) {
+      return empty;
+    }
+    const employees = await this.prisma.employee.findMany({
+      where: {
+        id: { not: me.id },
+        OR: [
+          { teamId: { in: teams.map((item) => item.id) } },
+          { departmentId: { in: departments.map((item) => item.id) } },
+        ],
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        employeeNumber: true,
+        userId: true,
+        teamId: true,
+        departmentId: true,
+        team: { select: { name: true } },
+        department: { select: { name: true } },
+      },
+      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+    });
+    const members = employees.filter(
+      (item): item is typeof item & { userId: string } => !!item.userId,
+    );
+    const userIds = members.map((item) => item.userId);
+    const [enrollments, mandatory, pending] = await Promise.all([
+      this.prisma.courseEnrollment.findMany({
+        where: {
+          userId: { in: userIds },
+          status: ACTIVE_ENROLLMENT,
+          course: { is: { isArchived: false } },
+        },
+        select: {
+          id: true,
+          userId: true,
+          status: true,
+          source: true,
+          watchedPercent: true,
+          enrolledAt: true,
+          completedAt: true,
+          course: {
+            select: {
+              id: true,
+              title: true,
+              courseType: true,
+              isMandatory: true,
+            },
+          },
+        },
+        orderBy: { enrolledAt: 'desc' },
+      }),
+      this.prisma.course.findMany({
+        where: { isArchived: false, isPublished: true, isMandatory: true },
+        select: {
+          id: true,
+          title: true,
+          visibility: true,
+          audiences: {
+            select: {
+              scope: true,
+              departmentId: true,
+              teamId: true,
+              userId: true,
+            },
+          },
+        },
+      }),
+      this.listRequests(user, 'pending'),
+    ]);
+
+    return {
+      isLead: true,
+      teams: teams.map((item) => item.name),
+      departments: departments.map((item) => item.name),
+      pendingToValidate: pending.filter((item) => item.canDecide).length,
+      members: members.map((member) => {
+        const own = enrollments.filter((item) => item.userId === member.userId);
+        const completed = own.filter(
+          (item) => item.status === CourseEnrollmentStatus.COMPLETED,
+        ).length;
+        const followed = new Set(own.map((item) => item.course.id));
+        return {
+          id: member.id,
+          userId: member.userId,
+          firstName: member.firstName,
+          lastName: member.lastName,
+          employeeNumber: member.employeeNumber,
+          team: member.team?.name ?? null,
+          department: member.department?.name ?? null,
+          stats: {
+            total: own.length,
+            inProgress: own.length - completed,
+            completed,
+            completionRate: this.percent(completed, own.length),
+          },
+          mandatoryMissing: mandatory
+            .filter(
+              (course) =>
+                !followed.has(course.id) &&
+                (course.visibility === CourseVisibility.PUBLIC ||
+                  course.audiences.some(
+                    (audience) =>
+                      (audience.scope === CourseAudienceScope.USER &&
+                        audience.userId === member.userId) ||
+                      (audience.scope === CourseAudienceScope.TEAM &&
+                        !!member.teamId &&
+                        audience.teamId === member.teamId) ||
+                      (audience.scope === CourseAudienceScope.DEPARTMENT &&
+                        !!member.departmentId &&
+                        audience.departmentId === member.departmentId),
+                  )),
+            )
+            .map((course) => ({ id: course.id, title: course.title })),
+          enrollments: own,
+        };
+      }),
+    };
   }
 
   async listEnrollments(
@@ -620,11 +902,18 @@ export class TrainingService {
       const viewer = await this.viewer(user);
       const course = await this.prisma.course.findFirst({
         where: { AND: [{ id: dto.courseId }, this.catalogWhere(viewer)] },
-        select: { id: true },
+        select: {
+          id: true,
+          seats: true,
+          availableFrom: true,
+          availableUntil: true,
+        },
       });
       if (!course) {
         throw new NotFoundException('Course not found in your catalog');
       }
+      this.assertAvailable(course, new Date());
+      await this.assertSeats(course.id, course.seats, 1);
       const [enrolled, pending] = await Promise.all([
         this.prisma.courseEnrollment.count({
           where: {
@@ -1088,6 +1377,7 @@ export class TrainingService {
       playlistId: playlist ? dto.playlistId : null,
       isMandatory: dto.isMandatory,
       isPublished: dto.isPublished,
+      selfEnrollment: dto.selfEnrollment ?? false,
       visibility: dto.visibility,
       availableFrom,
       availableUntil,
@@ -1260,6 +1550,22 @@ export class TrainingService {
       throw new BadRequestException(
         `Not enough seats: ${Math.max(seats - taken, 0)} left for ${adding} enrollment(s)`,
       );
+    }
+  }
+
+  /** La date du jour doit tomber dans la période de disponibilité (bornes incluses). */
+  private assertAvailable(
+    course: { availableFrom: Date | null; availableUntil: Date | null },
+    now: Date,
+  ): void {
+    if (course.availableFrom && now < course.availableFrom) {
+      throw new BadRequestException('This course is not open yet');
+    }
+    if (
+      course.availableUntil &&
+      now.getTime() >= course.availableUntil.getTime() + 24 * 3600 * 1000
+    ) {
+      throw new BadRequestException('This course is no longer available');
     }
   }
 

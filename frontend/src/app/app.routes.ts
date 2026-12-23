@@ -83,29 +83,70 @@ export const routes: Routes = [
         ),
     },
   ]),
+  // Formulaire de cours en pleine page (création, consultation, modification) : RH / admin.
+  {
+    path: 'training/course/new',
+    canActivate: [authGuard, permissionGuard],
+    data: { permission: 'training.manage', mode: 'create' },
+    loadComponent: () =>
+      import('./features/training/course-form/course-form-page.component').then(
+        (module) => module.CourseFormPageComponent,
+      ),
+  },
+  {
+    path: 'training/course/:id/edit',
+    canActivate: [authGuard, permissionGuard],
+    data: { permission: 'training.manage', mode: 'edit' },
+    loadComponent: () =>
+      import('./features/training/course-form/course-form-page.component').then(
+        (module) => module.CourseFormPageComponent,
+      ),
+  },
+  {
+    path: 'training/course/:id',
+    canActivate: [authGuard, permissionGuard],
+    data: { permission: 'training.manage', mode: 'view' },
+    loadComponent: () =>
+      import('./features/training/course-form/course-form-page.component').then(
+        (module) => module.CourseFormPageComponent,
+      ),
+  },
+  // Formation : onglets RH (training.manage), puis onglets employé (masqués pour les RH).
+  // « Inscriptions » et « Demandes » gardent le même chemin pour tous (liens des notifications).
   sectionRoute('training', [
     {
       label: "Vue d'ensemble",
       path: 'overview',
-      permission: 'training.read',
+      permission: 'training.manage',
       loadComponent: () =>
         import('./features/training/overview/training-overview.component').then(
           (module) => module.TrainingOverviewComponent,
         ),
     },
     {
-      label: 'Formations',
+      label: 'Cours',
       path: 'courses',
-      permission: 'training.read',
+      permission: 'training.manage',
       loadComponent: () =>
         import('./features/training/courses/training-courses.component').then(
           (module) => module.TrainingCoursesComponent,
         ),
     },
     {
+      label: 'Catalogue',
+      path: 'catalog',
+      permission: 'training.read',
+      hideWhen: 'training.manage',
+      loadComponent: () =>
+        import('./features/training/catalog/training-catalog.component').then(
+          (module) => module.TrainingCatalogComponent,
+        ),
+    },
+    {
       label: 'Inscriptions',
       path: 'enrollments',
       permission: 'training.read',
+      altLabel: { unless: 'training.manage', label: 'Mes inscriptions' },
       loadComponent: () =>
         import('./features/training/enrollments/training-enrollments.component').then(
           (module) => module.TrainingEnrollmentsComponent,
@@ -115,6 +156,7 @@ export const routes: Routes = [
       label: 'Demandes',
       path: 'requests',
       permission: 'training.read',
+      altLabel: { unless: 'training.manage', label: 'Mes demandes' },
       loadComponent: () =>
         import('./features/training/requests/training-requests.component').then(
           (module) => module.TrainingRequestsComponent,

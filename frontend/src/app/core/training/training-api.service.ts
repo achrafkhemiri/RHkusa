@@ -7,7 +7,7 @@ export type CourseType = 'INTERNAL' | 'YOUTUBE' | 'PLAYLIST';
 export type CourseVisibility = 'PUBLIC' | 'TARGETED';
 export type CourseAudienceScope = 'DEPARTMENT' | 'TEAM' | 'USER';
 export type EnrollmentStatus = 'ENROLLED' | 'COMPLETED' | 'CANCELLED';
-export type EnrollmentSource = 'MANUAL' | 'MANDATORY' | 'REQUEST_APPROVED';
+export type EnrollmentSource = 'MANUAL' | 'MANDATORY' | 'REQUEST_APPROVED' | 'SELF';
 export type CourseRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 export const COURSE_TYPE_LABELS: Record<CourseType, string> = {
@@ -26,7 +26,19 @@ export const ENROLLMENT_SOURCE_LABELS: Record<EnrollmentSource, string> = {
   MANUAL: 'Inscription RH',
   MANDATORY: 'Obligatoire',
   REQUEST_APPROVED: 'Demande approuvée',
+  SELF: 'Inscription libre',
 };
+
+/** Motifs d'archivage proposés (identiques à la liste du backend). */
+export const ARCHIVE_REASONS = [
+  'Formation obsolète',
+  'Remplacée par une autre formation',
+  'Prestataire ou formateur indisponible',
+  'Budget non reconduit',
+  'Participation insuffisante',
+  'Autre',
+] as const;
+export type ArchiveReason = (typeof ARCHIVE_REASONS)[number];
 
 export const REQUEST_STATUS_LABELS: Record<CourseRequestStatus, string> = {
   PENDING: 'En attente',
@@ -92,6 +104,13 @@ export interface Course {
   isPublished: boolean;
   isArchived: boolean;
   archivedReason?: string | null;
+  archivedComment?: string | null;
+  archivedAt?: string | null;
+  archivedBy?: Person | null;
+  restoredAt?: string | null;
+  restoreComment?: string | null;
+  /** Vrai : bouton « S'inscrire » dans le catalogue ; sinon l'employé fait une demande. */
+  selfEnrollment?: boolean | null;
   visibility: CourseVisibility;
   availableFrom?: string | null;
   availableUntil?: string | null;
@@ -118,6 +137,11 @@ export type CoursePayload = Omit<
   | 'id'
   | 'isArchived'
   | 'archivedReason'
+  | 'archivedComment'
+  | 'archivedAt'
+  | 'archivedBy'
+  | 'restoredAt'
+  | 'restoreComment'
   | 'seatsLeft'
   | 'category'
   | 'enrolledCount'
@@ -208,11 +232,67 @@ export interface PersonalOverview {
   upcomingSessions: (CourseSession & { course: { id: string; title: string } })[];
 }
 
+/** « Mon équipe » : ce que voit un chef d'équipe ou un manager de département. */
+export interface TeamMemberEnrollment {
+  id: string;
+  status: EnrollmentStatus;
+  source: EnrollmentSource;
+  watchedPercent: number;
+  enrolledAt: string;
+  completedAt?: string | null;
+  course: { id: string; title: string; courseType: CourseType; isMandatory: boolean };
+}
+
+export interface TeamMember {
+  id: string;
+  userId: string;
+  firstName: string;
+  lastName: string;
+  employeeNumber: string;
+  team: string | null;
+  department: string | null;
+  stats: { total: number; inProgress: number; completed: number; completionRate: number };
+  mandatoryMissing: { id: string; title: string }[];
+  enrollments: TeamMemberEnrollment[];
+}
+
+export interface TeamTraining {
+  isLead: boolean;
+  teams: string[];
+  departments: string[];
+  pendingToValidate: number;
+  members: TeamMember[];
+}
+
 export interface TrainingOptions {
   users: Person[];
   departments: { id: string; name: string }[];
   teams: { id: string; name: string; departmentId: string }[];
   categories: CourseCategory[];
+}
+
+/** What the employee can do with a catalog course, as shown on its card. */
+export type CatalogState = 'enrolled' | 'completed' | 'pending' | 'full' | 'soon' | 'closed' | 'self' | 'request';
+
+/** Décide le bouton d'une carte du catalogue (mêmes règles que le backend). */
+export function catalogState(course: Course, today = new Date().toISOString().slice(0, 10)): CatalogState {
+  const enrollment = course.myEnrollment;
+  if (enrollment && enrollment.status !== 'CANCELLED') {
+    return enrollment.status === 'COMPLETED' ? 'completed' : 'enrolled';
+  }
+  if (course.hasPendingRequest) {
+    return 'pending';
+  }
+  if (course.availableFrom && course.availableFrom.slice(0, 10) > today) {
+    return 'soon';
+  }
+  if (course.availableUntil && course.availableUntil.slice(0, 10) < today) {
+    return 'closed';
+  }
+  if (course.seatsLeft === 0) {
+    return 'full';
+  }
+  return course.selfEnrollment ? 'self' : 'request';
 }
 
 /** Reads a YouTube video id from an id or any usual YouTube URL. */
@@ -260,9 +340,30 @@ export class TrainingApiService {
     return this.http.patch<CourseCategory>(`${this.baseUrl}/categories/${id}`, payload);
   }
 
+  deleteCategory(id: string): Observable<{ id: string }> {
+    return this.http.delete<{ id: string }>(`${this.baseUrl}/categories/${id}`);
+  }
+
   courses(archived = false): Observable<Course[]> {
     const params = archived ? new HttpParams().set('archived', 'true') : undefined;
     return this.http.get<Course[]>(`${this.baseUrl}/courses`, { params });
+  }
+
+  course(id: string): Observable<Course> {
+    return this.http.get<Course>(`${this.baseUrl}/courses/${id}`);
+  }
+
+  deleteCourse(id: string): Observable<{ id: string }> {
+    return this.http.delete<{ id: string }>(`${this.baseUrl}/courses/${id}`);
+  }
+
+  /** « S'inscrire » depuis le catalogue (formation en inscription libre). */
+  selfEnroll(courseId: string): Observable<Pick<Enrollment, 'id' | 'status'>> {
+    return this.http.post<Pick<Enrollment, 'id' | 'status'>>(`${this.baseUrl}/courses/${courseId}/self-enroll`, {});
+  }
+
+  team(): Observable<TeamTraining> {
+    return this.http.get<TeamTraining>(`${this.baseUrl}/team`);
   }
 
   createCourse(payload: CoursePayload): Observable<Course> {
@@ -273,12 +374,12 @@ export class TrainingApiService {
     return this.http.patch<Course>(`${this.baseUrl}/courses/${id}`, payload);
   }
 
-  archiveCourse(id: string, reason: string): Observable<Course> {
-    return this.http.post<Course>(`${this.baseUrl}/courses/${id}/archive`, { reason });
+  archiveCourse(id: string, reason: ArchiveReason, comment?: string): Observable<Course> {
+    return this.http.post<Course>(`${this.baseUrl}/courses/${id}/archive`, { reason, comment });
   }
 
-  restoreCourse(id: string): Observable<Course> {
-    return this.http.post<Course>(`${this.baseUrl}/courses/${id}/restore`, {});
+  restoreCourse(id: string, comment?: string): Observable<Course> {
+    return this.http.post<Course>(`${this.baseUrl}/courses/${id}/restore`, { comment });
   }
 
   enrollUsers(courseId: string, userIds: string[]): Observable<{ enrolled: number; alreadyEnrolled: number }> {
@@ -359,6 +460,18 @@ export function trainingError(error: unknown, fallback: string): string {
     'Only mandatory courses enroll their whole audience': 'Seules les formations obligatoires inscrivent tout leur public.',
     'A session must end after it starts': 'Une session doit se terminer après son début.',
     'The availability end must follow its start': 'La fin de disponibilité doit suivre son début.',
+    'This course needs an approved request': 'Cette formation demande une validation : faites une demande d’inscription.',
+    'This course is not open yet': 'Cette formation n’est pas encore ouverte.',
+    'This course is no longer available': 'Cette formation n’est plus disponible.',
+    'Course not found in your catalog': 'Cette formation ne fait pas partie de votre catalogue.',
+    'This course has enrollments or requests; archive it instead':
+      'Cette formation a des inscriptions ou des demandes : archivez-la plutôt que de la supprimer.',
+    'This category is used by courses; deactivate it instead':
+      'Des formations utilisent cette catégorie : désactivez-la plutôt que de la supprimer.',
+    'Explain the reason in the comment': 'Précisez le motif « Autre » dans le commentaire.',
+    'The course is already archived': 'La formation est déjà archivée.',
+    'The course is not archived': 'La formation n’est pas archivée.',
+    'Category not found or inactive': 'La catégorie choisie n’existe pas ou est désactivée.',
   };
   if (text && known[text]) {
     return known[text];

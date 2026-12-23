@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -24,6 +25,7 @@ import {
   EnrollUsersDto,
   ListCoursesQueryDto,
   RequestScopeQueryDto,
+  RestoreCourseDto,
   UpdateEnrollmentStatusDto,
   UpdateProgressDto,
 } from './dto/training.dto';
@@ -66,6 +68,12 @@ export class TrainingController {
   @RequirePermissions('training.manage')
   updateCategory(@Param('id', uuid) id: string, @Body() dto: CategoryDto) {
     return this.training.updateCategory(id, dto);
+  }
+
+  @Delete('categories/:id')
+  @RequirePermissions('training.manage')
+  deleteCategory(@Param('id', uuid) id: string) {
+    return this.training.deleteCategory(id);
   }
 
   // ── Courses ──
@@ -111,7 +119,7 @@ export class TrainingController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: ArchiveCourseDto,
   ) {
-    return this.training.archiveCourse(id, dto.reason, user);
+    return this.training.archiveCourse(id, dto.reason, dto.comment, user);
   }
 
   @Post('courses/:id/restore')
@@ -119,8 +127,26 @@ export class TrainingController {
   restoreCourse(
     @Param('id', uuid) id: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: RestoreCourseDto,
   ) {
-    return this.training.restoreCourse(id, user);
+    return this.training.restoreCourse(id, dto.comment, user);
+  }
+
+  /** Seulement pour une formation sans inscription ni demande (sinon : archiver). */
+  @Delete('courses/:id')
+  @RequirePermissions('training.manage')
+  deleteCourse(@Param('id', uuid) id: string) {
+    return this.training.deleteCourse(id);
+  }
+
+  /** « S'inscrire » depuis le catalogue (formation en inscription libre). */
+  @Post('courses/:id/self-enroll')
+  @RequirePermissions('training.read')
+  selfEnroll(
+    @Param('id', uuid) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.training.selfEnroll(id, user);
   }
 
   @Post('courses/:id/enrollments')
@@ -133,6 +159,13 @@ export class TrainingController {
   @RequirePermissions('training.manage')
   enrollAudience(@Param('id', uuid) id: string) {
     return this.training.enrollAudience(id);
+  }
+
+  /** « Mon équipe » : membres encadrés (chef d'équipe / manager de département). */
+  @Get('team')
+  @RequirePermissions('training.read')
+  team(@CurrentUser() user: AuthenticatedUser) {
+    return this.training.team(user);
   }
 
   // ── Enrollments ──

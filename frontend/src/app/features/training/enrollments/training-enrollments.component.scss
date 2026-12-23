@@ -95,6 +95,32 @@
   padding-top: 0.5rem;
 }
 
+.progress-line {
+  align-items: center;
+  display: flex;
+  gap: 0.6rem;
+}
+
+.progress-line .mini-progress {
+  flex: 1;
+  height: 0.5rem;
+}
+
+.progress-line strong {
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.panel-row.past {
+  opacity: 0.55;
+}
+
+.empty-state a {
+  color: var(--accent-text);
+  font-weight: 650;
+  margin-left: 0.3rem;
+}
+
 .player-dialog {
   max-width: min(920px, calc(100vw - 2rem));
 }

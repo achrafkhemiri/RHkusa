@@ -1,26 +1,52 @@
 <section class="page-heading">
   <div>
     <p class="section-kicker">Formation</p>
-    <h1>{{ scope() === 'pending' ? 'Demandes à traiter' : 'Mes demandes de formation' }}</h1>
+    <h1>
+      @switch (scope()) {
+        @case ('pending') { {{ canManage() ? 'Demandes à traiter' : 'Demandes à valider' }} }
+        @case ('team') { Formations de mon équipe }
+        @default { Mes demandes de formation }
+      }
+    </h1>
     <p>
-      @if (scope() === 'pending') {
-        Approuvez ou refusez les demandes à l’étape qui vous revient (circuit défini dans Configuration › Workflows). Une demande approuvée à la dernière étape inscrit l’employé à la formation.
-      } @else {
-        Demandez une formation du catalogue ou une formation qui n’existe pas encore.
+      @switch (scope()) {
+        @case ('pending') {
+          Approuvez ou refusez les demandes à l’étape qui vous revient (circuit défini dans Configuration › Workflows). Une demande approuvée à la dernière étape inscrit l’employé au cours.
+        }
+        @case ('team') {
+          Avancement des membres que vous encadrez{{ team()?.teams?.length ? ' — équipe(s) : ' + team()!.teams.join(', ') : '' }}{{ team()?.departments?.length ? ' — département(s) : ' + team()!.departments.join(', ') : '' }}.
+        }
+        @default {
+          Suivez vos demandes. Demandez un cours du catalogue qui exige une validation, ou une formation qui n’existe pas encore.
+        }
       }
     </p>
   </div>
   <div class="heading-actions">
-    <div class="segmented" role="tablist" aria-label="Demandes affichées">
-      <button type="button" role="tab" [attr.aria-selected]="scope() === 'pending'" [class.active]="scope() === 'pending'" (click)="setScope('pending')">{{ canManage() ? 'À traiter' : 'À valider' }}</button>
-      <button type="button" role="tab" [attr.aria-selected]="scope() === 'mine'" [class.active]="scope() === 'mine'" (click)="setScope('mine')">Mes demandes</button>
-    </div>
     <button class="button button-primary" type="button" (click)="openNew()">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-      Demander une formation
+      Nouvelle demande
     </button>
   </div>
 </section>
+
+@if (showPendingTab() || showTeamTab()) {
+  <div class="segmented view-switch" role="tablist" aria-label="Demandes affichées">
+    @if (canManage()) {
+      <button type="button" role="tab" [attr.aria-selected]="scope() === 'pending'" [class.active]="scope() === 'pending'" (click)="setScope('pending')">À traiter</button>
+      <button type="button" role="tab" [attr.aria-selected]="scope() === 'mine'" [class.active]="scope() === 'mine'" (click)="setScope('mine')">Mes demandes</button>
+    } @else {
+      <button type="button" role="tab" [attr.aria-selected]="scope() === 'mine'" [class.active]="scope() === 'mine'" (click)="setScope('mine')">Mes demandes</button>
+      <button type="button" role="tab" [attr.aria-selected]="scope() === 'pending'" [class.active]="scope() === 'pending'" (click)="setScope('pending')">
+        À valider
+        @if (team()?.pendingToValidate) { <span class="count-badge">{{ team()!.pendingToValidate }}</span> }
+      </button>
+      @if (showTeamTab()) {
+        <button type="button" role="tab" [attr.aria-selected]="scope() === 'team'" [class.active]="scope() === 'team'" (click)="setScope('team')">Mon équipe</button>
+      }
+    }
+  </div>
+}
 
 @if (error()) {
   <div class="notice notice-error" role="alert">{{ error() }}</div>
@@ -30,7 +56,77 @@
 }
 
 @if (loading()) {
-  <div class="content-card loading-card"><span class="loading-dot"></span>Chargement des demandes…</div>
+  <div class="content-card loading-card"><span class="loading-dot"></span>Chargement…</div>
+} @else if (scope() === 'team') {
+  <div class="content-card table-card">
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Membre</th>
+            <th scope="col">Équipe / département</th>
+            <th scope="col">Inscriptions</th>
+            <th scope="col">En cours</th>
+            <th scope="col">Terminées</th>
+            <th scope="col">Réussite</th>
+            <th scope="col">Obligatoires manquantes</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (member of team()?.members ?? []; track member.id) {
+            <tr class="member-row" (click)="toggleMember(member.id)">
+              <td>
+                <button class="member-toggle" type="button" [attr.aria-expanded]="openMember() === member.id" (click)="$event.stopPropagation(); toggleMember(member.id)">
+                  <strong>{{ member.firstName }} {{ member.lastName }}</strong>
+                </button>
+                <small class="muted">{{ member.employeeNumber }}</small>
+              </td>
+              <td>{{ member.team ?? '—' }}<small class="muted">{{ member.department ?? '' }}</small></td>
+              <td>{{ member.stats.total }}</td>
+              <td>{{ member.stats.inProgress }}</td>
+              <td>{{ member.stats.completed }}</td>
+              <td>
+                <div class="mini-progress"><span [style.width.%]="member.stats.completionRate"></span></div>
+                <small class="muted">{{ member.stats.completionRate }} %</small>
+              </td>
+              <td>
+                @if (member.mandatoryMissing.length) {
+                  <span class="tag tag-red" [title]="member.mandatoryMissing.length + ' cours obligatoire(s)'">{{ member.mandatoryMissing.length }}</span>
+                } @else {
+                  <span class="muted">À jour</span>
+                }
+              </td>
+            </tr>
+            @if (openMember() === member.id) {
+              <tr class="member-detail">
+                <td colspan="7">
+                  @if (member.mandatoryMissing.length) {
+                    <p class="detail-line"><strong>Obligatoires non suivies :</strong> {{ titles(member.mandatoryMissing) }}</p>
+                  }
+                  @for (item of member.enrollments; track item.id) {
+                    <div class="enrollment-line">
+                      <span>{{ item.course.title }}@if (item.course.isMandatory) { <span class="tag tag-red">Obligatoire</span> }</span>
+                      @if (item.course.courseType !== 'INTERNAL') {
+                        <span class="mini-progress"><span [style.width.%]="item.watchedPercent"></span></span>
+                        <small>{{ item.watchedPercent }} %</small>
+                      } @else {
+                        <span></span><small>Interne</small>
+                      }
+                      <span class="status-pill" [class]="item.status === 'COMPLETED' ? 'status-ACTIVE' : 'status-SCHEDULED'">{{ enrollmentLabels[item.status] }}</span>
+                    </div>
+                  } @empty {
+                    <p class="muted">Aucune inscription.</p>
+                  }
+                </td>
+              </tr>
+            }
+          } @empty {
+            <tr><td colspan="7" class="empty-state">Aucun membre rattaché à vos équipes ou départements.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
 } @else {
   <div class="content-card table-card">
     <div class="table-scroll">
@@ -159,7 +255,7 @@
           L’employé sera inscrit à la formation.
         }
         @if (current.action === 'APPROVE' && current.request.isCustomRequest) {
-          Formation hors catalogue : pensez à la créer dans l’onglet Formations, puis à y inscrire l’employé.
+          Formation hors catalogue : après approbation, créez le cours (onglet Cours) puis inscrivez-y l’employé.
         }
       </p>
       <label class="field">

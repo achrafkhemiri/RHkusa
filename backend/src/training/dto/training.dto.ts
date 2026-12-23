@@ -133,6 +133,11 @@ export class CourseDto {
   @IsBoolean()
   isPublished!: boolean;
 
+  /** Vrai : l'employé s'inscrit seul depuis le catalogue ; faux : il fait une demande validée. */
+  @IsOptional()
+  @IsBoolean()
+  selfEnrollment?: boolean;
+
   @IsEnum(CourseVisibility)
   visibility!: CourseVisibility;
 
@@ -206,11 +211,32 @@ export class CourseDto {
   sessions!: CourseSessionDto[];
 }
 
+/** Motifs d'archivage proposés (comme les « raisons d'archivage » de kusa-erp). */
+export const ARCHIVE_REASONS = [
+  'Formation obsolète',
+  'Remplacée par une autre formation',
+  'Prestataire ou formateur indisponible',
+  'Budget non reconduit',
+  'Participation insuffisante',
+  'Autre',
+] as const;
+
 export class ArchiveCourseDto {
+  @IsIn(ARCHIVE_REASONS)
+  reason!: (typeof ARCHIVE_REASONS)[number];
+
+  /** Obligatoire quand le motif est « Autre » (vérifié par le service). */
+  @IsOptional()
   @IsString()
-  @MinLength(3)
   @MaxLength(500)
-  reason!: string;
+  comment?: string;
+}
+
+export class RestoreCourseDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  comment?: string;
 }
 
 export class ListCoursesQueryDto {

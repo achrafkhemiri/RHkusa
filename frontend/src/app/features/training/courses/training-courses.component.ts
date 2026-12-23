@@ -1,50 +1,44 @@
-import {
-  Component,
-  computed,
-  ElementRef,
-  inject,
-  OnInit,
-  signal,
-  viewChild,
-} from '@angular/core';
+import { Component, computed, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
-import { AuthService } from '../../../core/auth/auth.service';
+import { Router, RouterLink } from '@angular/router';
 import {
+  ARCHIVE_REASONS,
+  ArchiveReason,
   Course,
   CourseCategory,
   COURSE_TYPE_LABELS,
+  CourseType,
   personName,
   TrainingApiService,
   trainingError,
   TrainingOptions,
 } from '../../../core/training/training-api.service';
-import { CourseFormDialogComponent } from './course-form-dialog.component';
 
-/** « Formations »: HR manage the courses; employees browse their catalog and ask to join. */
+/**
+ * « Cours » (RH / admin, comme kusa-erp) : tableau des cours avec leurs actions,
+ * archives filtrables (motif, commentaire, restauration) et gestion des catégories.
+ * La création et la modification se font sur la page /training/course/….
+ */
 @Component({
   selector: 'app-training-courses',
-  imports: [DatePipe, FormsModule, CourseFormDialogComponent],
+  imports: [DatePipe, FormsModule, RouterLink],
   templateUrl: './training-courses.component.html',
   styleUrls: ['../../../shared/page.scss', '../training.scss', './training-courses.component.scss'],
 })
 export class TrainingCoursesComponent implements OnInit {
   private readonly api = inject(TrainingApiService);
-  private readonly auth = inject(AuthService);
-  private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly courseForm = viewChild(CourseFormDialogComponent);
   private readonly enrollDialog = viewChild<ElementRef<HTMLDialogElement>>('enrollDialog');
   private readonly archiveDialog = viewChild<ElementRef<HTMLDialogElement>>('archiveDialog');
+  private readonly restoreDialog = viewChild<ElementRef<HTMLDialogElement>>('restoreDialog');
+  private readonly deleteDialog = viewChild<ElementRef<HTMLDialogElement>>('deleteDialog');
   private readonly categoriesDialog = viewChild<ElementRef<HTMLDialogElement>>('categoriesDialog');
-  private readonly requestDialog = viewChild<ElementRef<HTMLDialogElement>>('requestDialog');
-  private readonly detailDialog = viewChild<ElementRef<HTMLDialogElement>>('detailDialog');
 
   readonly typeLabels = COURSE_TYPE_LABELS;
+  readonly courseTypes = Object.keys(COURSE_TYPE_LABELS) as CourseType[];
+  readonly archiveReasons = ARCHIVE_REASONS;
   readonly personName = personName;
-  readonly canManage = () => this.auth.hasPermission('training.manage');
-  readonly noOptions: TrainingOptions = { users: [], departments: [], teams: [], categories: [] };
 
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -56,12 +50,15 @@ export class TrainingCoursesComponent implements OnInit {
   readonly showArchived = signal(false);
   readonly search = signal('');
   readonly categoryFilter = signal('');
+  readonly typeFilter = signal<CourseType | ''>('');
+  readonly reasonFilter = signal('');
 
   readonly selected = signal<Course | null>(null);
   enrollUserIds: string[] = [];
   enrollSearch = '';
-  archiveReason = '';
-  requestJustification = '';
+  archiveReason: ArchiveReason | '' = '';
+  archiveComment = '';
+  restoreComment = '';
   categoryDraft = { name: '', description: '' };
   editingCategory: CourseCategory | null = null;
 
@@ -78,25 +75,24 @@ export class TrainingCoursesComponent implements OnInit {
   readonly filtered = computed(() => {
     const term = this.search().trim().toLowerCase();
     const category = this.categoryFilter();
+    const type = this.typeFilter();
+    const reason = this.reasonFilter();
     return this.courses().filter(
       (course) =>
-        (!term ||
-          course.title.toLowerCase().includes(term) ||
-          (course.code ?? '').toLowerCase().includes(term)) &&
-        (!category || course.category?.id === category),
+        (!term || course.title.toLowerCase().includes(term) || (course.code ?? '').toLowerCase().includes(term)) &&
+        (!category || course.category?.id === category) &&
+        (!type || course.courseType === type) &&
+        (!reason || course.archivedReason === reason),
     );
   });
 
   ngOnInit(): void {
-    this.load();
-    if (this.canManage()) {
-      this.loadOptions(() => {
-        if (this.route.snapshot.queryParamMap.get('new')) {
-          void this.router.navigate([], { queryParams: {}, replaceUrl: true });
-          this.openCreate();
-        }
-      });
+    // Message laissé par la page formulaire après un enregistrement.
+    const flash = typeof history !== 'undefined' ? (history.state as { flash?: unknown } | null)?.flash : null;
+    if (typeof flash === 'string') {
+      this.success.set(flash);
     }
+    this.load();
   }
 
   load(): void {
@@ -108,15 +104,24 @@ export class TrainingCoursesComponent implements OnInit {
         this.loading.set(false);
       },
       error: (error: unknown) => {
-        this.error.set(trainingError(error, 'Impossible de charger les formations.'));
+        this.error.set(trainingError(error, 'Impossible de charger les cours.'));
         this.loading.set(false);
       },
     });
   }
 
-  toggleArchived(): void {
-    this.showArchived.update((value) => !value);
+  setArchived(archived: boolean): void {
+    if (this.showArchived() === archived) {
+      return;
+    }
+    this.showArchived.set(archived);
+    this.reasonFilter.set('');
+    this.success.set('');
     this.load();
+  }
+
+  create(): void {
+    void this.router.navigate(['/training/course/new']);
   }
 
   // ── Display helpers ──
@@ -132,42 +137,6 @@ export class TrainingCoursesComponent implements OnInit {
 
   seatsLabel(course: Course): string {
     return course.seats ? `${course.enrolledCount} / ${course.seats}` : String(course.enrolledCount);
-  }
-
-  isOutsideWindow(course: Course): boolean {
-    const today = new Date().toISOString().slice(0, 10);
-    return (
-      (!!course.availableFrom && course.availableFrom.slice(0, 10) > today) ||
-      (!!course.availableUntil && course.availableUntil.slice(0, 10) < today)
-    );
-  }
-
-  // ── Course form ──
-
-  openCreate(): void {
-    this.success.set('');
-    this.withOptions(() => this.courseForm()?.open());
-  }
-
-  openEdit(course: Course): void {
-    this.success.set('');
-    this.withOptions(() => this.courseForm()?.open(course));
-  }
-
-  onSaved(course: Course): void {
-    this.success.set(`« ${course.title} » a été enregistrée.`);
-    this.load();
-  }
-
-  // ── Details (catalog) ──
-
-  openDetails(course: Course): void {
-    this.selected.set(course);
-    this.detailDialog()?.nativeElement.showModal();
-  }
-
-  closeDetails(): void {
-    this.detailDialog()?.nativeElement.close();
   }
 
   // ── Enroll employees ──
@@ -190,9 +159,7 @@ export class TrainingCoursesComponent implements OnInit {
   }
 
   toggleEnrollUser(id: string, checked: boolean): void {
-    this.enrollUserIds = checked
-      ? [...this.enrollUserIds, id]
-      : this.enrollUserIds.filter((item) => item !== id);
+    this.enrollUserIds = checked ? [...this.enrollUserIds, id] : this.enrollUserIds.filter((item) => item !== id);
   }
 
   closeEnroll(): void {
@@ -228,16 +195,16 @@ export class TrainingCoursesComponent implements OnInit {
         this.success.set(this.enrollMessage(result));
         this.load();
       },
-      error: (error: unknown) =>
-        this.error.set(trainingError(error, "Le public n'a pas pu être inscrit.")),
+      error: (error: unknown) => this.error.set(trainingError(error, "Le public n'a pas pu être inscrit.")),
     });
   }
 
-  // ── Archive / restore ──
+  // ── Archive / restore / delete ──
 
   openArchive(course: Course): void {
     this.selected.set(course);
     this.archiveReason = '';
+    this.archiveComment = '';
     this.dialogError.set('');
     this.archiveDialog()?.nativeElement.showModal();
   }
@@ -248,33 +215,89 @@ export class TrainingCoursesComponent implements OnInit {
 
   confirmArchive(): void {
     const course = this.selected();
-    if (!course || this.archiveReason.trim().length < 3) {
-      this.dialogError.set('Indiquez un motif (3 caractères minimum).');
+    const reason = this.archiveReason;
+    if (!course || !reason) {
+      this.dialogError.set('Choisissez un motif d’archivage.');
+      return;
+    }
+    const comment = this.archiveComment.trim();
+    if (reason === 'Autre' && !comment) {
+      this.dialogError.set('Précisez le motif « Autre » dans le commentaire.');
       return;
     }
     this.saving.set(true);
-    this.api.archiveCourse(course.id, this.archiveReason.trim()).subscribe({
+    this.api.archiveCourse(course.id, reason, comment || undefined).subscribe({
       next: () => {
         this.saving.set(false);
         this.closeArchive();
-        this.success.set(`« ${course.title} » a été archivée.`);
+        this.success.set(`« ${course.title} » a été archivé. Il n’apparaît plus dans les catalogues.`);
         this.load();
       },
       error: (error: unknown) => {
         this.saving.set(false);
-        this.dialogError.set(trainingError(error, "La formation n'a pas pu être archivée."));
+        this.dialogError.set(trainingError(error, "Le cours n'a pas pu être archivé."));
       },
     });
   }
 
-  restore(course: Course): void {
-    this.api.restoreCourse(course.id).subscribe({
+  openRestore(course: Course): void {
+    this.selected.set(course);
+    this.restoreComment = '';
+    this.dialogError.set('');
+    this.restoreDialog()?.nativeElement.showModal();
+  }
+
+  closeRestore(): void {
+    this.restoreDialog()?.nativeElement.close();
+  }
+
+  confirmRestore(): void {
+    const course = this.selected();
+    if (!course) {
+      return;
+    }
+    this.saving.set(true);
+    this.api.restoreCourse(course.id, this.restoreComment.trim() || undefined).subscribe({
       next: () => {
-        this.success.set(`« ${course.title} » a été restaurée.`);
+        this.saving.set(false);
+        this.closeRestore();
+        this.success.set(`« ${course.title} » a été restauré.`);
         this.load();
       },
-      error: (error: unknown) =>
-        this.error.set(trainingError(error, "La formation n'a pas pu être restaurée.")),
+      error: (error: unknown) => {
+        this.saving.set(false);
+        this.dialogError.set(trainingError(error, "Le cours n'a pas pu être restauré."));
+      },
+    });
+  }
+
+  openDelete(course: Course): void {
+    this.selected.set(course);
+    this.dialogError.set('');
+    this.deleteDialog()?.nativeElement.showModal();
+  }
+
+  closeDelete(): void {
+    this.deleteDialog()?.nativeElement.close();
+  }
+
+  confirmDelete(): void {
+    const course = this.selected();
+    if (!course) {
+      return;
+    }
+    this.saving.set(true);
+    this.api.deleteCourse(course.id).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.closeDelete();
+        this.success.set(`« ${course.title} » a été supprimé.`);
+        this.load();
+      },
+      error: (error: unknown) => {
+        this.saving.set(false);
+        this.dialogError.set(trainingError(error, "Le cours n'a pas pu être supprimé."));
+      },
     });
   }
 
@@ -330,6 +353,7 @@ export class TrainingCoursesComponent implements OnInit {
   }
 
   toggleCategory(category: CourseCategory): void {
+    this.dialogError.set('');
     this.api
       .updateCategory(category.id, {
         name: category.name,
@@ -343,44 +367,18 @@ export class TrainingCoursesComponent implements OnInit {
       });
   }
 
-  // ── Requests (catalog) ──
-
-  openRequest(course: Course): void {
-    this.selected.set(course);
-    this.requestJustification = '';
+  deleteCategory(category: CourseCategory): void {
     this.dialogError.set('');
-    this.closeDetails();
-    this.requestDialog()?.nativeElement.showModal();
-  }
-
-  closeRequest(): void {
-    this.requestDialog()?.nativeElement.close();
-  }
-
-  confirmRequest(): void {
-    const course = this.selected();
-    if (!course) {
-      return;
-    }
-    this.saving.set(true);
-    this.api
-      .createRequest({ courseId: course.id, justification: this.requestJustification.trim() || undefined })
-      .subscribe({
-        next: () => {
-          this.saving.set(false);
-          this.closeRequest();
-          this.success.set(`Votre demande pour « ${course.title} » a été envoyée aux RH.`);
-          this.load();
-        },
-        error: (error: unknown) => {
-          this.saving.set(false);
-          this.dialogError.set(trainingError(error, "La demande n'a pas pu être envoyée."));
-        },
-      });
-  }
-
-  goToEnrollments(): void {
-    void this.router.navigate(['../enrollments'], { relativeTo: this.route });
+    this.api.deleteCategory(category.id).subscribe({
+      next: () => {
+        if (this.editingCategory?.id === category.id) {
+          this.resetCategoryDraft();
+        }
+        this.refreshCategories();
+      },
+      error: (error: unknown) =>
+        this.dialogError.set(trainingError(error, "La catégorie n'a pas pu être supprimée.")),
+    });
   }
 
   private enrollMessage(result: { enrolled: number; alreadyEnrolled: number }): string {
@@ -393,14 +391,10 @@ export class TrainingCoursesComponent implements OnInit {
       then();
       return;
     }
-    this.loadOptions(then);
-  }
-
-  private loadOptions(then?: () => void): void {
     this.api.options().subscribe({
       next: (options) => {
         this.options.set(options);
-        then?.();
+        then();
       },
       error: (error: unknown) =>
         this.error.set(trainingError(error, 'Impossible de charger les employés et les catégories.')),
