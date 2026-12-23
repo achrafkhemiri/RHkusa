@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnInit, ViewChild, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, inject, signal, computed } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { forkJoin, Observable, of } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
@@ -29,6 +29,29 @@ const previewValues: Record<string, string> = {
   'contract.startDate': '1 janvier 2024',
   'contract.endDate': 'ce jour',
   'certificate.reason': 'Motif saisi par l’employé',
+  'employee.civility': 'Monsieur',
+  'employee.gender': 'Masculin',
+  'employee.birthDate': '12 mars 1995',
+  'employee.birthPlace': 'Tunis',
+  'employee.nationality': 'Tunisienne',
+  'employee.maritalStatus': 'Marié(e)',
+  'employee.childrenCount': '2',
+  'employee.address': '5 avenue Habib Bourguiba, Tunis',
+  'employee.cinIssuedAt': '4 juin 2015',
+  'employee.cinIssuedPlace': 'Tunis',
+  'employee.passportNumber': 'A1234567',
+  'employee.passportExpiresAt': '30 septembre 2030',
+  'employee.degreeLevel': 'Master',
+  'employee.degreeName': 'Génie logiciel',
+  'employee.institution': 'Université de Tunis',
+  'employee.skillDomain': 'Informatique',
+  'employee.specialties': 'Développeur Front-End, Ingénieur DevOps',
+  'employee.experience': 'Junior (1-3 ans)',
+  'employee.cnssNumber': '12345678-01',
+  'employee.rib': '01234567890123456789',
+  'organization.companyTaxId': '1234567A/A/M/000',
+  'organization.companyPhone': '+216 71 000 000',
+  'organization.team': 'Équipe développement',
 };
 
 @Component({
@@ -46,6 +69,15 @@ export class CertificatesComponent implements OnInit {
 
   readonly templates = signal<CertificateTemplate[]>([]);
   readonly variables = signal<CertificateVariable[]>([]);
+  /** Variables regroupées par thème, dans l'ordre reçu. */
+  readonly variableGroups = computed(() => {
+    const groups = new Map<string, CertificateVariable[]>();
+    for (const variable of this.variables()) {
+      const name = variable.group ?? 'Autres';
+      groups.set(name, [...(groups.get(name) ?? []), variable]);
+    }
+    return [...groups.entries()].map(([name, items]) => ({ name, items }));
+  });
   readonly employees = signal<EmployeeRecord[]>([]);
   readonly editingTemplateId = signal<string | null>(null);
   readonly templateDialogOpen = signal(false);

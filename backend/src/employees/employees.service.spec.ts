@@ -78,6 +78,8 @@ describe('EmployeesService', () => {
     },
     employeeHistory: { create: jest.fn(), deleteMany: jest.fn() },
     employeeSkillCategory: { deleteMany: jest.fn(), createMany: jest.fn() },
+    employeeQualification: { deleteMany: jest.fn(), createMany: jest.fn() },
+    salarySetting: { deleteMany: jest.fn() },
     role: { findMany: jest.fn() },
   };
   const reference = () => ({ findUnique: jest.fn() });

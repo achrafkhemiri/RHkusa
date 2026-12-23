@@ -15,6 +15,8 @@ export interface CertificateTemplate {
 export interface CertificateVariable {
   key: string;
   label: string;
+  /** Thème (Identité, Pièces d’identité, Poste…) pour regrouper la liste. */
+  group?: string;
 }
 
 export type CertificateRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';

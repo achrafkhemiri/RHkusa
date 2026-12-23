@@ -13,27 +13,148 @@ import {
   UpdateCertificateTemplateDto,
 } from './dto/certificate.dto';
 
+/** Variables insérables dans un modèle, groupées pour l'écran de rédaction. */
 const certificateVariables = [
-  { key: 'employee.firstName', label: 'Prénom de l’employé' },
-  { key: 'employee.lastName', label: 'Nom de l’employé' },
-  { key: 'employee.fullName', label: 'Nom complet' },
-  { key: 'employee.employeeNumber', label: 'Matricule' },
-  { key: 'employee.email', label: 'Email professionnel' },
-  { key: 'employee.phone', label: 'Téléphone professionnel' },
-  { key: 'employee.hiredAt', label: 'Date d’embauche' },
-  { key: 'employee.position', label: 'Intitulé du poste' },
-  { key: 'employee.cin', label: 'Numéro de CIN' },
-  { key: 'employee.contractType', label: 'Type de contrat' },
-  { key: 'employee.monthlyGrossSalary', label: 'Salaire mensuel brut' },
-  { key: 'contract.startDate', label: 'Début du dernier contrat' },
-  { key: 'contract.endDate', label: 'Fin du dernier contrat' },
-  { key: 'organization.company', label: 'Entreprise' },
-  { key: 'organization.companyAddress', label: 'Adresse de l’entreprise' },
-  { key: 'organization.branch', label: 'Branche' },
-  { key: 'organization.department', label: 'Département' },
-  { key: 'certificate.issueDate', label: 'Date de délivrance' },
-  { key: 'certificate.reason', label: 'Motif de la demande' },
+  // Identité
+  {
+    key: 'employee.civility',
+    label: 'Civilité (Monsieur / Madame)',
+    group: 'Identité',
+  },
+  {
+    key: 'employee.firstName',
+    label: 'Prénom de l’employé',
+    group: 'Identité',
+  },
+  { key: 'employee.lastName', label: 'Nom de l’employé', group: 'Identité' },
+  { key: 'employee.fullName', label: 'Nom complet', group: 'Identité' },
+  { key: 'employee.gender', label: 'Sexe', group: 'Identité' },
+  { key: 'employee.birthDate', label: 'Date de naissance', group: 'Identité' },
+  { key: 'employee.birthPlace', label: 'Lieu de naissance', group: 'Identité' },
+  { key: 'employee.nationality', label: 'Nationalité', group: 'Identité' },
+  {
+    key: 'employee.maritalStatus',
+    label: 'Situation familiale',
+    group: 'Identité',
+  },
+  {
+    key: 'employee.childrenCount',
+    label: 'Nombre d’enfants',
+    group: 'Identité',
+  },
+  { key: 'employee.address', label: 'Adresse', group: 'Identité' },
+  { key: 'employee.email', label: 'Email professionnel', group: 'Identité' },
+  {
+    key: 'employee.phone',
+    label: 'Téléphone professionnel',
+    group: 'Identité',
+  },
+  // Pièces d'identité
+  { key: 'employee.cin', label: 'Numéro de CIN', group: 'Pièces d’identité' },
+  {
+    key: 'employee.cinIssuedAt',
+    label: 'CIN délivrée le',
+    group: 'Pièces d’identité',
+  },
+  {
+    key: 'employee.cinIssuedPlace',
+    label: 'CIN délivrée à',
+    group: 'Pièces d’identité',
+  },
+  {
+    key: 'employee.passportNumber',
+    label: 'Numéro de passeport',
+    group: 'Pièces d’identité',
+  },
+  {
+    key: 'employee.passportExpiresAt',
+    label: 'Passeport valable jusqu’au',
+    group: 'Pièces d’identité',
+  },
+  // Formation
+  { key: 'employee.degreeLevel', label: 'Niveau d’études', group: 'Formation' },
+  {
+    key: 'employee.degreeName',
+    label: 'Diplôme (spécialité)',
+    group: 'Formation',
+  },
+  { key: 'employee.institution', label: 'Établissement', group: 'Formation' },
+  {
+    key: 'employee.skillDomain',
+    label: 'Domaine de compétences',
+    group: 'Formation',
+  },
+  // Poste
+  { key: 'employee.employeeNumber', label: 'Matricule', group: 'Poste' },
+  { key: 'employee.position', label: 'Intitulé du poste', group: 'Poste' },
+  {
+    key: 'employee.specialties',
+    label: 'Spécialités du poste',
+    group: 'Poste',
+  },
+  { key: 'employee.experience', label: 'Expérience', group: 'Poste' },
+  { key: 'employee.hiredAt', label: 'Date d’embauche', group: 'Poste' },
+  { key: 'employee.contractType', label: 'Type de contrat', group: 'Poste' },
+  {
+    key: 'employee.monthlyGrossSalary',
+    label: 'Salaire mensuel brut',
+    group: 'Poste',
+  },
+  { key: 'employee.cnssNumber', label: 'Numéro CNSS', group: 'Poste' },
+  { key: 'employee.rib', label: 'RIB bancaire', group: 'Poste' },
+  {
+    key: 'contract.startDate',
+    label: 'Début du dernier contrat',
+    group: 'Poste',
+  },
+  { key: 'contract.endDate', label: 'Fin du dernier contrat', group: 'Poste' },
+  // Organisation
+  { key: 'organization.company', label: 'Entreprise', group: 'Organisation' },
+  {
+    key: 'organization.companyAddress',
+    label: 'Adresse de l’entreprise',
+    group: 'Organisation',
+  },
+  {
+    key: 'organization.companyTaxId',
+    label: 'Matricule fiscal de l’entreprise',
+    group: 'Organisation',
+  },
+  {
+    key: 'organization.companyPhone',
+    label: 'Téléphone de l’entreprise',
+    group: 'Organisation',
+  },
+  { key: 'organization.branch', label: 'Branche', group: 'Organisation' },
+  {
+    key: 'organization.department',
+    label: 'Département',
+    group: 'Organisation',
+  },
+  { key: 'organization.team', label: 'Équipe', group: 'Organisation' },
+  // Attestation
+  {
+    key: 'certificate.issueDate',
+    label: 'Date de délivrance',
+    group: 'Attestation',
+  },
+  {
+    key: 'certificate.reason',
+    label: 'Motif de la demande',
+    group: 'Attestation',
+  },
 ] as const;
+
+const GENDER_LABELS: Record<string, string> = {
+  MALE: 'Masculin',
+  FEMALE: 'Féminin',
+};
+const MARITAL_LABELS: Record<string, string> = {
+  SINGLE: 'Célibataire',
+  MARRIED: 'Marié(e)',
+  DIVORCED: 'Divorcé(e)',
+  WIDOWED: 'Veuf / veuve',
+};
 
 const variableKeys = new Set<string>(
   certificateVariables.map(({ key }) => key),
@@ -153,7 +274,17 @@ export class CertificatesService {
         company: true,
         branch: true,
         department: true,
+        team: { select: { name: true } },
         contractType: { select: { label: true } },
+        experience: { select: { label: true } },
+        degreeLevel: { select: { label: true } },
+        degreeName: { select: { label: true } },
+        institution: { select: { label: true } },
+        skillDomain: { select: { label: true } },
+        qualification: { select: { label: true } },
+        qualificationLinks: {
+          select: { qualification: { select: { label: true } } },
+        },
         contracts: { orderBy: { startDate: 'desc' }, take: 1 },
         salarySettings: {
           where: { effectiveFrom: { lte: new Date() } },
@@ -172,7 +303,48 @@ export class CertificatesService {
 
     const issuedAt = new Date();
     const issueDate = this.formatDate(issuedAt);
+    const date = (value?: Date | null) =>
+      value ? this.formatDate(value) : '—';
+    const specialties =
+      (employee.qualificationLinks ?? [])
+        .map((link) => link.qualification.label)
+        .join(', ') ||
+      employee.qualification?.label ||
+      '—';
     const values: Record<string, string> = {
+      'employee.civility':
+        employee.gender === 'FEMALE'
+          ? 'Madame'
+          : employee.gender === 'MALE'
+            ? 'Monsieur'
+            : 'Monsieur / Madame',
+      'employee.gender': employee.gender
+        ? (GENDER_LABELS[employee.gender] ?? '—')
+        : '—',
+      'employee.birthDate': date(employee.birthDate),
+      'employee.birthPlace': employee.birthPlace ?? '—',
+      'employee.nationality': employee.nationality ?? '—',
+      'employee.maritalStatus': employee.maritalStatus
+        ? (MARITAL_LABELS[employee.maritalStatus] ?? '—')
+        : '—',
+      'employee.childrenCount':
+        employee.childrenCount != null ? String(employee.childrenCount) : '—',
+      'employee.address': employee.address ?? '—',
+      'employee.cinIssuedAt': date(employee.cinIssuedAt),
+      'employee.cinIssuedPlace': employee.cinIssuedPlace ?? '—',
+      'employee.passportNumber': employee.passportNumber ?? '—',
+      'employee.passportExpiresAt': date(employee.passportExpiresAt),
+      'employee.degreeLevel': employee.degreeLevel?.label ?? '—',
+      'employee.degreeName': employee.degreeName?.label ?? '—',
+      'employee.institution': employee.institution?.label ?? '—',
+      'employee.skillDomain': employee.skillDomain?.label ?? '—',
+      'employee.specialties': specialties,
+      'employee.experience': employee.experience?.label ?? '—',
+      'employee.cnssNumber': employee.cnssNumber ?? '—',
+      'employee.rib': employee.rib ?? '—',
+      'organization.companyTaxId': employee.company?.taxId ?? '—',
+      'organization.companyPhone': employee.company?.phone ?? '—',
+      'organization.team': employee.team?.name ?? '—',
       'employee.firstName': employee.firstName,
       'employee.lastName': employee.lastName,
       'employee.fullName': `${employee.firstName} ${employee.lastName}`,

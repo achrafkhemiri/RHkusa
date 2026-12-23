@@ -29,6 +29,7 @@ import {
   ReferenceKind,
   UpdateEmployeeDto,
   UpdateEmploymentContractDto,
+  EmployeeExtraFieldsDto,
 } from './dto/employee.dto';
 
 const referenceSelect = { select: { id: true, label: true } } as const;
@@ -68,6 +69,12 @@ const employeeListInclude = {
     select: {
       qualification: { select: { id: true, label: true, roleId: true } },
     },
+  },
+  // Salaire mensuel brut en vigueur (réglage de paie le plus récent)
+  salarySettings: {
+    orderBy: { effectiveFrom: 'desc' },
+    take: 1,
+    select: { monthlyGrossSalaryMillimes: true, effectiveFrom: true },
   },
 } satisfies Prisma.EmployeeInclude;
 
@@ -173,6 +180,21 @@ export interface EmployeeUpload {
   mimetype: string;
   size: number;
 }
+
+const EXTRA_FIELD_KEYS = [
+  'gender',
+  'birthPlace',
+  'nationality',
+  'maritalStatus',
+  'childrenCount',
+  'cinIssuedAt',
+  'cinIssuedPlace',
+  'passportNumber',
+  'passportExpiresAt',
+  'cnssNumber',
+  'rib',
+] as const;
+type ExtraFieldKey = (typeof EXTRA_FIELD_KEYS)[number];
 
 @Injectable()
 export class EmployeesService {
@@ -531,6 +553,20 @@ export class EmployeesService {
                 qualificationId,
               })),
             },
+            ...this.extraFields(dto, false),
+            ...(dto.monthlyGrossSalary != null
+              ? {
+                  salarySettings: {
+                    create: {
+                      monthlyGrossSalaryMillimes: Math.round(
+                        dto.monthlyGrossSalary * 1000,
+                      ),
+                      effectiveFrom: hiredAt,
+                      createdById: actorId,
+                    },
+                  },
+                }
+              : {}),
           },
           select: { id: true },
         });
@@ -728,6 +764,8 @@ export class EmployeesService {
         dto.teamId,
         dto.skillCategoryIds,
         dto.qualificationIds,
+        ...EXTRA_FIELD_KEYS.map((key) => dto[key]),
+        dto.monthlyGrossSalary,
         ...REFERENCE_FIELDS.map((field) => dto[field]),
       ].some((value) => value !== undefined) || Boolean(newAccountData);
 
@@ -775,8 +813,18 @@ export class EmployeesService {
             ),
             ...(dto.status !== undefined ? { status: dto.status } : {}),
             ...(createdUser ? { userId: createdUser.id } : {}),
+            ...this.extraFields(dto, true),
           },
         });
+
+        if (dto.monthlyGrossSalary != null) {
+          await this.saveSalary(
+            transaction,
+            employeeId,
+            dto.monthlyGrossSalary,
+            actorId,
+          );
+        }
 
         if (qualificationsChanged) {
           await transaction.employeeQualification.deleteMany({
@@ -925,15 +973,9 @@ export class EmployeesService {
       this.prisma.salarySetting.count({ where: { employeeId } }),
       this.prisma.payrollEntry.count({ where: { employeeId } }),
     ]);
-    if (
-      contracts +
-        documents +
-        requests +
-        balances +
-        salarySettings +
-        payrollEntries >
-      0
-    ) {
+    // Un simple réglage de salaire ne bloque pas : seuls les bulletins (payrollEntries) comptent.
+    void salarySettings;
+    if (contracts + documents + requests + balances + payrollEntries > 0) {
       throw new ConflictException(
         'This employee has linked records, including payroll history; deactivate the profile instead of deleting it',
       );
@@ -947,6 +989,11 @@ export class EmployeesService {
       await transaction.employeeSkillCategory.deleteMany({
         where: { employeeId },
       });
+      await transaction.employeeQualification.deleteMany({
+        where: { employeeId },
+      });
+      // Salaire saisi sur la fiche, sans bulletin de paie (sinon la suppression est refusée).
+      await transaction.salarySetting.deleteMany({ where: { employeeId } });
       await transaction.employee.delete({ where: { id: employeeId } });
     });
     return { id: employeeId, deleted: true };
@@ -1637,6 +1684,66 @@ export class EmployeesService {
       throw new BadRequestException('Invalid date');
     }
     return date;
+  }
+
+  /**
+   * Champs facultatifs (identité complémentaire, CNSS, RIB…) prêts pour Prisma.
+   * onlyDefined : en modification, seuls les champs envoyés changent.
+   */
+  private extraFields(
+    dto: EmployeeExtraFieldsDto,
+    onlyDefined: boolean,
+  ): Pick<Prisma.EmployeeUncheckedCreateInput, ExtraFieldKey> {
+    const text = (value?: string | null) => this.optionalText(value);
+    const upper = (value?: string | null) =>
+      value?.trim() ? value.trim().toUpperCase() : null;
+    const converters: Record<ExtraFieldKey, () => unknown> = {
+      gender: () => dto.gender ?? null,
+      birthPlace: () => text(dto.birthPlace),
+      nationality: () => text(dto.nationality),
+      maritalStatus: () => dto.maritalStatus ?? null,
+      childrenCount: () => dto.childrenCount ?? null,
+      cinIssuedAt: () => this.optionalDate(dto.cinIssuedAt),
+      cinIssuedPlace: () => text(dto.cinIssuedPlace),
+      passportNumber: () => upper(dto.passportNumber),
+      passportExpiresAt: () => this.optionalDate(dto.passportExpiresAt),
+      cnssNumber: () => upper(dto.cnssNumber),
+      rib: () => text(dto.rib),
+    };
+    return Object.fromEntries(
+      EXTRA_FIELD_KEYS.filter((key) => !onlyDefined || dto[key] !== undefined)
+        .filter((key) => onlyDefined || dto[key] != null)
+        .map((key) => [key, converters[key]()]),
+    );
+  }
+
+  /** Nouveau salaire : un réglage de paie daté du jour (inchangé = rien n'est créé). */
+  private async saveSalary(
+    transaction: Prisma.TransactionClient,
+    employeeId: string,
+    amount: number,
+    actorId: string,
+  ) {
+    const millimes = Math.round(amount * 1000);
+    const current = await transaction.salarySetting.findFirst({
+      where: { employeeId },
+      orderBy: { effectiveFrom: 'desc' },
+      select: { monthlyGrossSalaryMillimes: true },
+    });
+    if (current?.monthlyGrossSalaryMillimes === millimes) return;
+    const today = new Date(
+      `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`,
+    );
+    await transaction.salarySetting.upsert({
+      where: { employeeId_effectiveFrom: { employeeId, effectiveFrom: today } },
+      update: { monthlyGrossSalaryMillimes: millimes },
+      create: {
+        employeeId,
+        effectiveFrom: today,
+        monthlyGrossSalaryMillimes: millimes,
+        createdById: actorId,
+      },
+    });
   }
 
   private optionalDate(value?: string | null): Date | null {

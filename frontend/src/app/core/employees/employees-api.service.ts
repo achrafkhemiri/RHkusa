@@ -88,6 +88,21 @@ export interface EmployeeAccount {
 }
 
 export interface EmployeeRecord {
+  gender?: string | null;
+  birthPlace?: string | null;
+  nationality?: string | null;
+  maritalStatus?: string | null;
+  childrenCount?: number | null;
+  cinIssuedAt?: string | null;
+  cinIssuedPlace?: string | null;
+  passportNumber?: string | null;
+  passportExpiresAt?: string | null;
+  cnssNumber?: string | null;
+  rib?: string | null;
+  /** Présente si l'employé a une photo (lue avec photo()). */
+  photoUpdatedAt?: string | null;
+  /** Salaire en vigueur (réglage de paie le plus récent). */
+  salarySettings?: { monthlyGrossSalaryMillimes: number; effectiveFrom: string }[];
   id: string;
   employeeNumber: string;
   firstName: string;
@@ -171,6 +186,19 @@ export interface EmployeeHistory {
 
 /** Données du formulaire employé (même principe que kusa-erp). */
 export interface EmployeePayload {
+  gender?: string | null;
+  birthPlace?: string | null;
+  nationality?: string | null;
+  maritalStatus?: string | null;
+  childrenCount?: number | null;
+  cinIssuedAt?: string | null;
+  cinIssuedPlace?: string | null;
+  passportNumber?: string | null;
+  passportExpiresAt?: string | null;
+  cnssNumber?: string | null;
+  rib?: string | null;
+  /** Salaire mensuel brut en dinars. */
+  monthlyGrossSalary?: number | null;
   lastName: string;
   firstName: string;
   username?: string;
@@ -300,6 +328,22 @@ export class EmployeesApiService {
 
   deleteContract(employeeId: string, contractId: string): Observable<unknown> {
     return this.http.delete(`${this.baseUrl}/${employeeId}/contracts/${contractId}`);
+  }
+
+  /** Photo de la fiche : PNG, JPEG ou WebP, 2 Mo maximum. */
+  uploadPhoto(employeeId: string, file: File): Observable<{ id: string; photoUpdatedAt: string | null }> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return this.http.post<{ id: string; photoUpdatedAt: string | null }>(`${this.baseUrl}/${employeeId}/photo`, formData);
+  }
+
+  deletePhoto(employeeId: string): Observable<{ id: string; photoUpdatedAt: string | null }> {
+    return this.http.delete<{ id: string; photoUpdatedAt: string | null }>(`${this.baseUrl}/${employeeId}/photo`);
+  }
+
+  /** La photo se lit avec une requête authentifiée (blob). */
+  photo(employeeId: string): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/${employeeId}/photo`, { responseType: 'blob' });
   }
 
   uploadDocument(employeeId: string, file: File): Observable<EmployeeDocument> {

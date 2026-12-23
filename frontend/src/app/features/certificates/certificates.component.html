@@ -218,10 +218,13 @@
               <p class="small-empty">Aucune variable disponible.</p>
             } @else {
               <div class="variable-list" aria-label="Insérer une variable">
-                @for (variable of variables(); track variable.key) {
-                  <button type="button" class="variable-chip" (click)="insertVariable(variable, bodyEditor)" [attr.aria-label]="'Insérer la variable ' + variable.label" title="Insérer cette variable">
-                    <span>+</span>{{ variable.label }}
-                  </button>
+                @for (group of variableGroups(); track group.name) {
+                  <p class="variable-group">{{ group.name }}</p>
+                  @for (variable of group.items; track variable.key) {
+                    <button type="button" class="variable-chip" (click)="insertVariable(variable, bodyEditor)" [attr.aria-label]="'Insérer la variable ' + variable.label" title="Insérer cette variable">
+                      <span>+</span>{{ variable.label }}
+                    </button>
+                  }
                 }
               </div>
             }

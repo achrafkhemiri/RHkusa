@@ -226,6 +226,23 @@ model Employee {
   phone               String?
   address             String?
   status              EmployeeStatus          @default(ACTIVE)
+  // ── Identité complémentaire ──
+  gender              String? // MALE | FEMALE
+  birthPlace          String?
+  nationality         String?
+  maritalStatus       String? // SINGLE | MARRIED | DIVORCED | WIDOWED
+  childrenCount       Int?
+  cinIssuedAt         DateTime?
+  cinIssuedPlace      String?
+  passportNumber      String?
+  passportExpiresAt   DateTime?
+  // Photo stockée dans storage/employee-photos
+  photoStorageKey     String?
+  photoMimeType       String?
+  photoUpdatedAt      DateTime?
+  // ── Administratif ──
+  cnssNumber          String?
+  rib                 String?
   // ── Formation ──
   degreeLevelId       String?
   degreeNameId        String?
@@ -989,17 +1006,17 @@ model CourseCategory {
 }
 
 model Course {
-  id             String             @id @default(uuid()) @map("_id")
-  title          String
+  id              String             @id @default(uuid()) @map("_id")
+  title           String
   // Code facultatif, unique quand il est renseigné (vérifié par le service)
-  code           String?
-  description    String?
-  courseType     CourseType         @default(INTERNAL)
-  youtubeVideoId String?
-  playlistId     String?
-  isMandatory    Boolean            @default(false)
-  isPublished    Boolean            @default(false)
-  isArchived     Boolean            @default(false)
+  code            String?
+  description     String?
+  courseType      CourseType         @default(INTERNAL)
+  youtubeVideoId  String?
+  playlistId      String?
+  isMandatory     Boolean            @default(false)
+  isPublished     Boolean            @default(false)
+  isArchived      Boolean            @default(false)
   // Archivage : motif choisi dans la liste, commentaire libre, auteur ; restauration commentée
   archivedReason  String?
   archivedComment String?
@@ -1009,30 +1026,30 @@ model Course {
   restoreComment  String?
   // Inscription libre depuis le catalogue (bouton « S'inscrire ») ; sinon demande validée
   selfEnrollment  Boolean?
-  visibility     CourseVisibility   @default(PUBLIC)
-  availableFrom  DateTime?
-  availableUntil DateTime?
+  visibility      CourseVisibility   @default(PUBLIC)
+  availableFrom   DateTime?
+  availableUntil  DateTime?
   // Nombre de places ; vide = illimité
-  seats          Int?
+  seats           Int?
   // ── Détails d'une formation interne ──
-  provider       String?
-  instructorName String?
-  location       String?
-  meetingLink    String?
-  materialUrl    String?
-  durationHours  Int?
-  budgetMillimes Int?
-  categoryId     String?
-  createdById    String
-  category       CourseCategory?    @relation(fields: [categoryId], references: [id])
-  createdBy      User               @relation("CourseCreator", fields: [createdById], references: [id])
-  archivedBy     User?              @relation("CourseArchiver", fields: [archivedById], references: [id])
-  audiences      CourseAudience[]
-  sessions       CourseSession[]
-  enrollments    CourseEnrollment[]
-  requests       CourseRequest[]
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
+  provider        String?
+  instructorName  String?
+  location        String?
+  meetingLink     String?
+  materialUrl     String?
+  durationHours   Int?
+  budgetMillimes  Int?
+  categoryId      String?
+  createdById     String
+  category        CourseCategory?    @relation(fields: [categoryId], references: [id])
+  createdBy       User               @relation("CourseCreator", fields: [createdById], references: [id])
+  archivedBy      User?              @relation("CourseArchiver", fields: [archivedById], references: [id])
+  audiences       CourseAudience[]
+  sessions        CourseSession[]
+  enrollments     CourseEnrollment[]
+  requests        CourseRequest[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
 
   @@index([isArchived, isPublished])
   @@index([categoryId])

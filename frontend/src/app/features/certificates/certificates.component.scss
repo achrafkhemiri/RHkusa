@@ -465,7 +465,9 @@ button:disabled {
 .preview-icon { background: var(--success-soft); color: var(--success-text); }
 .side-panel-heading h3 { color: var(--text-2); font-size: 0.75rem; font-weight: 700; margin: 0; }
 .side-panel-heading p { color: var(--text-4); font-size: 0.66rem; line-height: 1.4; margin: 0.15rem 0 0; }
-.variable-list { display: flex; flex-wrap: wrap; gap: 0.4rem; max-height: 12rem; overflow: auto; }
+.variable-list { display: flex; flex-wrap: wrap; gap: 0.4rem; max-height: 18rem; overflow: auto; }
+.variable-group { color: var(--muted, #6b7891); flex-basis: 100%; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.06em; margin: 0.35rem 0 0; text-transform: uppercase; }
+.variable-group:first-child { margin-top: 0; }
 .variable-chip { align-items: center; background: var(--surface); border: 1px solid var(--accent-line); border-radius: 999px; color: var(--accent-text); display: inline-flex; font-size: 0.67rem; gap: 0.32rem; line-height: 1.2; max-width: 100%; padding: 0.38rem 0.55rem; text-align: left; transition: background 130ms ease, border-color 130ms ease, color 130ms ease; }
 .variable-chip:hover { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-text); }
 .variable-chip > span { color: var(--accent-text); font-size: 0.85rem; font-weight: 750; }

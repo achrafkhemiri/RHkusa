@@ -5,8 +5,10 @@ import {
   OnInit,
   ViewChild,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
@@ -74,6 +76,8 @@ interface ReferenceField {
 
 type EmployeeFormControlName =
   | 'lastName' | 'firstName' | 'username' | 'birthDate' | 'cin' | 'address' | 'email' | 'phone'
+  | 'gender' | 'birthPlace' | 'nationality' | 'maritalStatus' | 'childrenCount' | 'cinIssuedAt' | 'cinIssuedPlace'
+  | 'passportNumber' | 'passportExpiresAt' | 'cnssNumber' | 'rib' | 'monthlyGrossSalary'
   | 'degreeLevelId' | 'degreeNameId' | 'institutionId' | 'roleId' | 'skillDomainId' | 'skillCategoryIds'
   | 'hiredAt' | 'experienceId' | 'contractTypeId' | 'qualificationIds'
   | 'companyId' | 'branchId' | 'departmentId' | 'teamId' | 'status';
@@ -182,6 +186,18 @@ const EMPTY_EMPLOYEE_FORM = {
   address: '',
   email: '',
   phone: '',
+  gender: '',
+  birthPlace: '',
+  nationality: '',
+  maritalStatus: '',
+  childrenCount: '',
+  cinIssuedAt: '',
+  cinIssuedPlace: '',
+  passportNumber: '',
+  passportExpiresAt: '',
+  cnssNumber: '',
+  rib: '',
+  monthlyGrossSalary: '',
   degreeLevelId: '',
   degreeNameId: '',
   institutionId: '',
@@ -361,6 +377,32 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
               @switch (currentStep()) {
                 @case (0) {
                   <div class="form-grid">
+                    <div class="field field-wide photo-field">
+                      <span class="label-text">Photo</span>
+                      <div class="photo-picker">
+                        <div class="photo-preview" aria-hidden="true">
+                          @if (photoPreview()) {
+                            <img [src]="photoPreview()" alt="" />
+                          } @else {
+                            <span>{{ initials(employeeForm.controls.firstName.value || '?', employeeForm.controls.lastName.value || '') }}</span>
+                          }
+                        </div>
+                        <div class="photo-actions">
+                          <label class="button-like secondary">
+                            {{ photoPreview() ? 'Changer la photo' : 'Choisir une photo' }}
+                            <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onPhotoSelected($event)" hidden />
+                          </label>
+                          @if (photoPreview()) {
+                            <button type="button" class="secondary" (click)="removePhoto()">Retirer</button>
+                          }
+                          @if (photoError()) {
+                            <small class="field-error">{{ photoError() }}</small>
+                          } @else {
+                            <small class="field-hint">PNG, JPEG ou WebP, 2 Mo maximum (facultative).</small>
+                          }
+                        </div>
+                      </div>
+                    </div>
                     <div class="field">
                       <label for="employee-last-name">Nom <span class="required">*</span></label>
                       <input id="employee-last-name" formControlName="lastName" autocomplete="family-name" placeholder="Saisir le nom" />
@@ -397,10 +439,63 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
                       @if (fieldError('birthDate'); as message) { <small class="field-error">{{ message }}</small> }
                     </div>
                     <div class="field">
+                      <label for="employee-birth-place">Lieu de naissance</label>
+                      <input id="employee-birth-place" formControlName="birthPlace" maxlength="120" placeholder="Ex : Tunis" />
+                    </div>
+                    <div class="field">
+                      <label for="employee-gender">Sexe</label>
+                      <select id="employee-gender" formControlName="gender">
+                        <option value="">Non précisé</option>
+                        <option value="MALE">Masculin</option>
+                        <option value="FEMALE">Féminin</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="employee-nationality">Nationalité</label>
+                      <input id="employee-nationality" formControlName="nationality" maxlength="80" placeholder="Ex : Tunisienne" />
+                    </div>
+                    <div class="field">
+                      <label for="employee-marital-status">Situation familiale</label>
+                      <select id="employee-marital-status" formControlName="maritalStatus">
+                        <option value="">Non précisée</option>
+                        <option value="SINGLE">Célibataire</option>
+                        <option value="MARRIED">Marié(e)</option>
+                        <option value="DIVORCED">Divorcé(e)</option>
+                        <option value="WIDOWED">Veuf / veuve</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="employee-children">Nombre d’enfants</label>
+                      <input id="employee-children" type="number" min="0" max="30" formControlName="childrenCount" placeholder="0" />
+                      @if (fieldError('childrenCount'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+
+                    <p class="form-section-title field-wide">Pièces d’identité</p>
+                    <div class="field">
                       <label for="employee-cin">CIN <span class="required">*</span></label>
                       <input id="employee-cin" formControlName="cin" inputmode="numeric" maxlength="8" placeholder="00000000" />
                       @if (fieldError('cin'); as message) { <small class="field-error">{{ message }}</small> }
                     </div>
+                    <div class="field">
+                      <label for="employee-cin-issued-at">CIN délivrée le</label>
+                      <input id="employee-cin-issued-at" type="date" formControlName="cinIssuedAt" [max]="today" />
+                      @if (fieldError('cinIssuedAt'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-cin-issued-place">CIN délivrée à</label>
+                      <input id="employee-cin-issued-place" formControlName="cinIssuedPlace" maxlength="120" placeholder="Ex : Tunis" />
+                    </div>
+                    <div class="field">
+                      <label for="employee-passport">Numéro de passeport</label>
+                      <input id="employee-passport" formControlName="passportNumber" maxlength="20" placeholder="Ex : A1234567" />
+                      @if (fieldError('passportNumber'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-passport-expires">Passeport valable jusqu’au</label>
+                      <input id="employee-passport-expires" type="date" formControlName="passportExpiresAt" />
+                    </div>
+
+                    <p class="form-section-title field-wide">Coordonnées</p>
                     <div class="field">
                       <label for="employee-address">Adresse <span class="required">*</span></label>
                       <input id="employee-address" formControlName="address" autocomplete="street-address" placeholder="Saisir l’adresse" />
@@ -505,6 +600,21 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
                       } @else {
                         <small class="field-hint">Les postes viennent de « Rôles et permissions » et définissent les accès de l’employé.</small>
                       }
+                    </div>
+                    <div class="field">
+                      <label for="employee-salary">Salaire mensuel brut (TND)</label>
+                      <input id="employee-salary" type="number" min="0" step="0.001" formControlName="monthlyGrossSalary" placeholder="Ex : 1850.000" />
+                      @if (fieldError('monthlyGrossSalary'); as message) { <small class="field-error">{{ message }}</small> } @else { <small class="field-hint">Repris par la paie et les attestations.</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-cnss">Numéro CNSS</label>
+                      <input id="employee-cnss" formControlName="cnssNumber" maxlength="20" placeholder="Ex : 12345678-01" />
+                      @if (fieldError('cnssNumber'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-rib">RIB bancaire</label>
+                      <input id="employee-rib" formControlName="rib" inputmode="numeric" maxlength="20" placeholder="20 chiffres" />
+                      @if (fieldError('rib'); as message) { <small class="field-error">{{ message }}</small> }
                     </div>
                     <div class="field field-wide specialty-field">
                       <span class="label-text" id="specialty-label">Spécialité du poste</span>
@@ -730,10 +840,17 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
         <dialog #profileDialog class="profile-dialog" [class.is-inline]="!isManager()" [open]="!isManager()" aria-labelledby="profile-dialog-title" (close)="onProfileDialogClosed()" (click)="onProfileDialogBackdropClick($event)">
         <section class="profile-workspace" id="employee-dossier">
           <header class="profile-header">
+            <div class="profile-identity">
+            @if (dossierPhoto()) {
+              <img class="profile-photo" [src]="dossierPhoto()" alt="Photo de {{ employee.firstName }} {{ employee.lastName }}" />
+            } @else {
+              <span class="profile-photo profile-photo-empty" aria-hidden="true">{{ initials(employee.firstName, employee.lastName) }}</span>
+            }
             <div class="profile-heading-copy">
               <p class="profile-eyebrow">DOSSIER COLLABORATEUR</p>
               <h2 id="profile-dialog-title">{{ employee.firstName }} {{ employee.lastName }}</h2>
               <p>{{ employee.employeeNumber }} <span>·</span> {{ roleName(employee) }}</p>
+            </div>
             </div>
             <div class="profile-header-actions">
               <span [class]="statusClass(employee.status)">{{ statusLabel(employee.status) }}</span>
@@ -763,7 +880,10 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
             <div><dt>Prénom</dt><dd>{{ employee.firstName }}</dd></div>
             <div><dt>Nom d’utilisateur</dt><dd>{{ employee.user?.username || 'Aucun compte' }}</dd></div>
             <div><dt>Date de naissance</dt><dd>{{ displayDate(employee.birthDate) }}</dd></div>
-            <div><dt>CIN</dt><dd>{{ employee.cin || '—' }}</dd></div>
+            <div><dt>CIN</dt><dd>{{ employee.cin || '—' }}@if (employee.cinIssuedAt) { · délivrée le {{ displayDate(employee.cinIssuedAt) }} } @if (employee.cinIssuedPlace) { à {{ employee.cinIssuedPlace }} }</dd></div>
+            <div><dt>Naissance</dt><dd>{{ displayDate(employee.birthDate) }}@if (employee.birthPlace) { à {{ employee.birthPlace }} }</dd></div>
+            <div><dt>Passeport</dt><dd>{{ employee.passportNumber || '—' }}@if (employee.passportExpiresAt) { · valable jusqu’au {{ displayDate(employee.passportExpiresAt) }} }</dd></div>
+            <div><dt>Nationalité</dt><dd>{{ employee.nationality || '—' }}</dd></div>
             <div><dt>Adresse</dt><dd>{{ employee.address || '—' }}</dd></div>
             <div><dt>E-mail</dt><dd>{{ employee.email || '—' }}</dd></div>
             <div><dt>Téléphone</dt><dd>{{ employee.phone || '—' }}</dd></div>
@@ -782,6 +902,9 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
           <h3 class="profile-section-title">Informations professionnelles</h3>
           <dl class="profile-grid">
             <div><dt>Date d’embauche</dt><dd>{{ displayDate(employee.hiredAt) }}</dd></div>
+            <div><dt>Salaire brut</dt><dd>{{ employee.salarySettings?.[0] ? (employee.salarySettings![0].monthlyGrossSalaryMillimes / 1000).toFixed(3) + ' TND' : '—' }}</dd></div>
+            <div><dt>CNSS</dt><dd>{{ employee.cnssNumber || '—' }}</dd></div>
+            <div><dt>RIB</dt><dd>{{ employee.rib || '—' }}</dd></div>
             <div><dt>Expérience</dt><dd>{{ employee.experience?.label || '—' }}</dd></div>
             <div><dt>Type de contrat</dt><dd>{{ employee.contractType?.label || '—' }}</dd></div>
             <div><dt>Poste</dt><dd>{{ roleName(employee) }}</dd></div>
@@ -1421,6 +1544,32 @@ export class EmployeesComponent implements OnInit {
   readonly editingEmployeeId = signal<string | null>(null);
   readonly editingContractId = signal<string | null>(null);
   readonly selectedFile = signal<File | null>(null);
+  // ── Photo de la fiche ──
+  /** Aperçu dans le formulaire (adresse locale de l'image). */
+  readonly photoPreview = signal('');
+  readonly photoError = signal('');
+  /** Photo choisie, envoyée après l'enregistrement de la fiche. */
+  private photoFile: File | null = null;
+  /** Photo existante retirée dans le formulaire. */
+  private photoRemoved = false;
+  /** Photo affichée dans le dossier de l'employé. */
+  readonly dossierPhoto = signal('');
+  private readonly dossierPhotoLoader = effect(() => {
+    const employee = this.selectedEmployee();
+    untracked(() => {
+      this.setObjectUrl(this.dossierPhoto, '');
+      if (employee?.photoUpdatedAt) {
+        this.api.photo(employee.id).subscribe({
+          next: (blob) => {
+            if (this.selectedEmployee()?.id === employee.id) {
+              this.setObjectUrl(this.dossierPhoto, URL.createObjectURL(blob));
+            }
+          },
+          error: () => undefined,
+        });
+      }
+    });
+  });
   readonly search = signal('');
   readonly statusFilter = signal<'ALL' | EmployeeStatus>('ALL');
   readonly loading = signal(true);
@@ -1456,6 +1605,9 @@ export class EmployeesComponent implements OnInit {
     });
   });
 
+  /** Date du jour (AAAA-MM-JJ), borne des dates passées. */
+  readonly today = new Date().toISOString().slice(0, 10);
+
   readonly employeeForm = new FormGroup(
     {
       lastName: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(100)] }),
@@ -1466,6 +1618,18 @@ export class EmployeesComponent implements OnInit {
       address: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(500)] }),
       email: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.email, Validators.maxLength(254)] }),
       phone: new FormControl('', { nonNullable: true, validators: [Validators.required, phoneValidator] }),
+      gender: new FormControl('', { nonNullable: true }),
+      birthPlace: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(120)] }),
+      nationality: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(80)] }),
+      maritalStatus: new FormControl('', { nonNullable: true }),
+      childrenCount: new FormControl<string | number>('', { nonNullable: true, validators: [Validators.min(0), Validators.max(30)] }),
+      cinIssuedAt: new FormControl('', { nonNullable: true }),
+      cinIssuedPlace: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(120)] }),
+      passportNumber: new FormControl('', { nonNullable: true, validators: [Validators.pattern(/^[A-Za-z0-9]{5,20}$/)] }),
+      passportExpiresAt: new FormControl('', { nonNullable: true }),
+      cnssNumber: new FormControl('', { nonNullable: true, validators: [Validators.pattern(/^[0-9A-Za-z-]{4,20}$/)] }),
+      rib: new FormControl('', { nonNullable: true, validators: [Validators.pattern(/^\d{20}$/)] }),
+      monthlyGrossSalary: new FormControl<string | number>('', { nonNullable: true, validators: [Validators.min(0), Validators.max(1000000)] }),
       degreeLevelId: new FormControl('', { nonNullable: true }),
       degreeNameId: new FormControl('', { nonNullable: true }),
       institutionId: new FormControl('', { nonNullable: true }),
@@ -1502,7 +1666,11 @@ export class EmployeesComponent implements OnInit {
   readonly formSteps: readonly FormStep[] = [
     {
       title: 'Identité',
-      controls: ['lastName', 'firstName', 'username', 'birthDate', 'cin', 'address', 'email', 'phone'],
+      controls: [
+        'lastName', 'firstName', 'username', 'birthDate', 'birthPlace', 'gender', 'nationality', 'maritalStatus',
+        'childrenCount', 'cin', 'cinIssuedAt', 'cinIssuedPlace', 'passportNumber', 'passportExpiresAt',
+        'address', 'email', 'phone',
+      ],
     },
     {
       title: 'Formation et compétences',
@@ -1510,7 +1678,7 @@ export class EmployeesComponent implements OnInit {
     },
     {
       title: 'Poste',
-      controls: ['hiredAt', 'experienceId', 'contractTypeId', 'roleId', 'qualificationIds'],
+      controls: ['hiredAt', 'experienceId', 'contractTypeId', 'roleId', 'monthlyGrossSalary', 'cnssNumber', 'rib', 'qualificationIds'],
     },
     { title: 'Affectation', controls: ['companyId', 'branchId', 'departmentId', 'teamId', 'status'] },
   ];
@@ -1673,7 +1841,61 @@ export class EmployeesComponent implements OnInit {
     });
   }
 
+  /** Remplace une adresse d'image locale en libérant l'ancienne. */
+  private setObjectUrl(target: { (): string; set(value: string): void }, url: string): void {
+    const previous = target();
+    if (previous.startsWith('blob:')) URL.revokeObjectURL(previous);
+    target.set(url);
+  }
+
+  private resetPhoto(employee?: EmployeeRecord): void {
+    this.photoFile = null;
+    this.photoRemoved = false;
+    this.photoError.set('');
+    this.setObjectUrl(this.photoPreview, '');
+    if (employee?.photoUpdatedAt) {
+      this.api.photo(employee.id).subscribe({
+        next: (blob) => {
+          if (this.editingEmployeeId() === employee.id && !this.photoFile && !this.photoRemoved) {
+            this.setObjectUrl(this.photoPreview, URL.createObjectURL(blob));
+          }
+        },
+        error: () => undefined,
+      });
+    }
+  }
+
+  onPhotoSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+      this.photoError.set('La photo doit être une image PNG, JPEG ou WebP de 2 Mo maximum.');
+      return;
+    }
+    this.photoError.set('');
+    this.photoFile = file;
+    this.photoRemoved = false;
+    this.setObjectUrl(this.photoPreview, URL.createObjectURL(file));
+  }
+
+  removePhoto(): void {
+    this.photoFile = null;
+    this.photoRemoved = true;
+    this.photoError.set('');
+    this.setObjectUrl(this.photoPreview, '');
+  }
+
+  /** Après l'enregistrement de la fiche : envoie ou retire la photo si elle a changé. */
+  private savePhoto(employee: EmployeeRecord, hadPhoto: boolean): Observable<unknown> {
+    if (this.photoFile) return this.api.uploadPhoto(employee.id, this.photoFile);
+    if (this.photoRemoved && hadPhoto) return this.api.deletePhoto(employee.id);
+    return of(null);
+  }
+
   newEmployee(): void {
+    this.resetPhoto();
     this.editingEmployeeId.set(null);
     this.selectedEmployee.set(null);
     this.usernameEdited = false;
@@ -1691,6 +1913,7 @@ export class EmployeesComponent implements OnInit {
   editEmployee(employee: EmployeeRecord): void {
     this.selectedEmployee.set(employee);
     this.editingEmployeeId.set(employee.id);
+    this.resetPhoto(employee);
     const hasAccount = Boolean(employee.user);
     // Une fiche avec compte garde son nom d'utilisateur : il n'est plus régénéré automatiquement.
     this.usernameEdited = hasAccount;
@@ -1722,6 +1945,18 @@ export class EmployeesComponent implements OnInit {
       branchId: employee.branchId ?? '',
       departmentId: employee.departmentId ?? '',
       teamId: employee.teamId ?? '',
+      gender: employee.gender ?? '',
+      birthPlace: employee.birthPlace ?? '',
+      nationality: employee.nationality ?? '',
+      maritalStatus: employee.maritalStatus ?? '',
+      childrenCount: employee.childrenCount ?? '',
+      cinIssuedAt: this.dateInput(employee.cinIssuedAt),
+      cinIssuedPlace: employee.cinIssuedPlace ?? '',
+      passportNumber: employee.passportNumber ?? '',
+      passportExpiresAt: this.dateInput(employee.passportExpiresAt),
+      cnssNumber: employee.cnssNumber ?? '',
+      rib: employee.rib ?? '',
+      monthlyGrossSalary: employee.salarySettings?.[0] ? employee.salarySettings[0].monthlyGrossSalaryMillimes / 1000 : '',
       status: employee.status,
     });
     this.applyAccountValidators(hasAccount);
@@ -1754,6 +1989,18 @@ export class EmployeesComponent implements OnInit {
       address: value.address.trim(),
       email: value.email.trim().toLowerCase(),
       phone: normalizePhone(value.phone),
+      gender: value.gender || null,
+      birthPlace: value.birthPlace.trim() || null,
+      nationality: value.nationality.trim() || null,
+      maritalStatus: value.maritalStatus || null,
+      childrenCount: value.childrenCount === '' ? null : Number(value.childrenCount),
+      cinIssuedAt: value.cinIssuedAt || null,
+      cinIssuedPlace: value.cinIssuedPlace.trim() || null,
+      passportNumber: value.passportNumber.trim().toUpperCase() || null,
+      passportExpiresAt: value.passportExpiresAt || null,
+      cnssNumber: value.cnssNumber.trim() || null,
+      rib: value.rib.trim() || null,
+      monthlyGrossSalary: value.monthlyGrossSalary === '' ? null : Number(value.monthlyGrossSalary),
       degreeLevelId: value.degreeLevelId || null,
       degreeNameId: value.degreeNameId || null,
       institutionId: value.institutionId || null,
@@ -1793,9 +2040,18 @@ export class EmployeesComponent implements OnInit {
     }
 
     this.saving.set(true);
+    const hadPhoto = Boolean(current?.photoUpdatedAt);
     request.subscribe({
       next: (employee) => {
         this.saving.set(false);
+        // La photo suit la fiche : en cas d'échec, la fiche reste enregistrée.
+        this.savePhoto(employee, hadPhoto).subscribe({
+          next: () => this.load(employee.id),
+          error: (error: unknown) => {
+            this.error.set(apiErrorMessage(error, 'La fiche est enregistrée, mais la photo n’a pas pu être envoyée.'));
+            this.load(employee.id);
+          },
+        });
         this.editingEmployeeId.set(null);
         this.closeEmployeeDialog();
         if (employee.account) {
@@ -1808,7 +2064,6 @@ export class EmployeesComponent implements OnInit {
         this.success.set(
           currentId ? 'Le profil employé a été enregistré.' : 'L’employé et son compte ont été créés.',
         );
-        this.load(employee.id);
       },
       error: (error: unknown) => {
         this.saving.set(false);
@@ -2158,10 +2413,15 @@ export class EmployeesComponent implements OnInit {
     if (errors['age']) return `L’employé doit avoir entre ${MIN_AGE} et ${MAX_AGE} ans`;
     if (errors['phone']) return 'Le téléphone doit contenir 8 à 15 chiffres';
     if (errors['maxlength']) return 'Texte trop long';
+    if (errors['min'] || errors['max']) return 'Valeur hors limites';
     if (errors['pattern']) {
-      return name === 'cin'
-        ? 'Le CIN doit contenir exactement 8 chiffres'
-        : 'Minuscules, chiffres et séparateurs . _ - uniquement';
+      const messages: Partial<Record<string, string>> = {
+        cin: 'Le CIN doit contenir exactement 8 chiffres',
+        passportNumber: '5 à 20 lettres ou chiffres',
+        cnssNumber: '4 à 20 chiffres, lettres ou tirets',
+        rib: 'Le RIB contient exactement 20 chiffres',
+      };
+      return messages[name] ?? 'Minuscules, chiffres et séparateurs . _ - uniquement';
     }
     return 'Valeur invalide';
   }

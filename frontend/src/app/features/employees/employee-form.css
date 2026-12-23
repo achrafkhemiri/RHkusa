@@ -99,3 +99,16 @@ input.ng-invalid.ng-touched, select.ng-invalid.ng-touched { border-color: var(--
 .selected-chip em { background: rgba(255, 255, 255, 0.2); border-radius: 999px; font-size: 0.68rem; font-style: normal; padding: 0.05rem 0.45rem; }
 .selected-chip button { background: rgba(255, 255, 255, 0.18); border: 0; border-radius: 50%; color: #fff; cursor: pointer; height: 1.35rem; line-height: 1; min-height: 0; padding: 0; width: 1.35rem; }
 .selected-chip button:hover { background: rgba(255, 255, 255, 0.35); }
+
+.form-section-title { border-top: 1px solid #e8ecf3; color: #5b6b86; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; margin: 0.4rem 0 -0.4rem; padding-top: 0.9rem; text-transform: uppercase; }
+
+.photo-picker { align-items: center; display: flex; gap: 1rem; }
+.photo-preview { align-items: center; background: #eef2fb; border: 1px solid #dce5fb; border-radius: 50%; color: #3b4fd0; display: flex; flex: none; font-size: 1.3rem; font-weight: 800; height: 5.5rem; justify-content: center; overflow: hidden; width: 5.5rem; }
+.photo-preview img { height: 100%; object-fit: cover; width: 100%; }
+.photo-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.photo-actions small { flex-basis: 100%; }
+.button-like { align-items: center; border-radius: 0.65rem; cursor: pointer; display: inline-flex; font-weight: 600; min-height: 2.5rem; padding: 0 1rem; }
+.profile-photo { border: 2px solid #fff; border-radius: 50%; box-shadow: 0 4px 14px rgb(17 28 50 / 14%); flex: none; height: 4rem; object-fit: cover; width: 4rem; }
+.profile-photo-empty { align-items: center; background: #eef2fb; color: #3b4fd0; display: inline-flex; font-size: 1.1rem; font-weight: 800; justify-content: center; }
+.profile-header:has(.profile-photo) { align-items: center; }
+.profile-identity { align-items: center; display: flex; gap: 1rem; min-width: 0; }

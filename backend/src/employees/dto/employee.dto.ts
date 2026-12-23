@@ -6,6 +6,7 @@ import {
   IsEmail,
   IsEnum,
   IsIn,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
@@ -27,11 +28,87 @@ export const CIN_PATTERN = /^\d{8}$/;
 /** Téléphone : chiffres uniquement, 8 à 15, avec un « + » facultatif au début. */
 export const PHONE_PATTERN = /^\+?\d{8,15}$/;
 
+export const GENDERS = ['MALE', 'FEMALE'] as const;
+export const MARITAL_STATUSES = [
+  'SINGLE',
+  'MARRIED',
+  'DIVORCED',
+  'WIDOWED',
+] as const;
+
+/** Champs facultatifs de la fiche (identité complémentaire, administratif, salaire). */
+export class EmployeeExtraFieldsDto {
+  @IsOptional()
+  @IsIn(GENDERS)
+  gender?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  birthPlace?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  nationality?: string | null;
+
+  @IsOptional()
+  @IsIn(MARITAL_STATUSES)
+  maritalStatus?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  childrenCount?: number | null;
+
+  @IsOptional()
+  @IsDateString()
+  @Matches(DATE_ONLY)
+  cinIssuedAt?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  cinIssuedPlace?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9]{5,20}$/, {
+    message: 'Le numéro de passeport contient 5 à 20 lettres ou chiffres',
+  })
+  passportNumber?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  @Matches(DATE_ONLY)
+  passportExpiresAt?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[0-9A-Za-z-]{4,20}$/, {
+    message: 'Le numéro CNSS contient 4 à 20 chiffres, lettres ou tirets',
+  })
+  cnssNumber?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{20}$/, { message: 'Le RIB contient exactement 20 chiffres' })
+  rib?: string | null;
+
+  /** Salaire mensuel brut en dinars (ex. 1850.5) : enregistré dans les réglages de paie. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0)
+  @Max(1000000)
+  monthlyGrossSalary?: number | null;
+}
+
 /**
  * Création d'une fiche employé, sur le modèle du formulaire kusa-erp.
  * Crée aussi le compte de connexion (nom d'utilisateur + rôle).
  */
-export class CreateEmployeeDto {
+export class CreateEmployeeDto extends EmployeeExtraFieldsDto {
   // ── Informations personnelles ──
   @IsString()
   @MinLength(1)
@@ -154,7 +231,7 @@ export class CreateEmployeeDto {
  * Modification : tous les champs sont facultatifs.
  * Les champs obligatoires à la création ne peuvent pas être vidés (null refusé par le service).
  */
-export class UpdateEmployeeDto {
+export class UpdateEmployeeDto extends EmployeeExtraFieldsDto {
   @IsOptional()
   @IsString()
   @Matches(/^[A-Z0-9][A-Z0-9_-]*$/)
