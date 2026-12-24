@@ -155,7 +155,8 @@
     <div class="form-grid">
       <label class="field span-2">
         <span>Nom du projet *</span>
-        <input name="name" [(ngModel)]="form.name" required minlength="2" maxlength="120" />
+        <input name="name" [(ngModel)]="form.name" (ngModelChange)="onNameChange($event)" required minlength="2" maxlength="120" [class.is-invalid]="nameTaken()" [attr.aria-invalid]="nameTaken() ? true : null" />
+        @if (nameTaken(); as message) { <small class="field-error" role="alert">{{ message }}</small> }
       </label>
       <label class="field span-2">
         <span>Description</span>
@@ -315,7 +316,7 @@
 
     <footer class="dialog-footer">
       <button class="button button-secondary" type="button" (click)="closeFormDialog()">Annuler</button>
-      <button class="button button-primary" type="submit" [disabled]="saving()">
+      <button class="button button-primary" type="submit" [disabled]="saving() || !!nameTaken()">
         {{ saving() ? 'Enregistrement…' : editingId() ? 'Enregistrer' : 'Créer le projet' }}
       </button>
     </footer>

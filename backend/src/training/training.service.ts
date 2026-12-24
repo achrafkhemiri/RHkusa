@@ -317,10 +317,7 @@ export class TrainingService {
         },
       });
     } catch (error) {
-      throw this.uniqueConflict(
-        error,
-        'A category with this name already exists',
-      );
+      throw this.uniqueConflict(error, 'Une catégorie porte déjà ce nom.');
     }
   }
 
@@ -339,10 +336,7 @@ export class TrainingService {
         },
       });
     } catch (error) {
-      throw this.uniqueConflict(
-        error,
-        'A category with this name already exists',
-      );
+      throw this.uniqueConflict(error, 'Une catégorie porte déjà ce nom.');
     }
   }
 

@@ -100,3 +100,14 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Nom déjà utilisé, signalé pendant la saisie. */
+.field-error {
+  color: var(--danger-text);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+input.is-invalid {
+  border-color: var(--danger-line);
+}

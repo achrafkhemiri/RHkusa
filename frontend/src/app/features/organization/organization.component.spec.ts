@@ -227,9 +227,23 @@ describe('OrganizationComponent', () => {
     http.expectNone(`${BASE}/branches`);
   });
 
-  it('affiche le message de l’API en cas de doublon', () => {
+  it('signale un nom déjà utilisé dès la saisie, sans appeler l’API', () => {
     component.openCreate('team', { departmentId: 'dep-rh' });
-    component.entityForm.controls.name.setValue('paie');
+    component.entityForm.controls.name.setValue('  PAIE ');
+    expect(component.nameConflict()).toBe('Une équipe porte déjà ce nom dans ce département.');
+    component.saveEntity();
+    expect(component.dialogError()).toBe('Une équipe porte déjà ce nom dans ce département.');
+    http.expectNone(`${BASE}/teams`);
+
+    // Le même nom reste libre dans un autre département.
+    component.openCreate('team', { departmentId: 'dep-it' });
+    component.entityForm.controls.name.setValue('Paie');
+    expect(component.nameConflict()).toBe('');
+  });
+
+  it('affiche le message de l’API si un doublon apparaît entre-temps', () => {
+    component.openCreate('team', { departmentId: 'dep-rh' });
+    component.entityForm.controls.name.setValue('Recrutement');
     component.saveEntity();
     http
       .expectOne(`${BASE}/teams`)

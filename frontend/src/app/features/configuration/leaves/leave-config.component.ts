@@ -138,7 +138,8 @@ import { PaginatorComponent, pager } from '../../../shared/pagination';
           </label>
           <label class="field span-2">
             <span>Date *</span>
-            <input type="date" name="date" [(ngModel)]="form.date" />
+            <input type="date" name="date" [(ngModel)]="form.date" [class.is-invalid]="holidayConflict()" [attr.aria-invalid]="holidayConflict() ? true : null" />
+            @if (holidayConflict(); as message) { <small class="field-error" role="alert">{{ message }}</small> }
           </label>
           <label class="checkbox span-2">
             <input type="checkbox" name="isRecurring" [(ngModel)]="form.isRecurring" />
@@ -147,7 +148,7 @@ import { PaginatorComponent, pager } from '../../../shared/pagination';
         </div>
         <footer class="dialog-footer">
           <button class="button button-secondary" type="button" (click)="holidayDialog.close()">Annuler</button>
-          <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Enregistrement…' : 'Enregistrer' }}</button>
+          <button class="button button-primary" type="submit" [disabled]="saving() || !!holidayConflict()">{{ saving() ? 'Enregistrement…' : 'Enregistrer' }}</button>
         </footer>
       </form>
     </dialog>
@@ -221,6 +222,23 @@ export class LeaveConfigComponent implements OnInit {
     this.showDialog();
   }
 
+  /**
+   * Jour déjà férié (même règle que le serveur) : un jour annuel se compare aux autres jours
+   * annuels ; une date ponctuelle, à toutes les dates et aux jours annuels du même jour.
+   */
+  holidayConflict(): string {
+    const date = this.form.date;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
+    const dayMonth = date.slice(5, 10);
+    const clash = this.holidays().find((other) => {
+      if (other.id === this.editingId()) return false;
+      const otherDate = other.date.slice(0, 10);
+      if (this.form.isRecurring) return other.isRecurring && otherDate.slice(5, 10) === dayMonth;
+      return other.isRecurring ? otherDate.slice(5, 10) === dayMonth : otherDate === date;
+    });
+    return clash ? `Ce jour est déjà férié : « ${clash.name} ».` : '';
+  }
+
   saveHoliday(dialog: HTMLDialogElement): void {
     const payload: HolidayPayload = {
       name: this.form.name.trim(),
@@ -229,6 +247,11 @@ export class LeaveConfigComponent implements OnInit {
     };
     if (payload.name.length < 2 || !payload.date) {
       this.dialogError.set('Saisissez le nom et la date du jour férié.');
+      return;
+    }
+    const conflict = this.holidayConflict();
+    if (conflict) {
+      this.dialogError.set(conflict);
       return;
     }
     const id = this.editingId();

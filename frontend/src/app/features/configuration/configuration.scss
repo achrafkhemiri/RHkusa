@@ -72,6 +72,29 @@
   flex: 1 1 12rem;
 }
 
+/* Doublon signalé dès la saisie (même règle que le serveur). */
+.field-error {
+  color: var(--danger-text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.field-error.form-line {
+  flex-basis: 100%;
+  margin-top: -0.3rem;
+}
+
+.field-error:not(.form-line) {
+  display: block;
+  margin-top: 0.25rem;
+}
+
+input.is-invalid,
+.edit-input.is-invalid {
+  border-color: var(--danger-line);
+}
+
 .inline-form .checkbox {
   min-height: 2.6rem;
 }

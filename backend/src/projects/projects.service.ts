@@ -162,6 +162,17 @@ export class ProjectsService {
    * Choices for the project form: companies, their organization, and active
    * employees with their assignment so the form only proposes those in scope.
    */
+  /** Le nom est unique (index Prisma) : signalé dès la saisie plutôt qu'à l'enregistrement. */
+  async nameAvailability(rawName: string, excludeId?: string) {
+    const name = rawName.trim();
+    if (!name) return { name, available: true };
+    const existing = await this.prisma.project.findFirst({
+      where: { name, ...(excludeId ? { NOT: { id: excludeId } } : {}) },
+      select: { id: true },
+    });
+    return { name, available: !existing };
+  }
+
   async options() {
     const [companies, employees, branches, departments, teams, qualifications] =
       await Promise.all([
@@ -671,7 +682,7 @@ export class ProjectsService {
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === 'P2002'
     ) {
-      return new ConflictException('A project with this name already exists');
+      return new ConflictException('Un projet porte déjà ce nom.');
     }
     return error;
   }

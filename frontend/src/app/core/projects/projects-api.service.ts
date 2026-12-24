@@ -254,6 +254,13 @@ export class ProjectsApiService {
     return this.http.get<ProjectOptions>(`${this.baseUrl}/options`);
   }
 
+  /** Le nom d'un projet est unique : vérifié pendant la saisie. */
+  nameAvailability(name: string, excludeId?: string | null): Observable<{ name: string; available: boolean }> {
+    let params = new HttpParams().set('name', name);
+    if (excludeId) params = params.set('excludeId', excludeId);
+    return this.http.get<{ name: string; available: boolean }>(`${this.baseUrl}/name-availability`, { params });
+  }
+
   create(payload: ProjectPayload): Observable<Project> {
     return this.http.post<Project>(this.baseUrl, payload);
   }

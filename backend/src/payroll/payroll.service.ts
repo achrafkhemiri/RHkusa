@@ -101,7 +101,7 @@ export class PayrollService {
     } catch (error) {
       if (this.isUniqueViolation(error)) {
         throw new ConflictException(
-          'A salary setting already exists for this employee and effective date',
+          'Un salaire est déjà enregistré pour cet employé à cette date d’effet.',
         );
       }
       throw error;

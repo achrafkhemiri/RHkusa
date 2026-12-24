@@ -18,6 +18,7 @@ import {
   ArchiveProjectDto,
   CreateProjectDto,
   ListProjectsQueryDto,
+  ProjectNameAvailabilityQueryDto,
   UpdateProjectDto,
 } from './dto/project.dto';
 import { ProjectsService } from './projects.service';
@@ -46,6 +47,12 @@ export class ProjectsController {
   @RequirePermissions('project.read')
   options() {
     return this.projectsService.options();
+  }
+
+  @Get('name-availability')
+  @RequirePermissions('project.manage')
+  nameAvailability(@Query() query: ProjectNameAvailabilityQueryDto) {
+    return this.projectsService.nameAvailability(query.name, query.excludeId);
   }
 
   @Get(':id')

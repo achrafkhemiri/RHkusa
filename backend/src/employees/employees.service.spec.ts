@@ -308,6 +308,51 @@ describe('EmployeesService', () => {
       expect(prismaMock.$transaction).not.toHaveBeenCalled();
     });
 
+    it('reports every identifier already used, before the employee is saved', async () => {
+      prismaMock.employee.findFirst.mockImplementation(
+        ({ where }: { where: { cin?: string; phone?: string } }) =>
+          Promise.resolve(where.cin || where.phone ? { id: 'other' } : null),
+      );
+
+      const result = await service.identityAvailability({
+        cin: ' 12345678 ',
+        email: 'Free@Example.com',
+        phone: '22333444',
+      });
+
+      expect(result.conflicts).toEqual({
+        cin: 'Ce CIN est déjà utilisé',
+        phone: 'Ce numéro de téléphone est déjà utilisé',
+      });
+      expect(prismaMock.employee.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { cin: '12345678' } }),
+      );
+      expect(prismaMock.user.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { email: 'free@example.com' } }),
+      );
+    });
+
+    it('ignores the values of the employee being edited', async () => {
+      prismaMock.employee.findUnique.mockResolvedValue({ userId: 'user-1' });
+
+      await service.identityAvailability({
+        cin: '12345678',
+        username: 'ben.salah',
+        employeeId: 'emp-1',
+      });
+
+      expect(prismaMock.employee.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { cin: '12345678', NOT: { id: 'emp-1' } },
+        }),
+      );
+      expect(prismaMock.user.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { username: 'ben.salah', NOT: { id: 'user-1' } },
+        }),
+      );
+    });
+
     it('refuses an email that already belongs to an account', async () => {
       prismaMock.user.findFirst.mockImplementation(
         ({ where }: { where: { email?: string } }) =>

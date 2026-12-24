@@ -26,6 +26,7 @@ import {
   catchError,
   debounceTime,
   distinctUntilChanged,
+  finalize,
   forkJoin,
   map,
   merge,
@@ -47,6 +48,7 @@ import {
   EmployeeUpdatePayload,
   EmploymentContract,
   EmploymentContractStatus,
+  IdentityField,
   ReferenceKind,
   ReferenceValue,
   SavedEmployee,
@@ -54,6 +56,8 @@ import {
 
 /** Âge accepté à l'embauche (mêmes bornes que kusa-erp et que le backend). */
 const MIN_AGE = 18;
+/** Identifiants uniques vérifiés par le serveur dès l'étape « Identité », dans l'ordre du formulaire. */
+const IDENTITY_FIELDS: readonly IdentityField[] = ['username', 'cin', 'email', 'phone'];
 const MAX_AGE = 70;
 /** Même règle que le backend (src/common/username.ts). */
 const USERNAME_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
@@ -269,6 +273,7 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
 }
 
 
+import { findDuplicate, sameText } from '../../shared/duplicates';
 import { PaginatorComponent, pager } from '../../shared/pagination';
 
 @Component({
@@ -482,7 +487,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     <p class="form-section-title field-wide">Pièces d’identité</p>
                     <div class="field">
                       <label for="employee-cin">CIN <span class="required">*</span></label>
-                      <input id="employee-cin" formControlName="cin" inputmode="numeric" maxlength="8" placeholder="00000000" />
+                      <input id="employee-cin" formControlName="cin" inputmode="numeric" maxlength="8" placeholder="00000000" (blur)="checkIdentityField('cin')" />
                       @if (fieldError('cin'); as message) { <small class="field-error">{{ message }}</small> }
                     </div>
                     <div class="field">
@@ -512,12 +517,12 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     </div>
                     <div class="field">
                       <label for="employee-email">E-mail <span class="required">*</span></label>
-                      <input id="employee-email" type="email" formControlName="email" autocomplete="email" placeholder="exemple@domaine.com" />
+                      <input id="employee-email" type="email" formControlName="email" autocomplete="email" placeholder="exemple@domaine.com" (blur)="checkIdentityField('email')" />
                       @if (fieldError('email'); as message) { <small class="field-error">{{ message }}</small> }
                     </div>
                     <div class="field">
                       <label for="employee-phone">Téléphone <span class="required">*</span></label>
-                      <input id="employee-phone" type="tel" formControlName="phone" autocomplete="tel" placeholder="+216 XX XXX XXX" />
+                      <input id="employee-phone" type="tel" formControlName="phone" autocomplete="tel" placeholder="+216 XX XXX XXX" (blur)="checkIdentityField('phone')" />
                       @if (fieldError('phone'); as message) { <small class="field-error">{{ message }}</small> }
                     </div>
                   </div>
@@ -787,7 +792,11 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     <button type="button" class="primary-small" (click)="saveNewValue()" [disabled]="newValueLabel().trim().length < 2 || savingValue()">Ajouter</button>
                     <button type="button" class="secondary" (click)="cancelAddingValue()">Annuler</button>
                   </div>
-                  @if (addValueError()) { <small class="field-error">{{ addValueError() }}</small> }
+                  @if (addValueError()) {
+                    <small class="field-error">{{ addValueError() }}</small>
+                  } @else if (duplicateValue(); as existing) {
+                    <small class="field-hint" role="status">« {{ existing.label }} » existe déjà dans cette liste : « Ajouter » la sélectionnera.</small>
+                  }
                 </div>
               }
             </div>
@@ -799,8 +808,10 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
             <div class="wizard-actions">
               <button class="wizard-button wizard-cancel" type="button" (click)="closeEmployeeDialog()">Annuler</button>
               <button class="wizard-button wizard-previous" type="button" (click)="previousStep()" [disabled]="currentStep() === 0 || saving()">Précédent</button>
-              <button class="wizard-button wizard-next" type="submit" [disabled]="saving()">
-                @if (!isLastStep()) {
+              <button class="wizard-button wizard-next" type="submit" [disabled]="saving() || identityChecking()">
+                @if (identityChecking()) {
+                  Vérification…
+                } @else if (!isLastStep()) {
                   Suivant
                 } @else if (saving()) {
                   Enregistrement…
@@ -1768,6 +1779,8 @@ export class EmployeesComponent implements OnInit {
   readonly createdAccount = signal<(CreatedAccount & { fullName: string }) | null>(null);
   readonly passwordCopied = signal(false);
   readonly usernameState = signal<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
+  /** Vérification serveur des identifiants uniques en cours (bouton « Suivant » de l'étape Identité). */
+  readonly identityChecking = signal(false);
   readonly addingValue = signal<{ kind: ReferenceKind; control: ReferenceControl } | null>(null);
   readonly newValueLabel = signal('');
   readonly addValueError = signal('');
@@ -2212,7 +2225,12 @@ export class EmployeesComponent implements OnInit {
       this.formError.set(message);
       return;
     }
-    this.showStep(Math.min(index + 1, this.formSteps.length - 1));
+    const target = Math.min(index + 1, this.formSteps.length - 1);
+    if (index === 0) {
+      this.verifyIdentity(() => this.showStep(target));
+      return;
+    }
+    this.showStep(target);
   }
 
   previousStep(): void {
@@ -2221,16 +2239,98 @@ export class EmployeesComponent implements OnInit {
 
   /** Clic sur une étape : retour libre ; pour avancer, les étapes intermédiaires doivent être valides. */
   goToStep(target: number): void {
+    let destination = target;
+    let message = '';
     for (let index = this.currentStep(); index < target; index++) {
-      const message = this.stepError(index);
+      message = this.stepError(index);
       if (message) {
-        this.showStep(index);
-        this.markStepTouched(index);
-        this.formError.set(message);
-        return;
+        destination = index;
+        break;
       }
     }
-    this.showStep(target);
+    const show = () => {
+      this.showStep(destination);
+      if (message) {
+        this.markStepTouched(destination);
+        this.formError.set(message);
+      }
+    };
+    // Quitter l'étape « Identité » suppose des identifiants encore libres.
+    if (this.currentStep() === 0 && destination > 0) {
+      this.verifyIdentity(show);
+      return;
+    }
+    show();
+  }
+
+  // ─── Identifiants uniques (CIN, e-mail, téléphone, nom d'utilisateur) ───────
+
+  /** Sortie d'un champ unique : signale tout de suite une valeur déjà utilisée. */
+  checkIdentityField(field: IdentityField): void {
+    const control = this.employeeForm.controls[field];
+    const value = control.value.trim();
+    if (!value || control.invalid || !this.isManager()) return;
+    this.api
+      .identityAvailability({ [field]: value }, this.editingEmployeeId())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ conflicts }) => {
+          // La réponse ne vaut que pour la valeur vérifiée : l'utilisateur a pu la modifier entre-temps.
+          if (control.value.trim() === value) this.applyIdentityConflicts(conflicts);
+        },
+        error: () => undefined, // Le serveur revérifie de toute façon à l'enregistrement.
+      });
+  }
+
+  /** Avant de quitter l'étape « Identité » : aucune valeur unique ne doit déjà être utilisée. */
+  private verifyIdentity(next: () => void): void {
+    const values: Partial<Record<IdentityField, string>> = {};
+    for (const field of IDENTITY_FIELDS) {
+      const value = this.employeeForm.controls[field].value.trim();
+      if (value) values[field] = value;
+    }
+    if (!Object.keys(values).length) {
+      next();
+      return;
+    }
+    this.identityChecking.set(true);
+    this.api
+      .identityAvailability(values, this.editingEmployeeId())
+      .pipe(
+        finalize(() => this.identityChecking.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: ({ conflicts }) => {
+          const messages = this.applyIdentityConflicts(conflicts);
+          if (!messages.length) {
+            next();
+            return;
+          }
+          this.formError.set(
+            messages.length === 1
+              ? `${messages[0]} : corrigez-le avant de continuer.`
+              : 'Plusieurs informations sont déjà utilisées par une autre fiche : corrigez les champs signalés en rouge.',
+          );
+        },
+        // Serveur injoignable : on laisse avancer, la création revérifiera ces valeurs.
+        error: () => next(),
+      });
+  }
+
+  /** Marque en rouge les champs déjà utilisés ; renvoie leurs messages dans l'ordre du formulaire. */
+  private applyIdentityConflicts(conflicts: Partial<Record<IdentityField, string>>): string[] {
+    const messages: string[] = [];
+    for (const field of IDENTITY_FIELDS) {
+      const message = conflicts[field];
+      if (!message) continue;
+      const control = this.employeeForm.controls[field];
+      control.setErrors({ ...control.errors, taken: message });
+      control.markAsTouched();
+      if (field === 'username') this.usernameState.set('taken');
+      messages.push(message);
+    }
+    return messages;
   }
 
   /** Premier problème d'une étape, ou chaîne vide si elle est valide. */
@@ -2509,11 +2609,30 @@ export class EmployeesComponent implements OnInit {
     this.addValueError.set('');
   }
 
+  /** Valeur déjà présente dans la liste en cours d'ajout (le serveur compare sans la casse). */
+  duplicateValue(): (ReferenceValue & { skillDomainId?: string | null }) | undefined {
+    const adding = this.addingValue();
+    if (!adding) return undefined;
+    const list: readonly (ReferenceValue & { skillDomainId?: string | null })[] = this.referenceData()[adding.kind];
+    return findDuplicate(list, this.newValueLabel(), (item) => item.label, null, sameText);
+  }
+
   saveNewValue(): void {
     const adding = this.addingValue();
     const label = this.newValueLabel().trim();
     if (!adding || label.length < 2 || this.savingValue()) return;
     const domainId = this.employeeForm.controls.skillDomainId.value;
+    // Valeur déjà connue : on la sélectionne au lieu d'essuyer un refus « existe déjà ».
+    const existing = this.duplicateValue();
+    if (existing) {
+      if (adding.kind === 'skillCategories' && existing.skillDomainId && existing.skillDomainId !== domainId) {
+        this.addValueError.set(`« ${existing.label} » existe déjà dans un autre domaine.`);
+        return;
+      }
+      this.selectAddedValue(adding.control, existing.id);
+      this.cancelAddingValue();
+      return;
+    }
     this.savingValue.set(true);
     this.addValueError.set('');
     const roleId = adding.kind === 'qualifications' ? this.employeeForm.controls.roleId.value || undefined : undefined;
@@ -2526,15 +2645,7 @@ export class EmployeesComponent implements OnInit {
             ...data,
             [adding.kind]: [...data[adding.kind], created],
           }));
-          if (adding.control === 'skillCategoryIds') {
-            const current = this.employeeForm.controls.skillCategoryIds.value;
-            this.employeeForm.controls.skillCategoryIds.setValue([...current, created.id]);
-          } else {
-            this.employeeForm.controls[adding.control].setValue(created.id);
-            if (adding.control === 'skillDomainId') {
-              this.onDomainChange();
-            }
-          }
+          this.selectAddedValue(adding.control, created.id);
           this.cancelAddingValue();
         },
         error: (error: unknown) => {
@@ -2542,6 +2653,19 @@ export class EmployeesComponent implements OnInit {
           this.addValueError.set(apiErrorMessage(error, 'La valeur n’a pas pu être ajoutée.'));
         },
       });
+  }
+
+  /** Coche (liste multiple) ou sélectionne la valeur ajoutée ou retrouvée. */
+  private selectAddedValue(control: ReferenceControl, id: string): void {
+    if (control === 'skillCategoryIds') {
+      const current = this.employeeForm.controls.skillCategoryIds.value;
+      this.employeeForm.controls.skillCategoryIds.setValue([...new Set([...current, id])]);
+      return;
+    }
+    this.employeeForm.controls[control].setValue(id);
+    if (control === 'skillDomainId') {
+      this.onDomainChange();
+    }
   }
 
   // ─── Affichage ─────────────────────────────────────────────────────────────
@@ -2558,6 +2682,7 @@ export class EmployeesComponent implements OnInit {
       return '';
     }
     const errors = control.errors ?? {};
+    if (typeof errors['taken'] === 'string') return errors['taken'];
     if (errors['required']) return 'Ce champ est obligatoire';
     if (errors['email']) return 'Adresse e-mail invalide';
     if (errors['age']) return `L’employé doit avoir entre ${MIN_AGE} et ${MAX_AGE} ans`;

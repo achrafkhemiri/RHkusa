@@ -167,6 +167,18 @@ export class ArchiveProjectDto {
   reason!: string;
 }
 
+/** Nom de projet déjà pris ? Vérifié pendant la saisie, avant l'enregistrement. */
+export class ProjectNameAvailabilityQueryDto {
+  @IsString()
+  @MaxLength(120)
+  name!: string;
+
+  /** Projet en cours de modification : son propre nom reste disponible. */
+  @IsOptional()
+  @IsUUID()
+  excludeId?: string;
+}
+
 export class ListProjectsQueryDto {
   @IsOptional()
   @IsString()

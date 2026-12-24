@@ -20,6 +20,7 @@ import {
  * archives filtrables (motif, commentaire, restauration) et gestion des catégories.
  * La création et la modification se font sur la page /training/course/….
  */
+import { findDuplicate } from '../../../shared/duplicates';
 import { PaginatorComponent, pager } from '../../../shared/pagination';
 import { AuthService } from '../../../core/auth/auth.service';
 
@@ -333,10 +334,27 @@ export class TrainingCoursesComponent implements OnInit {
     this.categoryDraft = { name: '', description: '' };
   }
 
+  /** Nom déjà porté par une autre catégorie (même règle que le serveur : nom exact). */
+  categoryConflict(): string {
+    const clash = findDuplicate(
+      this.options()?.categories ?? [],
+      this.categoryDraft.name,
+      (item) => item.name,
+      this.editingCategory?.id,
+      (a, b) => a.trim() === b.trim(),
+    );
+    return clash ? 'Une catégorie porte déjà ce nom.' : '';
+  }
+
   saveCategory(): void {
     const name = this.categoryDraft.name.trim();
     if (name.length < 2) {
       this.dialogError.set('Le nom de la catégorie doit contenir au moins 2 caractères.');
+      return;
+    }
+    const conflict = this.categoryConflict();
+    if (conflict) {
+      this.dialogError.set(conflict);
       return;
     }
     const payload = {

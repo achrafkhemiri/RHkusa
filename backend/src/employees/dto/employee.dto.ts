@@ -447,6 +447,34 @@ export class UsernameAvailabilityQueryDto {
   employeeId?: string;
 }
 
+/** Vérification anticipée des identifiants uniques (assistant de création / modification). */
+export class IdentityAvailabilityQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(254)
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  cin?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(USERNAME_MAX_LENGTH)
+  username?: string;
+
+  /** Fiche en cours de modification : ses propres valeurs restent « disponibles ». */
+  @IsOptional()
+  @IsUUID('4')
+  employeeId?: string;
+}
+
 export class CreateEmploymentContractDto {
   // Référence attribuée automatiquement par le serveur (CTR-0001…).
 

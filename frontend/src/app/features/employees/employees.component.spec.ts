@@ -99,6 +99,13 @@ describe('EmployeesComponent — formulaire employé', () => {
     });
   }
 
+  /** Réponse du serveur à la vérification des identifiants uniques (étape « Identité »). */
+  function answerIdentity(conflicts: Record<string, string> = {}): void {
+    http
+      .expectOne((req) => req.url === `${API_URL}/employees/identity-availability`)
+      .flush({ conflicts });
+  }
+
   async function render(): Promise<HTMLElement> {
     fixture.detectChanges();
     await fixture.whenStable();
@@ -123,6 +130,7 @@ describe('EmployeesComponent — formulaire employé', () => {
     const labels: string[] = [...labelsOf(form)];
     for (let step = 1; step < 4; step++) {
       component.nextStep();
+      if (step === 1) answerIdentity();
       form = await render();
       labels.push(...labelsOf(form));
     }
@@ -185,10 +193,46 @@ describe('EmployeesComponent — formulaire employé', () => {
   it('« Suivant » passe à l’étape suivante quand elle est valide, « Précédent » revient', () => {
     fillValidForm();
     component.nextStep();
+    answerIdentity();
     expect(component.currentStep()).toBe(1);
     expect(component.formError()).toBe('');
     component.previousStep();
     expect(component.currentStep()).toBe(0);
+  });
+
+  it('« Suivant » vérifie dès l’étape Identité qu’un CIN n’est pas déjà utilisé', () => {
+    fillValidForm();
+    component.nextStep();
+    const request = http.expectOne(
+      (req) => req.url === `${API_URL}/employees/identity-availability`,
+    );
+    expect(request.request.params.get('cin')).toBe('12345678');
+    expect(request.request.params.get('username')).toBe('bensalah.eloise');
+    expect(component.identityChecking()).toBeTrue();
+    request.flush({ conflicts: { cin: 'Ce CIN est déjà utilisé' } });
+
+    expect(component.currentStep()).toBe(0);
+    expect(component.identityChecking()).toBeFalse();
+    expect(component.fieldError('cin')).toBe('Ce CIN est déjà utilisé');
+    expect(component.formError()).toContain('Ce CIN est déjà utilisé');
+
+    // Une fois le CIN corrigé, l'erreur disparaît et l'étape suivante s'ouvre.
+    component.employeeForm.controls.cin.setValue('87654321');
+    expect(component.fieldError('cin')).toBe('');
+    component.nextStep();
+    answerIdentity();
+    expect(component.currentStep()).toBe(1);
+  });
+
+  it('signale un e-mail déjà utilisé dès la sortie du champ', () => {
+    component.employeeForm.controls.email.setValue('eloise@example.com');
+    component.checkIdentityField('email');
+    const request = http.expectOne(
+      (req) => req.url === `${API_URL}/employees/identity-availability`,
+    );
+    expect(request.request.params.keys()).toEqual(['email']);
+    request.flush({ conflicts: { email: 'Cet e-mail est déjà utilisé' } });
+    expect(component.fieldError('email')).toBe('Cet e-mail est déjà utilisé');
   });
 
   it('cliquer sur une étape plus loin s’arrête à la première étape incomplète', () => {
@@ -204,6 +248,7 @@ describe('EmployeesComponent — formulaire employé', () => {
       roleId: 'role-employee',
     });
     component.goToStep(3);
+    answerIdentity();
     expect(component.currentStep()).toBe(2);
     expect(component.fieldError('experienceId')).toBe('Ce champ est obligatoire');
   });
@@ -212,6 +257,7 @@ describe('EmployeesComponent — formulaire employé', () => {
     fillValidForm();
     component.employeeForm.controls.contractTypeId.setValue('');
     component.goToStep(3);
+    answerIdentity();
     expect(component.currentStep()).toBe(2);
     component.currentStep.set(3);
     component.saveEmployee();

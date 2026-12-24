@@ -351,7 +351,8 @@
       <p class="form-section">{{ editingCategory ? 'Modifier « ' + editingCategory.name + ' »' : 'Nouvelle catégorie' }}</p>
       <label class="field">
         <span>Nom *</span>
-        <input name="categoryName" [(ngModel)]="categoryDraft.name" maxlength="80" required />
+        <input name="categoryName" [(ngModel)]="categoryDraft.name" maxlength="80" required [class.is-invalid]="categoryConflict()" [attr.aria-invalid]="categoryConflict() ? true : null" />
+        @if (categoryConflict(); as message) { <small class="field-error" role="alert">{{ message }}</small> }
       </label>
       <label class="field">
         <span>Description</span>
@@ -361,7 +362,7 @@
         @if (editingCategory) {
           <button class="button button-secondary" type="button" (click)="resetCategoryDraft()">Annuler la modification</button>
         }
-        <button class="button button-primary" type="submit" [disabled]="saving()">{{ editingCategory ? 'Enregistrer' : 'Ajouter' }}</button>
+        <button class="button button-primary" type="submit" [disabled]="saving() || !!categoryConflict()">{{ editingCategory ? 'Enregistrer' : 'Ajouter' }}</button>
       </footer>
     </form>
   </div>

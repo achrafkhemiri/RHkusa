@@ -11,6 +11,7 @@ import {
 import { RolesApiService } from '../../../core/roles/roles-api.service';
 
 /** « Données de référence » : les listes déroulantes du dossier employé. */
+import { findDuplicate, sameText } from '../../../shared/duplicates';
 import { PaginatorComponent, pager } from '../../../shared/pagination';
 
 @Component({
@@ -53,7 +54,7 @@ import { PaginatorComponent, pager } from '../../../shared/pagination';
         <form class="inline-form" (ngSubmit)="add()">
           <label class="field">
             <span>Nouvelle valeur</span>
-            <input name="label" [(ngModel)]="newLabel" maxlength="120" placeholder="Libellé" />
+            <input name="label" [(ngModel)]="newLabel" maxlength="120" placeholder="Libellé" [class.is-invalid]="labelConflict(newLabel)" [attr.aria-invalid]="labelConflict(newLabel) ? true : null" />
           </label>
           @if (kind() === 'skillCategories') {
             <label class="field">
@@ -77,7 +78,8 @@ import { PaginatorComponent, pager } from '../../../shared/pagination';
               </select>
             </label>
           }
-          <button class="button button-primary" type="submit" [disabled]="saving()">Ajouter</button>
+          <button class="button button-primary" type="submit" [disabled]="saving() || !!labelConflict(newLabel)">Ajouter</button>
+          @if (labelConflict(newLabel); as message) { <p class="field-error form-line" role="alert">{{ message }}</p> }
         </form>
 
         @if (loading()) {
@@ -100,7 +102,8 @@ import { PaginatorComponent, pager } from '../../../shared/pagination';
                   <tr [class.is-inactive]="!item.isActive">
                     <td>
                       @if (editingId() === item.id) {
-                        <input class="edit-input" [(ngModel)]="editLabel" [ngModelOptions]="{ standalone: true }" maxlength="120" (keydown.enter)="saveEdit(item)" (keydown.escape)="editingId.set(null)" [attr.aria-label]="'Nouveau libellé pour ' + item.label" />
+                        <input class="edit-input" [(ngModel)]="editLabel" [ngModelOptions]="{ standalone: true }" maxlength="120" (keydown.enter)="saveEdit(item)" (keydown.escape)="editingId.set(null)" [attr.aria-label]="'Nouveau libellé pour ' + item.label" [class.is-invalid]="labelConflict(editLabel, item.id)" />
+                        @if (labelConflict(editLabel, item.id); as message) { <small class="field-error" role="alert">{{ message }}</small> }
                       } @else {
                         <strong>{{ item.label }}</strong>
                       }
@@ -130,7 +133,7 @@ import { PaginatorComponent, pager } from '../../../shared/pagination';
                     <td class="actions-col">
                       <div class="row-actions">
                         @if (editingId() === item.id) {
-                          <button class="action-icon is-success" type="button" (click)="saveEdit(item)" [disabled]="saving()" aria-label="Enregistrer le nouveau nom" title="Enregistrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></button>
+                          <button class="action-icon is-success" type="button" (click)="saveEdit(item)" [disabled]="saving() || !!labelConflict(editLabel, item.id)" aria-label="Enregistrer le nouveau nom" title="Enregistrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></button>
                           <button class="action-icon" type="button" (click)="editingId.set(null)" aria-label="Annuler la modification" title="Annuler"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" /></svg></button>
                         } @else {
                           <button class="action-icon" type="button" (click)="startEdit(item)" [attr.aria-label]="'Renommer ' + item.label" title="Renommer">
@@ -227,6 +230,13 @@ export class ReferenceDataComponent implements OnInit {
     }
   }
 
+  /** Libellé déjà présent dans la liste (le serveur compare sans tenir compte de la casse). */
+  labelConflict(label: string, exceptId?: string): string {
+    const clash = findDuplicate(this.items(), label, (item) => item.label, exceptId, sameText);
+    if (!clash) return '';
+    return `« ${clash.label} » existe déjà dans cette liste${clash.isActive ? '' : ' (désactivée : réactivez-la plutôt)'}.`;
+  }
+
   domainName(id?: string | null): string {
     return this.domains().find((domain) => domain.id === id)?.label ?? '—';
   }
@@ -235,6 +245,11 @@ export class ReferenceDataComponent implements OnInit {
     const label = this.newLabel.trim();
     if (label.length < 2) {
       this.error.set('Le libellé doit contenir au moins 2 caractères.');
+      return;
+    }
+    const conflict = this.labelConflict(label);
+    if (conflict) {
+      this.error.set(conflict);
       return;
     }
     if (this.kind() === 'skillCategories' && !this.newDomainId) {
@@ -275,6 +290,11 @@ export class ReferenceDataComponent implements OnInit {
     }
     if (label === item.label) {
       this.editingId.set(null);
+      return;
+    }
+    const conflict = this.labelConflict(label, item.id);
+    if (conflict) {
+      this.error.set(conflict);
       return;
     }
     this.run(this.api.updateReference(this.kind(), item.id, { label }), 'Le libellé a été modifié.', () =>

@@ -419,3 +419,9 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Catégorie déjà existante : elle sera sélectionnée au lieu d’être recréée. */
+.field-hint {
+  color: var(--text-3);
+  font-size: 0.76rem;
+}

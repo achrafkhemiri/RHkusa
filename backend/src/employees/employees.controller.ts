@@ -31,6 +31,7 @@ import {
   ReferenceKind,
   UpdateEmployeeDto,
   UpdateEmploymentContractDto,
+  IdentityAvailabilityQueryDto,
   UsernameAvailabilityQueryDto,
   UsernameSuggestionQueryDto,
 } from './dto/employee.dto';
@@ -110,6 +111,13 @@ export class EmployeesController {
       query.username,
       query.employeeId,
     );
+  }
+
+  /** CIN, e-mail, téléphone et nom d'utilisateur déjà utilisés : vérifiés dès l'étape « Identité ». */
+  @Get('identity-availability')
+  @RequirePermissions('employee.manage')
+  identityAvailability(@Query() query: IdentityAvailabilityQueryDto) {
+    return this.employeesService.identityAvailability(query);
   }
 
   @Get(':employeeId')

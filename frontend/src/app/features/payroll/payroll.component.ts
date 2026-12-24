@@ -1,4 +1,5 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { forkJoin, Observable } from 'rxjs';
@@ -73,10 +74,11 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
             />
 
             <label for="salary-effective">Applicable à partir de</label>
-            <input id="salary-effective" type="date" formControlName="effectiveFrom" />
+            <input id="salary-effective" type="date" formControlName="effectiveFrom" [class.is-invalid]="salaryConflict()" [attr.aria-invalid]="salaryConflict() ? true : null" />
+            @if (salaryConflict(); as message) { <p class="field-error form-actions" role="alert">{{ message }}</p> }
 
             <div class="form-actions">
-              <button type="submit" [disabled]="salaryForm.invalid || saving()">
+              <button type="submit" [disabled]="salaryForm.invalid || saving() || !!salaryConflict()">
                 Enregistrer le salaire
               </button>
             </div>
@@ -125,9 +127,10 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
           </select>
           <label for="period-year">Année</label>
           <input id="period-year" type="number" min="2000" max="2100" formControlName="year" />
-          <button type="submit" [disabled]="periodForm.invalid || saving()">
+          <button type="submit" [disabled]="periodForm.invalid || saving() || !!periodConflict()">
             Créer la période
           </button>
+          @if (periodConflict(); as message) { <p class="field-error period-error" role="alert">{{ message }}</p> }
         </form>
 
         @if (periods().length === 0) {
@@ -393,6 +396,19 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
     .form-actions {
       grid-column: 2;
     }
+    /* Doublon signalé dès la saisie (un salaire par date d'effet, une période par mois). */
+    .field-error {
+      color: var(--danger-text);
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin: 0;
+    }
+    .period-error {
+      grid-column: 1 / -1;
+    }
+    input.is-invalid {
+      border-color: var(--danger-line);
+    }
     .period-list {
       display: flex;
       flex-wrap: wrap;
@@ -529,6 +545,22 @@ export class PayrollComponent implements OnInit {
     }),
   });
 
+  private readonly salaryValue = toSignal(this.salaryForm.valueChanges, {
+    initialValue: this.salaryForm.getRawValue(),
+  });
+
+  /** Un seul salaire par employé et par date d'effet (contrainte du serveur). */
+  readonly salaryConflict = computed(() => {
+    const { employeeId, effectiveFrom } = this.salaryValue();
+    if (!employeeId || !effectiveFrom) return '';
+    const clash = this.salarySettings().find(
+      (setting) => setting.employeeId === employeeId && setting.effectiveFrom.slice(0, 10) === effectiveFrom,
+    );
+    return clash
+      ? `Un salaire est déjà enregistré pour cet employé à partir du ${this.displayDate(clash.effectiveFrom)}.`
+      : '';
+  });
+
   readonly periodForm = new FormGroup({
     month: new FormControl(new Date().getMonth() + 1, {
       nonNullable: true,
@@ -538,6 +570,18 @@ export class PayrollComponent implements OnInit {
       nonNullable: true,
       validators: [Validators.required, Validators.min(2000), Validators.max(2100)],
     }),
+  });
+
+  private readonly periodValue = toSignal(this.periodForm.valueChanges, {
+    initialValue: this.periodForm.getRawValue(),
+  });
+
+  /** Une seule période par mois (contrainte du serveur). */
+  readonly periodConflict = computed(() => {
+    const { year, month } = this.periodValue();
+    if (!year || !month) return '';
+    const clash = this.periods().some((period) => period.year === year && period.month === month);
+    return clash ? `La période ${this.monthLabel(year, month)} existe déjà.` : '';
   });
 
   readonly itemForm = new FormGroup({

@@ -233,6 +233,8 @@ td { color: var(--text-2); font-size: 0.83rem; }
 .field label { color: var(--text-2); font-size: 0.78rem; font-weight: 680; }
 .field label span { color: var(--text-4); font-weight: 500; }
 .field-hint { color: var(--text-4); font-size: 0.74rem; }
+.field-error { color: var(--danger-text); font-size: 0.74rem; font-weight: 600; }
+.field-control.is-invalid { border-color: var(--danger-line); }
 .field-control {
   background: var(--surface); border: 1px solid var(--line); border-radius: 0.62rem; color: var(--text); font: inherit; font-size: 0.85rem;
   min-height: 2.6rem; min-width: 0; padding: 0.55rem 0.72rem; width: 100%;

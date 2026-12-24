@@ -355,6 +355,9 @@
       <label class="field">
         <span>Nom *</span>
         <input name="newCategoryName" [(ngModel)]="categoryDraft.name" maxlength="80" required />
+        @if (existingCategory(); as existing) {
+          <small class="field-hint" role="status">« {{ existing.name }} » existe déjà{{ existing.isActive ? '' : ' (désactivée)' }} : elle sera simplement sélectionnée.</small>
+        }
       </label>
       <label class="field">
         <span>Description</span>
@@ -363,7 +366,7 @@
     </div>
     <footer class="dialog-footer">
       <button class="button button-secondary" type="button" (click)="closeCategory()">Annuler</button>
-      <button class="button button-primary" type="submit">Créer et sélectionner</button>
+      <button class="button button-primary" type="submit">{{ existingCategory() ? 'Sélectionner' : 'Créer et sélectionner' }}</button>
     </footer>
   </form>
 </dialog>

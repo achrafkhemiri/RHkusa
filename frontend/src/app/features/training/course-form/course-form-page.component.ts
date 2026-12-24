@@ -16,6 +16,7 @@ import {
   youtubeVideoId,
 } from '../../../core/training/training-api.service';
 import { AuthService } from '../../../core/auth/auth.service';
+import { findDuplicate } from '../../../shared/duplicates';
 
 interface AudienceRow {
   scope: CourseAudienceScope;
@@ -260,10 +261,21 @@ export class CourseFormPageComponent implements OnInit {
     this.categoryDialog()?.nativeElement.close();
   }
 
+  /** Catégorie qui porte déjà ce nom (règle du serveur : nom exact) : elle sera sélectionnée. */
+  existingCategory() {
+    return findDuplicate(this.options().categories, this.categoryDraft.name, (item) => item.name, null, (a, b) => a.trim() === b.trim());
+  }
+
   saveCategory(): void {
     const name = this.categoryDraft.name.trim();
     if (name.length < 2) {
       this.categoryError.set('Le nom de la catégorie doit contenir au moins 2 caractères.');
+      return;
+    }
+    const existing = this.existingCategory();
+    if (existing) {
+      this.form.categoryId = existing.id;
+      this.closeCategory();
       return;
     }
     this.api

@@ -145,6 +145,11 @@ const REFERENCE_LABELS: Record<ReferenceField, string> = {
   qualificationId: 'La qualification',
 };
 
+/** Identifiants qui doivent rester uniques, dans l'ordre où l'assistant les présente. */
+const IDENTITY_FIELDS = ['username', 'cin', 'email', 'phone'] as const;
+type IdentityField = (typeof IDENTITY_FIELDS)[number];
+type IdentityValues = Partial<Record<IdentityField, string>>;
+
 /** Champs obligatoires à la création, qui ne peuvent donc pas être vidés en modification. */
 const REQUIRED_ON_UPDATE: Partial<Record<keyof UpdateEmployeeDto, string>> = {
   birthDate: 'La date de naissance',
@@ -1084,10 +1089,58 @@ export class EmployeesService {
   // ─── Contrôles ─────────────────────────────────────────────────────────────
 
   /** E-mail, CIN, téléphone et nom d'utilisateur doivent être uniques (même règle que kusa-erp). */
+  /**
+   * Vérification anticipée (bouton « Suivant » de l'assistant) : renvoie, champ par champ,
+   * les valeurs déjà utilisées par une autre fiche ou un autre compte.
+   */
+  async identityAvailability(query: {
+    email?: string;
+    cin?: string;
+    phone?: string;
+    username?: string;
+    employeeId?: string;
+  }) {
+    const userId = query.employeeId
+      ? (
+          await this.prisma.employee.findUnique({
+            where: { id: query.employeeId },
+            select: { userId: true },
+          })
+        )?.userId
+      : null;
+    const conflicts = await this.findIdentityConflicts(
+      {
+        email: query.email?.trim().toLowerCase() || undefined,
+        cin: query.cin?.trim() || undefined,
+        phone: query.phone?.trim() || undefined,
+        username: query.username
+          ? normalizeUsername(query.username)
+          : undefined,
+      },
+      { employeeId: query.employeeId, userId: userId ?? undefined },
+    );
+    return { conflicts };
+  }
+
   private async assertUniqueIdentity(
-    values: { email?: string; cin?: string; phone?: string; username?: string },
+    values: IdentityValues,
     exclude: { employeeId?: string; userId?: string } = {},
   ) {
+    const conflicts = await this.findIdentityConflicts(values, exclude);
+    const first = IDENTITY_FIELDS.map((field) => conflicts[field]).find(
+      Boolean,
+    );
+    if (first) {
+      throw new ConflictException(first);
+    }
+  }
+
+  /** Message par champ déjà utilisé (e-mail, CIN, téléphone, nom d'utilisateur). */
+  private async findIdentityConflicts(
+    values: IdentityValues,
+    exclude: { employeeId?: string; userId?: string } = {},
+  ): Promise<Partial<Record<IdentityField, string>>> {
+    const conflicts: Partial<Record<IdentityField, string>> = {};
     const otherEmployee = exclude.employeeId
       ? { NOT: { id: exclude.employeeId } }
       : {};
@@ -1108,7 +1161,7 @@ export class EmployeesService {
         }),
       ]);
       if (user || employee) {
-        throw new ConflictException('Cet e-mail est déjà utilisé');
+        conflicts.email = 'Cet e-mail est déjà utilisé';
       }
     }
     if (values.cin) {
@@ -1117,7 +1170,7 @@ export class EmployeesService {
         select: { id: true },
       });
       if (employee) {
-        throw new ConflictException('Ce CIN est déjà utilisé');
+        conflicts.cin = 'Ce CIN est déjà utilisé';
       }
     }
     if (values.phone) {
@@ -1126,15 +1179,16 @@ export class EmployeesService {
         select: { id: true },
       });
       if (employee) {
-        throw new ConflictException('Ce numéro de téléphone est déjà utilisé');
+        conflicts.phone = 'Ce numéro de téléphone est déjà utilisé';
       }
     }
     if (
       values.username &&
       (await this.usernameTaken(values.username, exclude.userId))
     ) {
-      throw new ConflictException('Ce nom d’utilisateur est déjà utilisé');
+      conflicts.username = 'Ce nom d’utilisateur est déjà utilisé';
     }
+    return conflicts;
   }
 
   private async usernameTaken(username: string, exceptUserId?: string) {

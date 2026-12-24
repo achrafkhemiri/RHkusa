@@ -323,13 +323,18 @@
             }
             <div class="field">
               <label for="entity-name">Nom</label>
-              <input class="field-control" id="entity-name" formControlName="name" maxlength="120" [placeholder]="state.kind === 'company' ? 'Ex. Kusa' : state.kind === 'branch' ? 'Ex. Agence de Tunis' : state.kind === 'department' ? 'Ex. Finance' : 'Ex. Paie'" />
+              <input class="field-control" id="entity-name" formControlName="name" maxlength="120" [class.is-invalid]="nameConflict()" [attr.aria-invalid]="nameConflict() ? true : null" [placeholder]="state.kind === 'company' ? 'Ex. Kusa' : state.kind === 'branch' ? 'Ex. Agence de Tunis' : state.kind === 'department' ? 'Ex. Finance' : 'Ex. Paie'" />
+              @if (nameConflict(); as message) { <small class="field-error" role="alert">{{ message }}</small> }
             </div>
             @if (state.kind === 'company') {
               <div class="field">
                 <label for="entity-tax-id">Matricule fiscal @if (state.mode === 'create') { <span>(obligatoire)</span> }</label>
-                <input class="field-control" id="entity-tax-id" formControlName="taxId" maxlength="30" placeholder="1234567A/A/M/000" autocomplete="off" />
-                <span class="field-hint">7 chiffres et une lettre clé, puis code TVA / catégorie / établissement.</span>
+                <input class="field-control" id="entity-tax-id" formControlName="taxId" maxlength="30" placeholder="1234567A/A/M/000" autocomplete="off" [class.is-invalid]="taxIdConflict()" [attr.aria-invalid]="taxIdConflict() ? true : null" />
+                @if (taxIdConflict(); as message) {
+                  <small class="field-error" role="alert">{{ message }}</small>
+                } @else {
+                  <span class="field-hint">7 chiffres et une lettre clé, puis code TVA / catégorie / établissement.</span>
+                }
               </div>
             }
             @if ((state.kind === 'branch' || state.kind === 'department' || state.kind === 'team') && state.mode === 'edit') {
@@ -369,7 +374,7 @@
             }
             <div class="form-actions">
               <button class="button button-quiet" type="button" (click)="closeEntityDialog()">Annuler</button>
-              <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Enregistrement…' : state.mode === 'edit' ? 'Enregistrer' : 'Ajouter' }}</button>
+              <button class="button button-primary" type="submit" [disabled]="saving() || !!nameConflict() || !!taxIdConflict()">{{ saving() ? 'Enregistrement…' : state.mode === 'edit' ? 'Enregistrer' : 'Ajouter' }}</button>
             </div>
           </form>
         </section>

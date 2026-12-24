@@ -5,6 +5,8 @@ import { API_URL } from '../api';
 
 export type EmployeeStatus = 'ACTIVE' | 'INACTIVE';
 export type EmploymentContractStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'TERMINATED';
+/** Identifiants uniques d'une fiche, vérifiés avant l'enregistrement. */
+export type IdentityField = 'username' | 'cin' | 'email' | 'phone';
 
 /** Valeur d'une liste du formulaire (niveau d'études, établissement, expérience...). */
 export interface ReferenceValue {
@@ -293,6 +295,24 @@ export class EmployeesApiService {
   suggestUsername(firstName: string, lastName: string): Observable<{ username: string }> {
     const params = new HttpParams().set('firstName', firstName).set('lastName', lastName);
     return this.http.get<{ username: string }>(`${this.baseUrl}/username-suggestion`, { params });
+  }
+
+/** CIN, e-mail, téléphone, nom d'utilisateur : champs déjà utilisés, avec leur message. */
+  identityAvailability(
+    values: Partial<Record<IdentityField, string>>,
+    employeeId?: string | null,
+  ): Observable<{ conflicts: Partial<Record<IdentityField, string>> }> {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(values)) {
+      if (value?.trim()) params = params.set(key, value.trim());
+    }
+    if (employeeId) {
+      params = params.set('employeeId', employeeId);
+    }
+    return this.http.get<{ conflicts: Partial<Record<IdentityField, string>> }>(
+      `${this.baseUrl}/identity-availability`,
+      { params },
+    );
   }
 
   usernameAvailability(

@@ -8,6 +8,8 @@ import {
   viewChild,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, catchError, debounceTime, of, switchMap } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../../core/auth/auth.service';
@@ -180,6 +182,9 @@ export class ProjectListComponent implements OnInit {
   filters: ProjectFilters = { name: '', status: '', from: '', to: '', archived: false };
   form: ProjectForm = emptyForm();
   readonly editingId = signal<string | null>(null);
+  /** Nom déjà porté par un autre projet (vérifié par le serveur pendant la saisie). */
+  readonly nameTaken = signal('');
+  private readonly nameChecks = new Subject<string>();
   readonly archiving = signal<Project | null>(null);
   archiveReason = '';
 
@@ -189,8 +194,31 @@ export class ProjectListComponent implements OnInit {
     return this.projects().slice(start, start + PAGE_SIZE);
   });
 
+  constructor() {
+    this.nameChecks
+      .pipe(
+        debounceTime(350),
+        switchMap((typed) => {
+          const name = typed.trim();
+          if (name.length < 2 || !this.canManage()) return of(null);
+          return this.api.nameAvailability(name, this.editingId()).pipe(catchError(() => of(null)));
+        }),
+        takeUntilDestroyed(),
+      )
+      .subscribe((answer) => {
+        // La réponse ne vaut que pour le nom encore affiché dans le champ.
+        if (!answer || answer.name !== this.form.name.trim()) return;
+        this.nameTaken.set(answer.available ? '' : 'Un projet porte déjà ce nom.');
+      });
+  }
+
   ngOnInit(): void {
     this.load();
+  }
+
+  onNameChange(name: string): void {
+    this.nameTaken.set('');
+    this.nameChecks.next(name);
   }
 
   load(): void {
@@ -540,6 +568,7 @@ export class ProjectListComponent implements OnInit {
 
   private openFormDialog(): void {
     this.dialogError.set('');
+    this.nameTaken.set('');
     this.scopeNotice.set('');
     this.success.set('');
     const show = () => this.formDialog()?.nativeElement.showModal();
@@ -562,6 +591,10 @@ export class ProjectListComponent implements OnInit {
     const form = this.form;
     if (form.name.trim().length < 2) {
       this.dialogError.set('Le nom du projet doit contenir au moins 2 caractères.');
+      return null;
+    }
+    if (this.nameTaken()) {
+      this.dialogError.set(this.nameTaken());
       return null;
     }
     if (!form.companyId) {

@@ -11,9 +11,11 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Observable, catchError, map, of, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
+import { findDuplicate } from '../../shared/duplicates';
 import { apiErrorMessage } from '../../core/http-error';
 import {
   Branch,
@@ -52,6 +54,11 @@ const NAME_VALIDATORS = [Validators.required, Validators.minLength(2), Validator
 const TAX_ID = /^(\d{7})([A-HJ-NP-TV-Z])(?:([ABDNP])([MPCNE])(\d{3}))?$/;
 export function isValidTaxId(raw: string): boolean {
   return TAX_ID.test(raw.toUpperCase().replace(/[\s./-]/g, ''));
+}
+
+/** Identifiant unique d'un matricule (7 chiffres + clé), comme côté serveur. */
+function taxIdRoot(raw: string): string {
+  return raw.toUpperCase().replace(/[\s./-]/g, '').slice(0, 8);
 }
 
 const LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -120,6 +127,57 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     /** Manager du département ou chef d'équipe (valideurs des workflows). */
     responsibleId: new FormControl('', { nonNullable: true }),
     branchId: new FormControl('', { nonNullable: true }),
+  });
+
+  /** Valeur saisie dans la fenêtre, suivie en direct pour signaler les doublons. */
+  private readonly entityValue = toSignal(this.entityForm.valueChanges, {
+    initialValue: this.entityForm.getRawValue(),
+  });
+
+  /** Nom déjà porté au même niveau (mêmes règles que le serveur), signalé dès la saisie. */
+  readonly nameConflict = computed(() => {
+    const state = this.entityDialogState();
+    const name = this.entityValue().name?.trim() ?? '';
+    if (!state || name.length < 2) return '';
+    const byName = <T extends { id: string; name: string }>(items: readonly T[]) =>
+      findDuplicate(items, name, (item) => item.name, state.id);
+    switch (state.kind) {
+      case 'company':
+        return byName(this.companies()) ? 'Une entreprise porte déjà ce nom.' : '';
+      case 'branch':
+        return byName(this.branches().filter((item) => item.companyId === state.companyId))
+          ? 'Une branche porte déjà ce nom dans cette entreprise.'
+          : '';
+      case 'department': {
+        const branchId = this.entityValue().branchId || null;
+        const siblings = this.departments().filter(
+          (item) => item.companyId === state.companyId && (item.branchId ?? null) === branchId,
+        );
+        if (!byName(siblings)) return '';
+        return branchId
+          ? 'Un département porte déjà ce nom dans cette branche.'
+          : 'Un département porte déjà ce nom dans cette entreprise.';
+      }
+      case 'team':
+        return byName(this.teams().filter((item) => item.departmentId === state.departmentId))
+          ? 'Une équipe porte déjà ce nom dans ce département.'
+          : '';
+    }
+  });
+
+  /** Matricule fiscal déjà utilisé par une autre entreprise (même 7 chiffres + clé). */
+  readonly taxIdConflict = computed(() => {
+    const state = this.entityDialogState();
+    const taxId = this.entityValue().taxId?.trim() ?? '';
+    if (state?.kind !== 'company' || !isValidTaxId(taxId)) return '';
+    const clash = findDuplicate(
+      this.companies(),
+      taxId,
+      (company) => company.taxId,
+      state.id,
+      (a, b) => taxIdRoot(a) === taxIdRoot(b),
+    );
+    return clash ? `Ce matricule fiscal est déjà utilisé par « ${clash.name} ».` : '';
   });
 
   /** Employés placés dans l'organigramme (entreprise et département renseignés sur leur fiche). */
@@ -454,6 +512,11 @@ export class OrganizationComponent implements OnInit, OnDestroy {
         );
         return;
       }
+    }
+    const conflict = this.nameConflict() || this.taxIdConflict();
+    if (conflict) {
+      this.dialogError.set(conflict);
+      return;
     }
     const optional = (text: string) => text.trim() || null;
     let logoFailed = false;
