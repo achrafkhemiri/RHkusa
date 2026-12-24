@@ -413,6 +413,7 @@ export class CertificatesService {
       phone: employee.company?.phone ?? null,
       taxId: employee.company?.taxId ?? null,
       logo: await this.companyLogo(employee.company),
+      issuedAt,
     });
     return {
       buffer,
@@ -485,8 +486,9 @@ export class CertificatesService {
   }
 
   /**
-   * Papier à en-tête : logo de l'entreprise et titre en haut, texte justifié,
-   * bloc signature, et coordonnées de l'entreprise en pied de page.
+   * Mise en page d'une lettre d'entreprise : logo en haut à gauche, « Ville le jj/mm/aaaa »
+   * à droite, titre centré, texte justifié, « Signature » à droite (place du cachet),
+   * et pied de page d'une ligne sous un trait : nom, téléphone, adresse, matricule fiscal.
    */
   private renderPdf(
     title: string,
@@ -494,13 +496,12 @@ export class CertificatesService {
     company: CertificateLetterhead,
   ): Promise<Buffer> {
     return new Promise((resolve, reject) => {
-      const accent = '#2f3fb8';
-      const muted = '#5b6478';
+      const ink = '#111111';
       const left = 64;
-      const footerHeight = 76;
+      const footerHeight = 60;
       const document = new PDFDocument({
         size: 'A4',
-        margins: { top: 48, left, right: left, bottom: footerHeight + 24 },
+        margins: { top: 48, left, right: left, bottom: footerHeight + 30 },
         bufferPages: true,
         info: {
           Title: title,
@@ -515,121 +516,100 @@ export class CertificatesService {
 
       const pageWidth = document.page.width;
       const contentWidth = pageWidth - left * 2;
+      const top = 52;
 
-      // En-tête : le logo à gauche (ou les initiales), le titre à sa droite.
-      const top = 40;
-      const logoSize = company.name ? 64 : 0;
+      // En-tête : logo (ou nom de l'entreprise) à gauche, lieu et date à droite.
+      let headerBottom = top + 20;
       if (company.name) {
+        let drawn = false;
         if (company.logo) {
           try {
             document.image(company.logo, left, top, {
-              fit: [logoSize, logoSize],
-              align: 'center',
+              fit: [130, 44],
               valign: 'center',
             });
+            headerBottom = top + 44;
+            drawn = true;
           } catch {
-            this.drawInitials(
-              document,
-              company.name,
-              left,
-              top,
-              logoSize,
-              accent,
-            );
+            drawn = false;
           }
-        } else {
-          this.drawInitials(
-            document,
-            company.name,
-            left,
-            top,
-            logoSize,
-            accent,
-          );
+        }
+        if (!drawn) {
+          document
+            .font('Helvetica-Bold')
+            .fontSize(16)
+            .fillColor('#0f766e')
+            .text(company.name, left, top + 6, { width: contentWidth / 2 });
+          headerBottom = Math.max(headerBottom, document.y);
         }
       }
-      const boxX = company.name ? left + logoSize + 20 : left;
-      const boxWidth = pageWidth - left - boxX;
-      document.font('Helvetica-Bold').fontSize(14);
-      const titleText = title.toLocaleUpperCase('fr-FR');
-      const titleHeight = document.heightOfString(titleText, {
-        width: boxWidth - 24,
-      });
-      const boxHeight = titleHeight + 18;
-      const boxY = top + Math.max(0, (logoSize - boxHeight) / 2);
-      document.fillColor('#111827').text(titleText, boxX + 12, boxY + 9, {
-        width: boxWidth - 24,
-        align: 'center',
-      });
-      document.x = left;
-      document.y = Math.max(top + logoSize, boxY + boxHeight) + 48;
+      const city = this.cityOf(company.address);
+      const dateLine = `${city ? `${city} le` : 'Le'} ${this.formatShortDate(company.issuedAt)}`;
+      document
+        .font('Times-Bold')
+        .fontSize(11)
+        .fillColor(ink)
+        .text(dateLine, pageWidth / 2, top + 14, {
+          width: contentWidth / 2,
+          align: 'right',
+        });
 
-      // Corps : paragraphes justifiés ; « Fait le … » aligné à droite.
-      document.font('Helvetica').fontSize(12).fillColor('#1f2937');
+      // Titre centré.
+      document
+        .font('Times-Bold')
+        .fontSize(22)
+        .text(title, left, headerBottom + 56, {
+          width: contentWidth,
+          align: 'center',
+        });
+      document.moveDown(1.2);
+
+      // Corps : paragraphes justifiés. La date figurant déjà en haut,
+      // la ligne finale « Fait le … » du modèle n'est pas répétée.
+      document.font('Times-Roman').fontSize(12).fillColor(ink);
       const paragraphs = body
         .split(/\n\s*\n/)
         .map((paragraph) => paragraph.trim())
         .filter(Boolean);
+      if (
+        paragraphs.length > 1 &&
+        /^Fait\b/i.test(paragraphs[paragraphs.length - 1])
+      ) {
+        paragraphs.pop();
+      }
       for (const paragraph of paragraphs) {
-        const closing = /^Fait\b/i.test(paragraph);
-        if (closing) document.moveDown(0.6);
         document.text(paragraph, left, undefined, {
           width: contentWidth,
-          align: closing ? 'right' : 'justify',
-          indent: closing ? 0 : 28,
-          lineGap: 6,
+          align: 'justify',
+          lineGap: 4,
         });
-        document.moveDown(1);
+        document.moveDown(0.9);
       }
 
-      // Bloc signature à droite, avec la place pour le cachet.
-      if (company.name) {
-        const blockHeight = 110;
-        if (
-          document.y + blockHeight >
-          document.page.height - document.page.margins.bottom
-        ) {
-          document.addPage();
-        }
-        const blockX = pageWidth / 2 + 20;
-        const blockWidth = pageWidth - left - blockX;
-        document.moveDown(1);
-        document
-          .font('Helvetica')
-          .fontSize(11)
-          .fillColor('#1f2937')
-          .text(`Pour ${company.name}`, blockX, undefined, {
-            width: blockWidth,
-            align: 'center',
-          });
-        document
-          .moveDown(0.2)
-          .font('Helvetica-Bold')
-          .text('La Direction', blockX, undefined, {
-            width: blockWidth,
-            align: 'center',
-            underline: true,
-          });
-        document
-          .moveDown(0.3)
-          .font('Helvetica-Oblique')
-          .fontSize(8.5)
-          .fillColor(muted)
-          .text('Signature et cachet', blockX, undefined, {
-            width: blockWidth,
-            align: 'center',
-          });
+      // « Signature » à droite, avec la place du cachet en dessous.
+      if (
+        document.y + 130 >
+        document.page.height - document.page.margins.bottom
+      ) {
+        document.addPage();
       }
+      document.moveDown(1.5);
+      document
+        .font('Times-Roman')
+        .fontSize(13)
+        .text('Signature', left, undefined, {
+          width: contentWidth,
+          align: 'right',
+        });
 
-      // Pied de page sur chaque page : fond blanc, texte noir, coordonnées séparées par des traits.
-      const segments = company.name
+      // Pied de page sur chaque page : un trait puis les coordonnées sur une ligne.
+      const footerParts = company.name
         ? [
-            { title: company.name, value: company.address },
-            { title: 'Téléphone', value: company.phone },
-            { title: 'Matricule fiscal', value: company.taxId },
-          ].filter((segment): segment is { title: string; value: string } =>
-            Boolean(segment.value),
-          )
+            company.name.toLocaleUpperCase('fr-FR'),
+            company.phone ? `Tél: ${company.phone}` : null,
+            company.address ? `Adresse: ${company.address}` : null,
+            company.taxId ? `MF: ${company.taxId}` : null,
+          ].filter(Boolean)
         : [];
       const range = document.bufferedPageRange();
       for (
@@ -640,51 +620,32 @@ export class CertificatesService {
         document.switchToPage(index);
         const bottomMargin = document.page.margins.bottom;
         document.page.margins.bottom = 0;
-        const bandHeight = 36;
-        const bandX = 24;
-        const bandWidth = pageWidth - bandX * 2;
-        const bandY = document.page.height - 24 - bandHeight;
-        if (segments.length) {
-          const cellWidth = bandWidth / segments.length;
-          segments.forEach((segment, position) => {
-            const cellX = bandX + cellWidth * position;
-            if (position > 0) {
-              document
-                .rect(cellX - 0.5, bandY + 7, 1, bandHeight - 14)
-                .fill('#111827');
-            }
-            const cell = {
-              width: cellWidth - 16,
-              align: 'center' as const,
-              lineBreak: false,
-              ellipsis: true,
-            };
-            document
-              .font('Helvetica-Bold')
-              .fontSize(7.5)
-              .fillColor('#111827')
-              .text(
-                segment.title.toLocaleUpperCase('fr-FR'),
-                cellX + 8,
-                bandY + 8,
-                cell,
-              );
-            document
-              .font('Helvetica')
-              .fontSize(7.5)
-              .fillColor('#111827')
-              .text(segment.value, cellX + 8, bandY + 20, cell);
-          });
+        const lineY = document.page.height - footerHeight;
+        if (footerParts.length) {
+          document
+            .moveTo(left, lineY)
+            .lineTo(pageWidth - left, lineY)
+            .lineWidth(0.8)
+            .strokeColor('#444444')
+            .stroke();
+          document
+            .font('Times-Bold')
+            .fontSize(8.5)
+            .fillColor(ink)
+            .text(footerParts.join('  '), left, lineY + 10, {
+              width: contentWidth,
+              align: 'center',
+            });
         }
         if (range.count > 1) {
           document
-            .font('Helvetica')
-            .fontSize(7.5)
-            .fillColor(muted)
+            .font('Times-Roman')
+            .fontSize(8)
+            .fillColor('#555555')
             .text(
               `Page ${index - range.start + 1} / ${range.count}`,
               left,
-              bandY - 14,
+              lineY + 32,
               {
                 width: contentWidth,
                 align: 'center',
@@ -698,31 +659,23 @@ export class CertificatesService {
     });
   }
 
-  /** Pastille aux initiales quand l'entreprise n'a pas de logo lisible. */
-  private drawInitials(
-    document: PDFKit.PDFDocument,
-    name: string,
-    x: number,
-    y: number,
-    size: number,
-    color: string,
-  ): void {
-    const initials =
-      name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((word) => word[0]?.toLocaleUpperCase('fr-FR'))
-        .join('') || '?';
-    document.circle(x + size / 2, y + size / 2, size / 2).fill(color);
-    document
-      .font('Helvetica-Bold')
-      .fontSize(size / 2.6)
-      .fillColor('#ffffff')
-      .text(initials, x, y + size / 2 - size / 5.2, {
-        width: size,
-        align: 'center',
-      });
+  /** Ville de l'entreprise : dernier élément de l'adresse (« …, 3021, Sakiet Ezzit, Sfax » → « Sfax »). */
+  private cityOf(address: string | null): string | null {
+    const parts = (address ?? '')
+      .split(',')
+      .map((part) => part.replace(/\d+/g, '').trim())
+      .filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : null;
+  }
+
+  /** 29/05/2026 */
+  private formatShortDate(value: Date): string {
+    return new Intl.DateTimeFormat('fr-FR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      timeZone: 'Africa/Tunis',
+    }).format(value);
   }
 }
 
@@ -732,4 +685,5 @@ type CertificateLetterhead = {
   phone: string | null;
   taxId: string | null;
   logo: Buffer | null;
+  issuedAt: Date;
 };
