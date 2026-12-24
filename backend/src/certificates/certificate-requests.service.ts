@@ -326,7 +326,7 @@ export class CertificateRequestsService {
     }
     return this.certificates.generate(
       { templateId: request.templateId, employeeId: request.employeeId },
-      { allowInactive: true, reason: request.reason },
+      { allowInactive: true, reason: request.reason, requestId },
     );
   }
 

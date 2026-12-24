@@ -31,6 +31,7 @@ const previewValues: Record<string, string> = {
   'contract.startDate': '1 janvier 2024',
   'contract.endDate': 'ce jour',
   'certificate.reason': 'Motif saisi par l’employé',
+  'certificate.number': '2026/0001',
   'employee.civility': 'Monsieur',
   'employee.gender': 'Masculin',
   'employee.birthDate': '12 mars 1995',

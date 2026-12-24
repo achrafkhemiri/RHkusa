@@ -150,6 +150,11 @@ const certificateVariables = [
     label: 'Motif de la demande',
     group: 'Attestation',
   },
+  {
+    key: 'certificate.number',
+    label: 'Numéro d’ordre',
+    group: 'Attestation',
+  },
 ] as const;
 
 const GENDER_LABELS: Record<string, string> = {
@@ -281,7 +286,12 @@ export class CertificatesService {
   /** allowInactive : PDF d'une demande déjà approuvée, même si le modèle a été désactivé depuis. */
   async generate(
     dto: GenerateCertificateDto,
-    options: { allowInactive?: boolean; reason?: string | null } = {},
+    options: {
+      allowInactive?: boolean;
+      reason?: string | null;
+      /** Demande d'origine : son numéro d'ordre est réutilisé à chaque téléchargement. */
+      requestId?: string;
+    } = {},
   ) {
     const template = await this.prisma.certificateTemplate.findUnique({
       where: { id: dto.templateId },
@@ -323,7 +333,12 @@ export class CertificatesService {
       throw new NotFoundException('Employee not found');
     }
 
-    const issuedAt = new Date();
+    const issue = await this.issueNumber(
+      template.id,
+      employee.id,
+      options.requestId,
+    );
+    const issuedAt = issue.createdAt;
     const issueDate = this.formatDate(issuedAt);
     const date = (value?: Date | null) =>
       value ? this.formatDate(value) : '—';
@@ -402,6 +417,7 @@ export class CertificatesService {
       'organization.department': employee.department?.name ?? '—',
       'certificate.issueDate': issueDate,
       'certificate.reason': options.reason?.trim() || '—',
+      'certificate.number': issue.reference,
     };
     const body = template.body.replace(
       placeholderPattern,
@@ -414,6 +430,7 @@ export class CertificatesService {
       taxId: employee.company?.taxId ?? null,
       logo: await this.companyLogo(employee.company),
       issuedAt,
+      reference: issue.reference,
     });
     return {
       buffer,
@@ -458,6 +475,46 @@ export class CertificatesService {
     }).format(value);
   }
 
+  /**
+   * Numéro d'ordre de l'attestation (2026/0001), incrémental et remis à 1 chaque année.
+   * Pour une demande, le numéro attribué au premier téléchargement est réutilisé.
+   */
+  private async issueNumber(
+    templateId: string,
+    employeeId: string,
+    requestId?: string,
+  ): Promise<{ reference: string; createdAt: Date }> {
+    if (requestId) {
+      const existing = await this.prisma.certificateIssue.findFirst({
+        where: { requestId },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (existing) return existing;
+    }
+    const year = new Date().getFullYear();
+    return createWithSequentialCode({
+      nextCode: async () => {
+        const last = await this.prisma.certificateIssue.findFirst({
+          where: { year },
+          orderBy: { sequence: 'desc' },
+          select: { sequence: true },
+        });
+        return String((last?.sequence ?? 0) + 1);
+      },
+      create: (code) =>
+        this.prisma.certificateIssue.create({
+          data: {
+            year,
+            sequence: Number(code),
+            reference: `${year}/${code.padStart(4, '0')}`,
+            templateId,
+            employeeId,
+            requestId: requestId ?? null,
+          },
+        }),
+    });
+  }
+
   /** Logo de l'entreprise pour l'en-tête ; PDFKit ne lit que le PNG et le JPEG (sinon : initiales). */
   private async companyLogo(
     company?: {
@@ -487,7 +544,7 @@ export class CertificatesService {
 
   /**
    * Mise en page d'une lettre d'entreprise : logo en haut à gauche, « Ville le jj/mm/aaaa »
-   * à droite, titre centré, texte justifié, « Signature » à droite (place du cachet),
+   * et numéro d'ordre à droite, titre centré, texte justifié, « Signature » à droite (place du cachet),
    * et pied de page d'une ligne sous un trait : nom, téléphone, adresse, matricule fiscal.
    */
   private renderPdf(
@@ -543,6 +600,7 @@ export class CertificatesService {
           headerBottom = Math.max(headerBottom, document.y);
         }
       }
+      // À droite : lieu et date, puis le numéro d'ordre juste en dessous.
       const city = this.cityOf(company.address);
       const dateLine = `${city ? `${city} le` : 'Le'} ${this.formatShortDate(company.issuedAt)}`;
       document
@@ -552,7 +610,13 @@ export class CertificatesService {
         .text(dateLine, pageWidth / 2, top + 14, {
           width: contentWidth / 2,
           align: 'right',
+        })
+        .moveDown(0.3)
+        .text(`N° d’ordre : ${company.reference}`, pageWidth / 2, undefined, {
+          width: contentWidth / 2,
+          align: 'right',
         });
+      headerBottom = Math.max(headerBottom, document.y);
 
       // Titre centré.
       document
@@ -686,4 +750,5 @@ type CertificateLetterhead = {
   taxId: string | null;
   logo: Buffer | null;
   issuedAt: Date;
+  reference: string;
 };

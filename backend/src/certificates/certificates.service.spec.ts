@@ -20,6 +20,10 @@ describe('CertificatesService', () => {
     employee: {
       findUnique: jest.fn(),
     },
+    certificateIssue: {
+      findFirst: jest.fn(),
+      create: jest.fn(),
+    },
   };
 
   beforeEach(async () => {
@@ -73,6 +77,12 @@ describe('CertificatesService', () => {
       templateId: 'template-id',
       employeeId: 'employee-id',
     };
+
+    prismaMock.certificateIssue.findFirst.mockResolvedValue({ sequence: 6 });
+    prismaMock.certificateIssue.create.mockImplementation(
+      ({ data }: { data: { reference: string } }) =>
+        Promise.resolve({ reference: data.reference, createdAt: new Date() }),
+    );
 
     const result = await service.generate(dto);
 

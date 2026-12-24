@@ -669,6 +669,22 @@ enum CertificateRequestStatus {
   CANCELLED
 }
 
+/// Registre des attestations délivrées : un numéro d'ordre incrémental par année (2026/0001).
+/// Une demande approuvée garde le même numéro à chaque téléchargement.
+model CertificateIssue {
+  id         String   @id @default(uuid()) @map("_id")
+  year       Int
+  sequence   Int
+  reference  String   @unique
+  templateId String
+  employeeId String
+  requestId  String?
+  createdAt  DateTime @default(now())
+
+  @@unique([year, sequence])
+  @@index([requestId])
+}
+
 /// Demande d'attestation d'un employé ; le type est le modèle (travail, stage…).
 model CertificateRequest {
   id            String                   @id @default(uuid()) @map("_id")

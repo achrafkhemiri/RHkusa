@@ -196,7 +196,7 @@ describe('CertificateRequestsService', () => {
     await service.pdf('req-1', actor('user-1', ['certificate.request']));
     expect(certificates.generate).toHaveBeenCalledWith(
       { templateId: 'tpl-1', employeeId: 'emp-1' },
-      { allowInactive: true, reason: undefined },
+      { allowInactive: true, reason: undefined, requestId: 'req-1' },
     );
   });
 });
