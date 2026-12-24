@@ -1,0 +1,248 @@
+.details-dialog {
+  max-width: min(640px, calc(100vw - 2rem));
+}
+
+.details-dialog .dialog-card {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2rem);
+}
+
+.heading-text {
+  min-width: 0;
+}
+
+.heading-text h2 {
+  overflow-wrap: anywhere;
+}
+
+.heading-tags {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.details-body {
+  display: grid;
+  gap: 1.1rem;
+  margin: 0 -0.3rem;
+  overflow-y: auto;
+  padding: 0 0.3rem;
+}
+
+.details-section h3 {
+  color: var(--text-3);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin: 0 0 0.55rem;
+  text-transform: uppercase;
+}
+
+.details-grid {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  display: grid;
+  gap: 0.85rem 1.2rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  padding: 0.9rem 1rem;
+}
+
+.details-grid .wide {
+  grid-column: 1 / -1;
+}
+
+.details-grid dt {
+  color: var(--text-3);
+  font-size: 0.72rem;
+  font-weight: 600;
+  margin-bottom: 0.15rem;
+}
+
+.details-grid dd {
+  color: var(--text);
+  font-size: 0.88rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.details-grid dd small {
+  color: var(--text-3);
+  display: block;
+  font-size: 0.75rem;
+}
+
+.multiline {
+  white-space: pre-wrap;
+}
+
+.link {
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+// ── Informations d'accès ──
+.access-card {
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface));
+  border: 1px solid var(--accent-line);
+  border-radius: 0.85rem;
+  padding: 1rem 1.05rem;
+}
+
+.access-head {
+  align-items: flex-start;
+  display: flex;
+  gap: 0.75rem;
+}
+
+.access-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.access-head h3 {
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+.access-head p {
+  color: var(--text-2);
+  font-size: 0.78rem;
+  margin: 0.15rem 0 0;
+}
+
+.access-icon {
+  align-items: center;
+  background: var(--accent);
+  border-radius: 0.6rem;
+  color: #fff;
+  display: inline-flex;
+  flex: none;
+  height: 2.2rem;
+  justify-content: center;
+  width: 2.2rem;
+}
+
+.access-icon svg {
+  fill: none;
+  height: 1.15rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  width: 1.15rem;
+}
+
+.copy-button {
+  flex: none;
+}
+
+.access-text {
+  background: var(--surface);
+  border: 1px dashed var(--accent-line);
+  border-radius: 0.6rem;
+  color: var(--text);
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  margin: 0.85rem 0 0;
+  overflow-wrap: anywhere;
+  padding: 0.75rem 0.85rem;
+  white-space: pre-wrap;
+}
+
+.access-note {
+  color: var(--text-3);
+  font-size: 0.72rem;
+  margin: 0.5rem 0 0;
+}
+
+// ── Circuit ──
+.steps {
+  display: grid;
+  gap: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.step {
+  display: flex;
+  gap: 0.7rem;
+  padding-bottom: 0.75rem;
+  position: relative;
+}
+
+.step:not(:last-child)::before {
+  background: var(--line);
+  bottom: 0;
+  content: '';
+  left: 0.42rem;
+  position: absolute;
+  top: 1.1rem;
+  width: 2px;
+}
+
+.step-dot {
+  background: var(--surface-3);
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  flex: none;
+  height: 0.95rem;
+  margin-top: 0.15rem;
+  width: 0.95rem;
+}
+
+.step-APPROVED .step-dot {
+  background: var(--success);
+  border-color: var(--success);
+}
+
+.step-REJECTED .step-dot {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.step-PENDING .step-dot {
+  background: var(--warning-soft);
+  border-color: var(--warning);
+}
+
+.step-text {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.step-text strong {
+  font-size: 0.86rem;
+}
+
+.step-text small {
+  color: var(--text-3);
+  font-size: 0.76rem;
+}
+
+.step-note {
+  font-style: italic;
+}
+
+@media (max-width: 600px) {
+  .details-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .access-head {
+    flex-wrap: wrap;
+  }
+}

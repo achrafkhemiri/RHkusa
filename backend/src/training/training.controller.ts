@@ -25,6 +25,7 @@ import {
   EnrollUsersDto,
   ListCoursesQueryDto,
   RequestScopeQueryDto,
+  FollowUpDto,
   RestoreCourseDto,
   UpdateEnrollmentStatusDto,
   UpdateProgressDto,
@@ -242,5 +243,22 @@ export class TrainingController {
     @Body() dto: DecideCourseRequestDto,
   ) {
     return this.training.decideRequest(id, dto, user);
+  }
+
+  /** « Hors catalogue » : demandes, suivi et budget (RH). */
+  @Get('external')
+  @RequirePermissions('training.manage')
+  externalTrainings(@CurrentUser() user: AuthenticatedUser) {
+    return this.training.externalTrainings(user);
+  }
+
+  @Patch('requests/:id/follow-up')
+  @RequirePermissions('training.manage')
+  updateFollowUp(
+    @Param('id', uuid) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: FollowUpDto,
+  ) {
+    return this.training.updateFollowUp(id, dto, user);
   }
 }

@@ -83,9 +83,9 @@
               </td>
               <td>{{ enrollment.enrolledAt | date: 'dd/MM/yyyy' }}</td>
               <td>
-                <select class="status-select" [attr.aria-label]="'Statut de l’inscription de ' + personName(enrollment.user)" [value]="enrollment.status" (change)="setStatus(enrollment, $any($event.target).value)">
+                <select class="status-select" [attr.aria-label]="'Statut de l’inscription de ' + personName(enrollment.user)" (change)="setStatus(enrollment, $any($event.target).value)">
                   @for (status of statuses; track status) {
-                    <option [value]="status">{{ statusLabels[status] }}</option>
+                    <option [value]="status" [selected]="status === enrollment.status">{{ statusLabels[status] }}</option>
                   }
                 </select>
               </td>

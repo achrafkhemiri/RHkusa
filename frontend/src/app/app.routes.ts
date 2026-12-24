@@ -163,6 +163,15 @@ export const routes: Routes = [
         ),
     },
     {
+      label: 'Hors catalogue',
+      path: 'external',
+      permission: 'training.manage',
+      loadComponent: () =>
+        import('./features/training/external/training-external.component').then(
+          (module) => module.TrainingExternalComponent,
+        ),
+    },
+    {
       label: 'Historique',
       path: 'history',
       permission: 'training.manage',

@@ -12,10 +12,11 @@ import {
 
 /** « Historique »: every approved or refused training request (HR only). */
 import { PaginatorComponent, pager } from '../../../shared/pagination';
+import { RequestDetailsDialogComponent } from '../request-details/request-details-dialog.component';
 
 @Component({
   selector: 'app-training-history',
-  imports: [PaginatorComponent, DatePipe],
+  imports: [PaginatorComponent, DatePipe, RequestDetailsDialogComponent],
   templateUrl: './training-history.component.html',
   styleUrls: ['../../../shared/page.scss', '../training.scss', '../requests/training-requests.component.scss'],
 })
@@ -31,6 +32,8 @@ export class TrainingHistoryComponent implements OnInit {
   readonly error = signal('');
   readonly requests = signal<CourseRequest[]>([]);
   readonly search = signal('');
+  /** Demande affichée dans la fenêtre de détail. */
+  readonly details = signal<CourseRequest | null>(null);
   readonly statusFilter = signal<CourseRequestStatus | ''>('');
 
   readonly filtered = computed(() => {

@@ -65,6 +65,13 @@ enum NotificationType {
   TRAINING_ENROLLED
 }
 
+// Suivi d'une formation hors catalogue après son approbation
+enum ExternalTrainingStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
 enum PayrollPeriodStatus {
   OPEN
   CALCULATED
@@ -1126,6 +1133,10 @@ model CourseRequest {
   // Saisi par le RH à l'approbation finale d'une demande hors catalogue
   isPaid                  Boolean?
   paidAmountMillimes      Int?
+  // Suivi RH d'une formation hors catalogue approuvée (null = en cours)
+  followUpStatus          ExternalTrainingStatus?
+  followUpNote            String?
+  followUpAt              DateTime?
   reviewerId              String?
   reviewComment           String?
   reviewedAt              DateTime?

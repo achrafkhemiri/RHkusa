@@ -1,0 +1,61 @@
+.kpi-grid {
+  margin-bottom: 1.2rem;
+}
+
+.kpi .money {
+  font-size: 1.25rem;
+  white-space: nowrap;
+}
+
+.external-toolbar {
+  margin-bottom: 0.8rem;
+}
+
+.toolbar .cost-filter {
+  flex: 0 1 220px;
+  max-width: 220px;
+}
+
+.status-tabs {
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.amount {
+  display: block;
+  white-space: nowrap;
+}
+
+.status-select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.35rem 0.5rem;
+}
+
+.follow-IN_PROGRESS {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-text);
+}
+
+.follow-COMPLETED {
+  background: var(--success-soft);
+  border-color: var(--success-line);
+  color: var(--success-text);
+}
+
+.follow-ABANDONED {
+  background: var(--surface-3);
+  color: var(--text-3);
+}
+
+@media (max-width: 700px) {
+  .cost-filter {
+    flex: 1 1 100%;
+  }
+}

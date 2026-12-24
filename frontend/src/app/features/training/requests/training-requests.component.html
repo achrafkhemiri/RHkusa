@@ -148,16 +148,17 @@
                 <td><strong>{{ personName(request.requester) }}</strong><small class="muted">{{ request.requester.email }}</small></td>
               }
               <td>
-                {{ title(request) }}
-                @if (request.isCustomRequest) {
-                  <span class="tag tag-grey">Hors catalogue</span>
-                  @if (request.provider) { <small class="muted">Organisme : {{ request.provider }}</small> }
-                  @if (request.providerUrl) { <small><a class="link" [href]="request.providerUrl" target="_blank" rel="noopener noreferrer">Voir la formation</a></small> }
-                  <small class="muted">Montant estimé : {{ money(request.requestedAmount) }}</small>
-                  @if (request.customCourseDescription) { <small class="muted">{{ request.customCourseDescription }}</small> }
-                }
+                <button class="title-button" type="button" (click)="openDetails(request)">{{ title(request) }}</button>
+                <span class="cell-meta">
+                  @if (request.isCustomRequest) {
+                    <span class="tag tag-grey">Hors catalogue</span>
+                    <small class="muted">{{ request.provider ? request.provider + ' · ' : '' }}{{ money(request.requestedAmount) }}</small>
+                  } @else {
+                    <span class="tag tag-blue">Catalogue</span>
+                  }
+                </span>
               </td>
-              <td class="text-cell">{{ request.justification || '—' }}</td>
+              <td><span class="text-cell clamp">{{ request.justification || '—' }}</span></td>
               <td>{{ request.createdAt | date: 'dd/MM/yyyy' }}</td>
               <td>
                 <span class="status-pill" [class]="'request-' + request.status">{{ statusLabels[request.status] }}</span>
@@ -165,19 +166,23 @@
                 @if (cost(request) !== '—') {
                   <small class="muted">{{ cost(request) }}</small>
                 }
-                @if (request.reviewComment) {
-                  @if (request.isCustomRequest && request.status === 'APPROVED') {
-                    <div class="access-box">
-                      <strong>{{ scope() === 'mine' ? 'Vos informations d’accès' : 'Motif envoyé' }}</strong>
-                      <p>{{ request.reviewComment }}</p>
-                    </div>
-                  } @else {
-                    <small class="muted">« {{ request.reviewComment }} »</small>
-                  }
+                @if (followUpOf(request); as state) {
+                  <small class="follow-line">Suivi : <span class="status-pill" [class]="'follow-pill follow-' + state">{{ followUpLabels[state] }}</span></small>
+                }
+                @if (request.reviewComment && !hasAccess(request)) {
+                  <small class="muted clamp">« {{ request.reviewComment }} »</small>
                 }
               </td>
               <td class="actions-col">
                 <div class="row-actions">
+                  @if (hasAccess(request) && scope() === 'mine') {
+                    <button class="button button-primary small access-button" type="button" (click)="openDetails(request)">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5" /></svg>
+                      Mes accès
+                    </button>
+                  } @else {
+                    <button class="button button-secondary small" type="button" (click)="openDetails(request)">Détails</button>
+                  }
                   @if (scope() === 'pending' && request.canDecide) {
                     <button class="button button-primary small" type="button" (click)="openDecision(request, 'APPROVE')">Approuver</button>
                     <button class="button button-secondary small" type="button" (click)="openDecision(request, 'REJECT')">Refuser</button>
@@ -332,3 +337,11 @@
     </form>
   }
 </dialog>
+
+<app-request-details-dialog
+  [request]="details()"
+  [audience]="scope() === 'mine' ? 'employee' : 'manager'"
+  [decidable]="scope() === 'pending' && !!details()?.canDecide"
+  (closed)="details.set(null)"
+  (decide)="decideFromDetails($event)"
+/>

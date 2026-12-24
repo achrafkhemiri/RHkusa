@@ -1,0 +1,159 @@
+<section class="page-heading">
+  <div>
+    <p class="section-kicker">Formation</p>
+    <h1>Formations hors catalogue</h1>
+    <p>Les formations demandées par les employés en dehors du catalogue : validation, achat, accès envoyés, puis suivi jusqu’à la fin.</p>
+  </div>
+  <div class="heading-actions">
+    <button class="button button-secondary" type="button" (click)="load()" [disabled]="loading()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.7-2L20 12M4 12l2.7 5a7 7 0 0 0 11.7-2" /></svg>
+      Actualiser
+    </button>
+  </div>
+</section>
+
+@if (error()) {
+  <div class="notice notice-error" role="alert">{{ error() }}</div>
+}
+@if (success()) {
+  <div class="notice notice-success" role="status">{{ success() }}</div>
+}
+
+@if (data(); as current) {
+  <section class="kpi-grid" aria-label="Chiffres hors catalogue">
+    <div class="summary-card kpi kpi-amber">
+      <span class="kpi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2" /><circle cx="12" cy="12" r="9" /></svg></span>
+      <span class="kpi-text">
+        <span>En attente de validation</span><strong>{{ current.stats.pending }}</strong>
+        <small><a routerLink="../requests">Traiter les demandes</a></small>
+      </span>
+    </div>
+    <div class="summary-card kpi kpi-violet">
+      <span class="kpi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 14 9-14 9z" /></svg></span>
+      <span class="kpi-text"><span>En cours</span><strong>{{ current.stats.inProgress }}</strong><small>Accès envoyés</small></span>
+    </div>
+    <div class="summary-card kpi kpi-green">
+      <span class="kpi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+      <span class="kpi-text">
+        <span>Terminées</span><strong>{{ current.stats.completed }}</strong>
+        <small>{{ current.stats.abandoned }} abandonnée(s)</small>
+      </span>
+    </div>
+    <div class="summary-card kpi kpi-blue">
+      <span class="kpi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></svg></span>
+      <span class="kpi-text">
+        <span>Budget dépensé</span><strong class="money">{{ current.stats.totalSpent ? money(current.stats.totalSpent) : '0 TND' }}</strong>
+        <small>{{ current.stats.paidCount }} payante(s) · {{ current.stats.freeCount }} gratuite(s)</small>
+      </span>
+    </div>
+  </section>
+}
+
+<div class="toolbar external-toolbar">
+  <div class="search-box">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+    <input type="search" placeholder="Rechercher un employé, une formation, un organisme…" aria-label="Rechercher" [value]="search()" (input)="search.set($any($event.target).value)" />
+  </div>
+  <div class="search-box cost-filter">
+    <select aria-label="Filtrer par coût" (change)="costFilter.set($any($event.target).value)">
+      <option value="" [selected]="costFilter() === ''">Payantes et gratuites</option>
+      <option value="paid" [selected]="costFilter() === 'paid'">Payantes</option>
+      <option value="free" [selected]="costFilter() === 'free'">Gratuites</option>
+    </select>
+  </div>
+</div>
+
+<div class="segmented status-tabs" role="tablist" aria-label="Filtrer par état">
+  <button type="button" role="tab" [attr.aria-selected]="filter() === ''" [class.active]="filter() === ''" (click)="filter.set('')">Toutes</button>
+  <button type="button" role="tab" [attr.aria-selected]="filter() === 'PENDING'" [class.active]="filter() === 'PENDING'" (click)="filter.set('PENDING')">En attente ({{ data()?.stats?.pending ?? 0 }})</button>
+  <button type="button" role="tab" [attr.aria-selected]="filter() === 'IN_PROGRESS'" [class.active]="filter() === 'IN_PROGRESS'" (click)="filter.set('IN_PROGRESS')">En cours ({{ data()?.stats?.inProgress ?? 0 }})</button>
+  <button type="button" role="tab" [attr.aria-selected]="filter() === 'COMPLETED'" [class.active]="filter() === 'COMPLETED'" (click)="filter.set('COMPLETED')">Terminées ({{ data()?.stats?.completed ?? 0 }})</button>
+  <button type="button" role="tab" [attr.aria-selected]="filter() === 'ABANDONED'" [class.active]="filter() === 'ABANDONED'" (click)="filter.set('ABANDONED')">Abandonnées ({{ data()?.stats?.abandoned ?? 0 }})</button>
+  <button type="button" role="tab" [attr.aria-selected]="filter() === 'REJECTED'" [class.active]="filter() === 'REJECTED'" (click)="filter.set('REJECTED')">Refusées ({{ rejectedCount() }})</button>
+</div>
+
+@if (loading() && !data()) {
+  <div class="content-card loading-card"><span class="loading-dot"></span>Chargement…</div>
+} @else {
+  <div class="content-card table-card">
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Employé</th>
+            <th scope="col">Formation</th>
+            <th scope="col">Montant</th>
+            <th scope="col">Demande</th>
+            <th scope="col">Suivi</th>
+            <th scope="col" class="actions-col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (request of externalPager.items(); track request.id) {
+            <tr>
+              <td><strong>{{ personName(request.requester) }}</strong><small class="muted">{{ request.requester.email }}</small></td>
+              <td>
+                <button class="title-button" type="button" (click)="details.set(request)">{{ request.customCourseTitle }}</button>
+                <small class="muted">{{ request.provider || 'Organisme non précisé' }}</small>
+              </td>
+              <td>
+                @if (request.status === 'APPROVED' && request.isPaid !== null && request.isPaid !== undefined) {
+                  @if (request.isPaid) {
+                    <strong class="amount">{{ money(request.paidAmount) }}</strong>
+                    <small class="muted">Payé{{ request.requestedAmount ? ' · estimé ' + money(request.requestedAmount) : '' }}</small>
+                  } @else {
+                    <strong class="amount">Gratuite</strong>
+                    <small class="muted">Aucun coût</small>
+                  }
+                } @else {
+                  <strong class="amount">{{ money(request.requestedAmount) }}</strong>
+                  <small class="muted">Estimé par l’employé</small>
+                }
+              </td>
+              <td>
+                <span class="status-pill" [class]="'request-' + request.status">{{ statusLabels[request.status] }}</span>
+                <small class="muted">
+                  @if (request.status === 'PENDING') {
+                    Étape : {{ request.currentStepLabel }}
+                  } @else {
+                    {{ request.reviewedAt ? (request.reviewedAt | date: 'dd/MM/yyyy') : '' }}
+                  }
+                </small>
+              </td>
+              <td>
+                @if (followUpOf(request); as state) {
+                  <select
+                    [class]="'status-select follow-' + state"
+                    [attr.aria-label]="'Suivi de la formation de ' + personName(request.requester)"
+                    [disabled]="savingId() === request.id"
+                    (change)="setFollowUp(request, $any($event.target).value)"
+                  >
+                    @for (status of followUpStatuses; track status) {
+                      <option [value]="status" [selected]="status === state">{{ followUpLabels[status] }}</option>
+                    }
+                  </select>
+                  @if (request.followUpAt) { <small class="muted">depuis le {{ request.followUpAt | date: 'dd/MM/yyyy' }}</small> }
+                } @else {
+                  <span class="muted">—</span>
+                }
+              </td>
+              <td class="actions-col">
+                <div class="row-actions">
+                  <button class="button button-secondary small" type="button" (click)="details.set(request)">Détails</button>
+                  @if (request.canDecide) {
+                    <a class="button button-primary small" routerLink="../requests">Traiter</a>
+                  }
+                </div>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="6" class="empty-state">Aucune formation hors catalogue{{ filter() || search() || costFilter() ? ' pour ces filtres' : '' }}.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <app-paginator [pager]="externalPager" label="formations" />
+  </div>
+}
+
+<app-request-details-dialog [request]="details()" audience="manager" (closed)="details.set(null)" />

@@ -43,6 +43,7 @@
             <th scope="col">Coût</th>
             <th scope="col">Traitée par</th>
             <th scope="col">Le</th>
+            <th scope="col" class="actions-col">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -50,20 +51,27 @@
             <tr>
               <td><strong>{{ personName(request.requester) }}</strong><small class="muted">{{ request.requester.email }}</small></td>
               <td>
-                {{ title(request) }}
-                @if (request.isCustomRequest) { <span class="tag tag-grey">Hors catalogue</span> }
+                <button class="title-button" type="button" (click)="details.set(request)">{{ title(request) }}</button>
+                <span class="cell-meta">
+                  <span class="tag" [class.tag-grey]="request.isCustomRequest" [class.tag-blue]="!request.isCustomRequest">{{ request.isCustomRequest ? 'Hors catalogue' : 'Catalogue' }}</span>
+                </span>
               </td>
               <td>{{ request.createdAt | date: 'dd/MM/yyyy' }}</td>
               <td>
                 <span class="status-pill" [class]="'request-' + request.status">{{ statusLabels[request.status] }}</span>
-                @if (request.reviewComment) { <small class="muted text-cell">« {{ request.reviewComment }} »</small> }
+                @if (request.isCustomRequest && request.status === 'APPROVED' && request.reviewComment) {
+                  <small class="muted">Informations d’accès envoyées</small>
+                } @else if (request.reviewComment) {
+                  <small class="muted text-cell clamp">« {{ request.reviewComment }} »</small>
+                }
               </td>
               <td>{{ cost(request) }}</td>
               <td>{{ personName(request.reviewer) }}</td>
               <td>{{ request.reviewedAt ? (request.reviewedAt | date: 'dd/MM/yyyy') : '—' }}</td>
+              <td class="actions-col"><button class="button button-secondary small" type="button" (click)="details.set(request)">Détails</button></td>
             </tr>
           } @empty {
-            <tr><td colspan="7" class="empty-state">Aucune demande traitée.</td></tr>
+            <tr><td colspan="8" class="empty-state">Aucune demande traitée.</td></tr>
           }
         </tbody>
       </table>
@@ -71,3 +79,5 @@
     <app-paginator [pager]="historyPager" label="demandes" />
   </div>
 }
+
+<app-request-details-dialog [request]="details()" audience="manager" (closed)="details.set(null)" />

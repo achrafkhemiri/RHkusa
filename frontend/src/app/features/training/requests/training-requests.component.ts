@@ -8,6 +8,8 @@ import {
   Course,
   CourseRequest,
   ENROLLMENT_STATUS_LABELS,
+  FOLLOW_UP_LABELS,
+  followUpOf,
   personName,
   REQUEST_STATUS_LABELS,
   requestCost,
@@ -24,10 +26,11 @@ type RequestsView = 'pending' | 'mine' | 'team';
  * puis « À valider » et « Mon équipe » pour un chef d'équipe ou un manager de département).
  */
 import { PaginatorComponent, pager } from '../../../shared/pagination';
+import { RequestDetailsDialogComponent } from '../request-details/request-details-dialog.component';
 
 @Component({
   selector: 'app-training-requests',
-  imports: [PaginatorComponent, DatePipe, FormsModule],
+  imports: [PaginatorComponent, DatePipe, FormsModule, RequestDetailsDialogComponent],
   templateUrl: './training-requests.component.html',
   styleUrls: ['../../../shared/page.scss', '../training.scss', './training-requests.component.scss'],
 })
@@ -77,8 +80,31 @@ export class TrainingRequestsComponent implements OnInit {
     };
   }
 
+  /** Demande affichée dans la fenêtre de détail. */
+  readonly details = signal<CourseRequest | null>(null);
+
+  openDetails(request: CourseRequest): void {
+    this.details.set(request);
+  }
+
+  /** Approuver / Refuser depuis la fenêtre de détail ouvre la fenêtre de décision. */
+  decideFromDetails(action: 'APPROVE' | 'REJECT'): void {
+    const request = this.details();
+    this.details.set(null);
+    if (request) {
+      this.openDecision(request, action);
+    }
+  }
+
+  /** Hors catalogue approuvé avec un motif : informations d'accès. */
+  hasAccess(request: CourseRequest): boolean {
+    return request.isCustomRequest && request.status === 'APPROVED' && !!request.reviewComment;
+  }
+
   readonly money = tndLabel;
   readonly cost = requestCost;
+  readonly followUpOf = followUpOf;
+  readonly followUpLabels = FOLLOW_UP_LABELS;
 
   /** L'approbation en cours clôt une demande hors catalogue : le RH saisit l'achat et les accès. */
   isPurchaseDecision(current: { request: CourseRequest; action: 'APPROVE' | 'REJECT' }): boolean {

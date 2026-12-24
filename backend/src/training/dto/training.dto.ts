@@ -3,6 +3,7 @@ import {
   CourseEnrollmentStatus,
   CourseType,
   CourseVisibility,
+  ExternalTrainingStatus,
 } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -319,6 +320,16 @@ export class RequestScopeQueryDto {
   @IsOptional()
   @IsIn(['mine', 'pending'])
   scope?: 'mine' | 'pending';
+}
+
+export class FollowUpDto {
+  @IsEnum(ExternalTrainingStatus)
+  status!: ExternalTrainingStatus;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  note?: string;
 }
 
 export class DecideCourseRequestDto {

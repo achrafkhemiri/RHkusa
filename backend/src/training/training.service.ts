@@ -13,6 +13,7 @@ import {
   CourseRequestStatus,
   CourseType,
   CourseVisibility,
+  ExternalTrainingStatus,
   NotificationType,
   Prisma,
   UserStatus,
@@ -37,6 +38,7 @@ import {
   CourseSessionDto,
   CreateCourseRequestDto,
   DecideCourseRequestDto,
+  FollowUpDto,
 } from './dto/training.dto';
 
 export const TRAINING_MANAGE = 'training.manage';
@@ -44,6 +46,12 @@ export const TRAINING_MANAGE = 'training.manage';
 export const COMPLETION_PERCENT = 80;
 
 const ACTIVE_ENROLLMENT = { not: CourseEnrollmentStatus.CANCELLED };
+
+const FOLLOW_UP_LABELS: Record<ExternalTrainingStatus, string> = {
+  IN_PROGRESS: 'formation en cours',
+  COMPLETED: 'formation terminée',
+  ABANDONED: 'formation abandonnée',
+};
 
 const personSelect = {
   id: true,
@@ -1048,6 +1056,91 @@ export class TrainingService {
     };
   }
 
+  /**
+   * « Hors catalogue » (RH) : toutes les demandes hors catalogue non annulées, leur suivi
+   * après approbation et le budget dépensé.
+   */
+  async externalTrainings(user: AuthenticatedUser) {
+    const rows = await this.prisma.courseRequest.findMany({
+      where: {
+        isCustomRequest: true,
+        status: { not: CourseRequestStatus.CANCELLED },
+      },
+      include: requestInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+    const requests = rows.map((row) =>
+      this.withApproval(requestView(row), user),
+    );
+    const approved = requests.filter(
+      (item) => item.status === CourseRequestStatus.APPROVED,
+    );
+    const followUp = (status: ExternalTrainingStatus) =>
+      approved.filter(
+        (item) =>
+          (item.followUpStatus ?? ExternalTrainingStatus.IN_PROGRESS) ===
+          status,
+      ).length;
+    const paid = approved.filter((item) => item.isPaid);
+    return {
+      stats: {
+        pending: requests.filter(
+          (item) => item.status === CourseRequestStatus.PENDING,
+        ).length,
+        inProgress: followUp(ExternalTrainingStatus.IN_PROGRESS),
+        completed: followUp(ExternalTrainingStatus.COMPLETED),
+        abandoned: followUp(ExternalTrainingStatus.ABANDONED),
+        paidCount: paid.length,
+        freeCount: approved.length - paid.length,
+        // Somme en millimes pour éviter les erreurs d'arrondi, puis en TND.
+        totalSpent: millimesToTnd(
+          paid.reduce(
+            (sum, item) => sum + Math.round((item.paidAmount ?? 0) * 1000),
+            0,
+          ),
+        ),
+      },
+      requests,
+    };
+  }
+
+  /** Le RH suit une formation hors catalogue approuvée : en cours, terminée, abandonnée. */
+  async updateFollowUp(id: string, dto: FollowUpDto, user: AuthenticatedUser) {
+    const request = await this.findOr404(
+      this.prisma.courseRequest.findUnique({ where: { id } }),
+      'Request',
+    );
+    if (
+      !request.isCustomRequest ||
+      request.status !== CourseRequestStatus.APPROVED
+    ) {
+      throw new BadRequestException(
+        'Only approved off-catalogue requests are followed up',
+      );
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.courseRequest.update({
+        where: { id },
+        data: {
+          followUpStatus: dto.status,
+          followUpNote: this.optionalText(dto.note),
+          followUpAt: new Date(),
+        },
+        include: requestInclude,
+      });
+      if (dto.status !== request.followUpStatus) {
+        const title = request.customCourseTitle ?? 'formation';
+        await this.notifications.notifyUser(tx, request.userId, {
+          type: NotificationType.TRAINING_REQUEST_UPDATED,
+          title: 'Suivi de votre formation',
+          message: `« ${title} » : ${FOLLOW_UP_LABELS[dto.status]}.`,
+          entityId: id,
+        });
+      }
+      return this.withApproval(requestView(updated), user);
+    });
+  }
+
   /** Decided requests, newest decision first. */
   async history() {
     const requests = await this.prisma.courseRequest.findMany({
@@ -1274,6 +1367,8 @@ export class TrainingService {
       isPaid: dto.isPaid,
       paidAmountMillimes:
         dto.isPaid && dto.paidAmount ? tndToMillimes(dto.paidAmount) : null,
+      followUpStatus: ExternalTrainingStatus.IN_PROGRESS,
+      followUpAt: new Date(),
     };
   }
 

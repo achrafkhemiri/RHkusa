@@ -121,24 +121,81 @@
   padding: 0.7rem 0.85rem;
 }
 
-.access-box {
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  border-radius: 0.55rem;
-  margin-top: 0.4rem;
-  max-width: 320px;
-  padding: 0.5rem 0.65rem;
-}
-
-.access-box strong {
-  color: var(--accent-text);
+.title-button {
+  background: none;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
   display: block;
-  font-size: 0.75rem;
+  font: inherit;
+  font-weight: 650;
+  padding: 0;
+  text-align: left;
 }
 
-.access-box p {
-  font-size: 0.8rem;
-  margin: 0.2rem 0 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+.title-button:hover,
+.title-button:focus-visible {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.cell-meta {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.3rem;
+}
+
+.cell-meta small {
+  display: inline;
+}
+
+.clamp {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  display: -webkit-box;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.access-button {
+  white-space: nowrap;
+}
+
+.access-button svg {
+  fill: none;
+  height: 0.95rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  width: 0.95rem;
+}
+
+// Suivi d'une formation hors catalogue approuvée
+.follow-pill.follow-IN_PROGRESS {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-text);
+}
+
+.follow-pill.follow-COMPLETED {
+  background: var(--success-soft);
+  border-color: var(--success-line);
+  color: var(--success-text);
+}
+
+.follow-pill.follow-ABANDONED {
+  background: var(--surface-3);
+  border-color: var(--line);
+  color: var(--text-3);
+}
+
+.follow-line {
+  align-items: center;
+  color: var(--text-3);
+  display: flex;
+  gap: 0.35rem;
+  margin-top: 0.3rem;
 }

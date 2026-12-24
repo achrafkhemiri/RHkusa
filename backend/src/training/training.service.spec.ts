@@ -313,6 +313,106 @@ describe('TrainingService', () => {
     });
   });
 
+  describe('off-catalogue follow-up (« Hors catalogue »)', () => {
+    it('sums the money spent and counts each follow-up status', async () => {
+      const base = {
+        isCustomRequest: true,
+        userId: employee.id,
+        approvalSteps: [],
+        requestedAmountMillimes: null,
+      };
+      prismaMock.courseRequest.findMany.mockResolvedValueOnce([
+        {
+          ...base,
+          id: 'a',
+          status: 'APPROVED',
+          isPaid: true,
+          paidAmountMillimes: 100500,
+          followUpStatus: null,
+        },
+        {
+          ...base,
+          id: 'b',
+          status: 'APPROVED',
+          isPaid: true,
+          paidAmountMillimes: 200250,
+          followUpStatus: 'COMPLETED',
+        },
+        {
+          ...base,
+          id: 'c',
+          status: 'APPROVED',
+          isPaid: false,
+          paidAmountMillimes: null,
+          followUpStatus: 'ABANDONED',
+        },
+        {
+          ...base,
+          id: 'd',
+          status: 'PENDING',
+          isPaid: null,
+          paidAmountMillimes: null,
+          followUpStatus: null,
+        },
+      ]);
+
+      const result = await service.externalTrainings(hr);
+
+      expect(result.stats).toEqual({
+        pending: 1,
+        inProgress: 1,
+        completed: 1,
+        abandoned: 1,
+        paidCount: 2,
+        freeCount: 1,
+        totalSpent: 300.75,
+      });
+      expect(result.requests[0]).toMatchObject({ paidAmount: 100.5 });
+    });
+
+    it('only follows up approved off-catalogue requests, and tells the employee', async () => {
+      prismaMock.courseRequest.findUnique.mockResolvedValueOnce({
+        id: 'r',
+        isCustomRequest: false,
+        status: CourseRequestStatus.APPROVED,
+      });
+      await expect(
+        service.updateFollowUp('r', { status: 'COMPLETED' }, hr),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      prismaMock.courseRequest.findUnique.mockResolvedValueOnce({
+        id: 'r',
+        userId: employee.id,
+        isCustomRequest: true,
+        customCourseTitle: 'AWS',
+        status: CourseRequestStatus.APPROVED,
+        followUpStatus: 'IN_PROGRESS',
+      });
+      transactionMock.courseRequest.update.mockResolvedValueOnce({
+        id: 'r',
+        userId: employee.id,
+        status: CourseRequestStatus.APPROVED,
+        approvalSteps: [],
+        requestedAmountMillimes: null,
+        paidAmountMillimes: null,
+      });
+
+      await service.updateFollowUp('r', { status: 'COMPLETED' }, hr);
+
+      const [update] = transactionMock.courseRequest.update.mock.calls[0] as [
+        { data: { followUpStatus: string } },
+      ];
+      expect(update.data.followUpStatus).toBe('COMPLETED');
+      expect(notificationsMock.notifyUser).toHaveBeenCalledWith(
+        transactionMock,
+        employee.id,
+        expect.objectContaining({
+          message: expect.stringContaining('terminée') as string,
+        }),
+      );
+    });
+  });
+
   it('tells the requester when an intermediate step approves', async () => {
     const lead = { ...employee, id: 'lead-id' };
     prismaMock.courseRequest.findUnique.mockResolvedValue({

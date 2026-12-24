@@ -204,7 +204,64 @@ export interface CourseRequest {
   canDecide?: boolean;
   /** Vrai si l'étape en cours est la dernière du circuit. */
   isFinalStep?: boolean;
+  /** Circuit de validation (Configuration › Workflows). */
+  approvalSteps?: RequestApprovalStep[];
+  /** Suivi RH d'un hors catalogue approuvé ; null = en cours. */
+  followUpStatus?: FollowUpStatus | null;
+  followUpNote?: string | null;
+  followUpAt?: string | null;
 }
+
+export type FollowUpStatus = 'IN_PROGRESS' | 'COMPLETED' | 'ABANDONED';
+
+export const FOLLOW_UP_LABELS: Record<FollowUpStatus, string> = {
+  IN_PROGRESS: 'En cours',
+  COMPLETED: 'Terminée',
+  ABANDONED: 'Abandonnée',
+};
+
+/** Suivi d'un hors catalogue approuvé (« En cours » par défaut) ; null sinon. */
+export function followUpOf(request: CourseRequest): FollowUpStatus | null {
+  if (!request.isCustomRequest || request.status !== 'APPROVED') {
+    return null;
+  }
+  return request.followUpStatus ?? 'IN_PROGRESS';
+}
+
+export interface ExternalTrainings {
+  stats: {
+    pending: number;
+    inProgress: number;
+    completed: number;
+    abandoned: number;
+    paidCount: number;
+    freeCount: number;
+    /** Somme des montants payés, en TND. */
+    totalSpent: number;
+  };
+  requests: CourseRequest[];
+}
+
+export interface RequestApprovalStep {
+  role: 'TEAM_LEAD' | 'MANAGER' | 'HR' | 'ADMIN';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SKIPPED';
+  decidedAt?: string | null;
+  note?: string | null;
+}
+
+export const APPROVAL_ROLE_LABELS: Record<RequestApprovalStep['role'], string> = {
+  TEAM_LEAD: 'Chef d’équipe',
+  MANAGER: 'Manager',
+  HR: 'Ressources humaines',
+  ADMIN: 'Administrateur',
+};
+
+export const APPROVAL_STEP_LABELS: Record<RequestApprovalStep['status'], string> = {
+  PENDING: 'En attente',
+  APPROVED: 'Validée',
+  REJECTED: 'Refusée',
+  SKIPPED: 'Sans objet',
+};
 
 export interface RequestDecision {
   action: 'APPROVE' | 'REJECT';
@@ -459,6 +516,15 @@ export class TrainingApiService {
   decideRequest(id: string, decision: RequestDecision): Observable<CourseRequest> {
     return this.http.patch<CourseRequest>(`${this.baseUrl}/requests/${id}/decision`, decision);
   }
+
+  /** « Hors catalogue » (RH) : demandes, suivi et budget. */
+  external(): Observable<ExternalTrainings> {
+    return this.http.get<ExternalTrainings>(`${this.baseUrl}/external`);
+  }
+
+  updateFollowUp(id: string, status: FollowUpStatus, note?: string): Observable<CourseRequest> {
+    return this.http.patch<CourseRequest>(`${this.baseUrl}/requests/${id}/follow-up`, { status, note });
+  }
 }
 
 /** « 1 250,5 TND » ; « Gratuite » sans montant. */
@@ -501,6 +567,8 @@ export function trainingError(error: unknown, fallback: string): string {
       'Renseignez le motif : les informations d’accès que l’employé recevra.',
     'Say whether the training is paid or free': 'Indiquez si la formation est payante ou gratuite.',
     'Enter the amount paid for the training': 'Indiquez le montant payé pour la formation.',
+    'Only approved off-catalogue requests are followed up':
+      'Seules les formations hors catalogue approuvées ont un suivi.',
     'providerUrl must be a URL address': 'Le lien de la formation n’est pas valide (ex. https://…).',
     'This course is not open yet': 'Cette formation n’est pas encore ouverte.',
     'This course is no longer available': 'Cette formation n’est plus disponible.',

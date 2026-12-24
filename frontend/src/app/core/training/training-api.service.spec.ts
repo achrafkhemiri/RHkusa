@@ -1,4 +1,4 @@
-import { catalogState, Course, CourseRequest, requestCost, tndLabel, trainingError } from './training-api.service';
+import { catalogState, Course, CourseRequest, followUpOf, requestCost, tndLabel, trainingError } from './training-api.service';
 
 function course(overrides: Partial<Course> = {}): Course {
   return {
@@ -86,5 +86,21 @@ describe('training costs', () => {
     expect(requestCost(request({ isPaid: null }))).toBe('—');
     expect(requestCost(request({ status: 'PENDING', isPaid: true }))).toBe('—');
     expect(requestCost(request({ isCustomRequest: false, isPaid: true }))).toBe('—');
+  });
+});
+
+describe('followUpOf', () => {
+  const base: CourseRequest = {
+    id: 'r', status: 'APPROVED', isCustomRequest: true, createdAt: '2026-12-01T00:00:00Z', requester: { id: 'u', email: 'x' },
+  };
+
+  it('defaults an approved off-catalogue training to « En cours »', () => {
+    expect(followUpOf(base)).toBe('IN_PROGRESS');
+    expect(followUpOf({ ...base, followUpStatus: 'COMPLETED' })).toBe('COMPLETED');
+  });
+
+  it('has no follow-up before approval or for catalogue requests', () => {
+    expect(followUpOf({ ...base, status: 'PENDING' })).toBeNull();
+    expect(followUpOf({ ...base, isCustomRequest: false })).toBeNull();
   });
 });
