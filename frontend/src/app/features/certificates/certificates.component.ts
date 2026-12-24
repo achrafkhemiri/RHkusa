@@ -1,5 +1,6 @@
 import { Component, ElementRef, OnInit, ViewChild, inject, signal, computed } from '@angular/core';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
+import { previewCode } from '../../shared/sequential-code';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { forkJoin, Observable, of } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
@@ -93,10 +94,6 @@ export class CertificatesComponent implements OnInit {
   readonly success = signal('');
 
   readonly templateForm = new FormGroup({
-    code: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.pattern(/^[A-Z][A-Z0-9_-]*$/)],
-    }),
     name: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.minLength(2), Validators.maxLength(120)],
@@ -184,10 +181,16 @@ export class CertificatesComponent implements OnInit {
     this.templateDialogOpen.set(dialog?.open ?? false);
   }
 
+  /** Code du modèle : le sien en modification, sinon l'aperçu du code automatique. */
+  templateCode(): string {
+    const editingId = this.editingTemplateId();
+    const editing = editingId ? this.templates().find((template) => template.id === editingId) : null;
+    return editing?.code ?? previewCode('certificateTemplate', this.templates().map((template) => template.code));
+  }
+
   newTemplate(): void {
     this.editingTemplateId.set(null);
     this.templateForm.reset({
-      code: '',
       name: '',
       description: '',
       body: '',
@@ -200,7 +203,6 @@ export class CertificatesComponent implements OnInit {
   editTemplate(template: CertificateTemplate): void {
     this.editingTemplateId.set(template.id);
     this.templateForm.reset({
-      code: template.code,
       name: template.name,
       description: template.description ?? '',
       body: template.body,
@@ -245,18 +247,17 @@ export class CertificatesComponent implements OnInit {
           isActive: value.isActive,
         })
       : this.api.createTemplate({
-          code: value.code.trim().toUpperCase(),
           name: value.name.trim(),
           description: value.description.trim(),
           body: value.body.trim(),
         });
     this.run(
       request,
-      'Le modèle n’a pas pu être enregistré. Vérifiez le code, le contenu et les variables.',
-      () => {
+      'Le modèle n’a pas pu être enregistré. Vérifiez le contenu et les variables.',
+      (template) => {
         this.newTemplate();
         this.closeTemplateDialog();
-        this.success.set('Le modèle a été enregistré.');
+        this.success.set(`Le modèle ${template.code} a été enregistré.`);
         this.load();
       },
     );

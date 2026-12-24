@@ -73,8 +73,8 @@
             <input name="title" [(ngModel)]="form.title" required minlength="2" maxlength="160" placeholder="ex. Angular avancé" />
           </label>
           <label class="field">
-            <span>Code</span>
-            <input name="code" [(ngModel)]="form.code" maxlength="40" placeholder="ex. ANG-201" />
+            <span>Code <small class="auto-code-hint">{{ mode() === 'create' ? '(automatique)' : '(fixe)' }}</small></span>
+            <input class="auto-code" [value]="mode() === 'create' ? 'FOR-… (attribué à l’enregistrement)' : form.code || '—'" readonly title="Attribué automatiquement à l’enregistrement" />
           </label>
           <div class="field">
             <span>Catégorie</span>

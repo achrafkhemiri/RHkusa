@@ -19,13 +19,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-const ACCOUNT_CODE = /^[A-Z0-9][A-Z0-9._-]{0,19}$/;
-
 export class CreateAccountDto {
-  @IsString()
-  @Matches(ACCOUNT_CODE)
-  code!: string;
-
+  // Code attribué automatiquement par le serveur.
   @IsString()
   @MinLength(2)
   @MaxLength(120)
@@ -58,10 +53,7 @@ export class UpdateAccountDto {
 }
 
 export class CreateJournalDto {
-  @IsString()
-  @Matches(ACCOUNT_CODE)
-  code!: string;
-
+  // Code attribué automatiquement par le serveur.
   @IsString()
   @MinLength(2)
   @MaxLength(120)
@@ -116,11 +108,7 @@ export class CreateJournalEntryDto {
   @IsUUID('4')
   journalId!: string;
 
-  @IsString()
-  @MinLength(1)
-  @MaxLength(80)
-  reference!: string;
-
+  // Référence attribuée automatiquement par le serveur.
   @IsString()
   @MinLength(3)
   @MaxLength(500)
@@ -142,11 +130,7 @@ export class CreateFinancialMovementDto {
   @IsEnum(FinancialMovementType)
   type!: FinancialMovementType;
 
-  @IsString()
-  @MinLength(1)
-  @MaxLength(80)
-  reference!: string;
-
+  // Référence attribuée automatiquement par le serveur.
   @IsString()
   @MinLength(3)
   @MaxLength(500)

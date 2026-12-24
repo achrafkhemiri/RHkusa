@@ -35,11 +35,8 @@
         <legend>Identité</legend>
         <div class="grid">
           <label>Nom<input formControlName="name" placeholder="Ex. Congé annuel" /></label>
-          <label>Code<input formControlName="code" placeholder="Ex. ANNUAL" maxlength="40" /></label>
+          <label>Code <small class="auto-code-hint">{{ editing() ? '(fixe)' : '(automatique)' }}</small><input class="auto-code" [value]="displayCode()" readonly title="Attribué automatiquement à l’enregistrement" /></label>
         </div>
-        @if (form.controls.code.touched && form.controls.code.invalid) {
-          <small class="field-error">Code en majuscules, chiffres, « _ » ou « - », commençant par une lettre.</small>
-        }
         <label>Description (facultative)<input formControlName="description" /></label>
         <div class="checks">
           <label class="check"><input type="checkbox" formControlName="isPaid" /> Rémunéré</label>

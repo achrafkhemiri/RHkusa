@@ -85,9 +85,7 @@ class LeaveAccrualRuleDto {
 }
 
 export class CreateLeaveTypeDto extends LeaveAccrualRuleDto {
-  @IsString()
-  @Matches(/^[A-Z][A-Z0-9_-]*$/)
-  code!: string;
+  // Code attribué automatiquement par le serveur (CONG-001…).
 
   @IsString()
   @MinLength(2)

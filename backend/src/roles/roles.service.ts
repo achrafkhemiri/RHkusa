@@ -14,6 +14,11 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import {
+  CODE_PREFIXES,
+  createWithSequentialCode,
+  nextSequentialCode,
+} from '../common/sequential-code';
+import {
   ensureLeadershipRoles,
   isLeadershipRole,
   LEADERSHIP_ROLE_CODES,
@@ -164,18 +169,33 @@ export class RolesService implements OnModuleInit {
     );
     await assertMayChangeConfigAccess(this.prisma, actorId, { permissionIds });
 
+    const { prefix, width } = CODE_PREFIXES.role;
     try {
-      const role = await this.prisma.role.create({
-        data: {
-          code: dto.code,
-          name: dto.name,
-          permissions: {
-            create: permissionIds.map((permissionId) => ({
-              permission: { connect: { id: permissionId } },
-            })),
-          },
-        },
-        include: roleInclude,
+      const role = await createWithSequentialCode({
+        nextCode: async () =>
+          nextSequentialCode(
+            prefix,
+            (
+              await this.prisma.role.findMany({
+                where: { code: { startsWith: `${prefix}-` } },
+                select: { code: true },
+              })
+            ).map((item) => item.code),
+            width,
+          ),
+        create: (code) =>
+          this.prisma.role.create({
+            data: {
+              code,
+              name: dto.name.trim(),
+              permissions: {
+                create: permissionIds.map((permissionId) => ({
+                  permission: { connect: { id: permissionId } },
+                })),
+              },
+            },
+            include: roleInclude,
+          }),
       });
 
       return this.toRoleResponse(role);

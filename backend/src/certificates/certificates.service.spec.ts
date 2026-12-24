@@ -35,7 +35,6 @@ describe('CertificatesService', () => {
 
   it('rejects template variables outside the published whitelist', async () => {
     const dto: CreateCertificateTemplateDto = {
-      code: 'UNSAFE_TEMPLATE',
       name: 'Modèle invalide',
       body: 'Donnée interdite : {{employee.passwordHash}}.',
     };

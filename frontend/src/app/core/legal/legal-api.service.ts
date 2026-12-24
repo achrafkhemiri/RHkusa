@@ -54,7 +54,6 @@ export class LegalApiService {
 
   createRecord(payload: {
     type: LegalRecordType;
-    reference: string;
     title: string;
     counterparty?: string;
     description?: string;

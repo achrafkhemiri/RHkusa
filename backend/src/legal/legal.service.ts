@@ -15,6 +15,11 @@ import { extname, join } from 'node:path';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  CODE_PREFIXES,
+  createWithSequentialCode,
+  nextSequentialCode,
+} from '../common/sequential-code';
+import {
   CreateLegalDeadlineDto,
   CreateLegalRecordDto,
   UpdateLegalDeadlineDto,
@@ -86,19 +91,34 @@ export class LegalService implements OnModuleInit, OnModuleDestroy {
     const startDate = dto.startDate ? this.parseDate(dto.startDate) : null;
     const endDate = dto.endDate ? this.parseDate(dto.endDate) : null;
     this.assertDateRange(startDate, endDate);
+    const { prefix, width } = CODE_PREFIXES.legalRecord;
     try {
-      return await this.prisma.legalRecord.create({
-        data: {
-          type: dto.type,
-          reference: this.requiredText(dto.reference, 'Reference'),
-          title: this.requiredText(dto.title, 'Title'),
-          counterparty: this.optionalText(dto.counterparty),
-          description: this.optionalText(dto.description),
-          startDate,
-          endDate,
-          createdById: actorId,
-        },
-        include: recordsInclude,
+      return await createWithSequentialCode({
+        nextCode: async () =>
+          nextSequentialCode(
+            prefix,
+            (
+              await this.prisma.legalRecord.findMany({
+                where: { reference: { startsWith: `${prefix}-` } },
+                select: { reference: true },
+              })
+            ).map((record) => record.reference),
+            width,
+          ),
+        create: (reference) =>
+          this.prisma.legalRecord.create({
+            data: {
+              type: dto.type,
+              reference,
+              title: this.requiredText(dto.title, 'Title'),
+              counterparty: this.optionalText(dto.counterparty),
+              description: this.optionalText(dto.description),
+              startDate,
+              endDate,
+              createdById: actorId,
+            },
+            include: recordsInclude,
+          }),
       });
     } catch (error) {
       if (this.isUniqueViolation(error)) {

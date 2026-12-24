@@ -191,9 +191,9 @@
     <form class="template-form" [formGroup]="templateForm" (ngSubmit)="saveTemplate()">
       <div class="form-grid">
         <div class="field">
-          <label for="template-code">Code unique</label>
-          <input class="field-control" id="template-code" formControlName="code" [readonly]="editingTemplateId() !== null" placeholder="ATTESTATION_TRAVAIL" autocomplete="off" />
-          <small>Majuscules, chiffres, tirets et caractères _</small>
+          <label for="template-code">Code <small class="auto-code-hint">{{ editingTemplateId() ? '(fixe)' : '(automatique)' }}</small></label>
+          <input class="field-control auto-code" id="template-code" [value]="templateCode()" readonly title="Attribué automatiquement à l’enregistrement" />
+          <small>Attribué automatiquement à l’enregistrement.</small>
         </div>
         <div class="field">
           <label for="template-name">Nom du modèle</label>

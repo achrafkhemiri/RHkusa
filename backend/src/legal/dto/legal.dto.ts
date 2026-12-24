@@ -18,9 +18,7 @@ export class CreateLegalRecordDto {
   @IsEnum(LegalRecordType)
   type!: LegalRecordType;
 
-  @IsString()
-  @Matches(/^[A-Z0-9][A-Z0-9._/-]{0,79}$/)
-  reference!: string;
+  // Référence attribuée automatiquement par le serveur (JUR-0001…).
 
   @IsString()
   @MinLength(2)

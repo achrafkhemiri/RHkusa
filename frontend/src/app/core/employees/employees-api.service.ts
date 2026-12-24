@@ -238,7 +238,6 @@ export interface EmployeePayload {
 export type EmployeeUpdatePayload = Partial<EmployeePayload> & { status?: EmployeeStatus };
 
 export interface ContractPayload {
-  reference: string;
   contractType: string;
   startDate: string;
   endDate?: string | null;

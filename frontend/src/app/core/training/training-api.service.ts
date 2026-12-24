@@ -135,6 +135,7 @@ export interface Course {
 export type CoursePayload = Omit<
   Course,
   | 'id'
+  | 'code'
   | 'isArchived'
   | 'archivedReason'
   | 'archivedComment'

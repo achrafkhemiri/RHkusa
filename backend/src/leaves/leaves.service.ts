@@ -19,6 +19,11 @@ import {
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { WorkCalendarService } from '../configuration/work-calendar.service';
 import {
+  CODE_PREFIXES,
+  createWithSequentialCode,
+  nextSequentialCode,
+} from '../common/sequential-code';
+import {
   ApprovalStepState,
   ROLE_LABELS,
   applyDecision,
@@ -123,13 +128,29 @@ export class LeavesService {
       ...definedOnly(dto),
       tracksBalance: dto.tracksBalance,
     });
+    const { prefix, width } = CODE_PREFIXES.leaveType;
     try {
-      return await this.prisma.leaveType.create({
-        data: {
-          ...dto,
-          name: dto.name.trim(),
-          description: dto.description?.trim() || null,
-        },
+      return await createWithSequentialCode({
+        nextCode: async () =>
+          nextSequentialCode(
+            prefix,
+            (
+              await this.prisma.leaveType.findMany({
+                where: { code: { startsWith: `${prefix}-` } },
+                select: { code: true },
+              })
+            ).map((type) => type.code),
+            width,
+          ),
+        create: (code) =>
+          this.prisma.leaveType.create({
+            data: {
+              ...dto,
+              code,
+              name: dto.name.trim(),
+              description: dto.description?.trim() || null,
+            },
+          }),
       });
     } catch (error) {
       if (

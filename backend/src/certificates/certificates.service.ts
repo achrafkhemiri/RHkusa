@@ -10,6 +10,11 @@ import { basename, join } from 'node:path';
 import PDFDocument from 'pdfkit';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  CODE_PREFIXES,
+  createWithSequentialCode,
+  nextSequentialCode,
+} from '../common/sequential-code';
+import {
   CreateCertificateTemplateDto,
   GenerateCertificateDto,
   UpdateCertificateTemplateDto,
@@ -180,16 +185,31 @@ export class CertificatesService {
 
   async createTemplate(dto: CreateCertificateTemplateDto, actorId: string) {
     this.validateBody(dto.body);
+    const { prefix, width } = CODE_PREFIXES.certificateTemplate;
     try {
-      return await this.prisma.certificateTemplate.create({
-        data: {
-          code: dto.code.trim(),
-          name: dto.name.trim(),
-          description: dto.description?.trim() || null,
-          body: dto.body.trim(),
-          createdById: actorId,
-          updatedById: actorId,
-        },
+      return await createWithSequentialCode({
+        nextCode: async () =>
+          nextSequentialCode(
+            prefix,
+            (
+              await this.prisma.certificateTemplate.findMany({
+                where: { code: { startsWith: `${prefix}-` } },
+                select: { code: true },
+              })
+            ).map((template) => template.code),
+            width,
+          ),
+        create: (code) =>
+          this.prisma.certificateTemplate.create({
+            data: {
+              code,
+              name: dto.name.trim(),
+              description: dto.description?.trim() || null,
+              body: dto.body.trim(),
+              createdById: actorId,
+              updatedById: actorId,
+            },
+          }),
       });
     } catch (error) {
       if (

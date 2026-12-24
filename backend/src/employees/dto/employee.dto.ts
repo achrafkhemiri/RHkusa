@@ -448,10 +448,7 @@ export class UsernameAvailabilityQueryDto {
 }
 
 export class CreateEmploymentContractDto {
-  @IsString()
-  @MinLength(1)
-  @MaxLength(80)
-  reference!: string;
+  // Référence attribuée automatiquement par le serveur (CTR-0001…).
 
   @IsString()
   @IsIn(CONTRACT_TYPES)
@@ -488,11 +485,7 @@ export class CreateEmploymentContractDto {
 }
 
 export class UpdateEmploymentContractDto {
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  @MaxLength(80)
-  reference?: string;
+  // La référence d'un contrat ne change pas.
 
   @IsOptional()
   @IsString()

@@ -31,6 +31,11 @@ import {
   usernameBase,
 } from '../common/username';
 import { DEFAULT_EMPLOYEE_PASSWORD } from '../common/default-password';
+import {
+  CODE_PREFIXES,
+  createWithSequentialCode,
+  nextSequentialCode,
+} from '../common/sequential-code';
 import { assertMayChangeConfigAccess } from '../configuration/configuration.permissions';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from '../users/users.service';
@@ -1399,35 +1404,60 @@ export class EmployeesService {
   ) {
     await this.requireEmployee(employeeId);
     const dates = this.contractDates(dto);
+    const { prefix, width } = CODE_PREFIXES.contract;
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const contract = await transaction.employmentContract.create({
-          data: {
-            employeeId,
-            reference: dto.reference.trim(),
-            contractType: dto.contractType,
-            ...dates,
-            ...(dto.weeklyHours !== undefined
-              ? { weeklyHours: dto.weeklyHours }
-              : {}),
-            ...(dto.status !== undefined ? { status: dto.status } : {}),
-            notes: this.optionalText(dto.notes),
-          },
-        });
-        await transaction.employeeHistory.create({
-          data: {
-            employeeId,
-            actorId,
-            type: EmployeeHistoryType.CONTRACT_CREATED,
-            description: `Création du contrat ${contract.reference}`,
-          },
-        });
-        return contract;
+      return await createWithSequentialCode({
+        nextCode: async () =>
+          nextSequentialCode(
+            prefix,
+            (
+              await this.prisma.employmentContract.findMany({
+                where: { reference: { startsWith: `${prefix}-` } },
+                select: { reference: true },
+              })
+            ).map((item) => item.reference),
+            width,
+          ),
+        create: (reference) =>
+          this.insertContract(employeeId, dto, actorId, dates, reference),
       });
     } catch (error) {
       this.throwForUniqueConflict(error);
       throw error;
     }
+  }
+
+  private insertContract(
+    employeeId: string,
+    dto: CreateEmploymentContractDto,
+    actorId: string,
+    dates: ReturnType<EmployeesService['contractDates']>,
+    reference: string,
+  ) {
+    return this.prisma.$transaction(async (transaction) => {
+      const contract = await transaction.employmentContract.create({
+        data: {
+          employeeId,
+          reference,
+          contractType: dto.contractType,
+          ...dates,
+          ...(dto.weeklyHours !== undefined
+            ? { weeklyHours: dto.weeklyHours }
+            : {}),
+          ...(dto.status !== undefined ? { status: dto.status } : {}),
+          notes: this.optionalText(dto.notes),
+        },
+      });
+      await transaction.employeeHistory.create({
+        data: {
+          employeeId,
+          actorId,
+          type: EmployeeHistoryType.CONTRACT_CREATED,
+          description: `Création du contrat ${contract.reference}`,
+        },
+      });
+      return contract;
+    });
   }
 
   async updateContract(
@@ -1465,9 +1495,6 @@ export class EmployeesService {
         const contract = await transaction.employmentContract.update({
           where: { id: contractId },
           data: {
-            ...(dto.reference !== undefined
-              ? { reference: dto.reference.trim() }
-              : {}),
             ...(dto.contractType !== undefined
               ? { contractType: dto.contractType }
               : {}),

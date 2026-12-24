@@ -152,7 +152,7 @@ export class LeavesApiService {
   }
 
   createType(
-    payload: LeaveTypePayload & { code: string; tracksBalance: boolean },
+    payload: LeaveTypePayload & { tracksBalance: boolean },
   ): Observable<LeaveType> {
     return this.http.post<LeaveType>(`${this.baseUrl}/types`, payload);
   }

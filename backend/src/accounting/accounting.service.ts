@@ -11,6 +11,12 @@ import {
   Prisma,
 } from '@prisma/client';
 import { millimesToTnd, tndToMillimes } from '../common/money';
+import {
+  CODE_PREFIXES,
+  createWithSequentialCode,
+  nextAccountCode,
+  nextSequentialCode,
+} from '../common/sequential-code';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateAccountDto,
@@ -20,6 +26,15 @@ import {
   UpdateAccountDto,
   UpdateJournalDto,
 } from './dto/accounting.dto';
+
+/** Premier numéro de chaque classe du plan comptable, par catégorie de compte. */
+const ACCOUNT_CLASS_BASE: Record<AccountCategory, number> = {
+  EQUITY: 1000,
+  LIABILITY: 4000,
+  ASSET: 5000,
+  EXPENSE: 6000,
+  REVENUE: 7000,
+};
 
 const accountSelect = {
   id: true,
@@ -72,15 +87,26 @@ export class AccountingService {
     });
   }
 
+  /** Compte suivant dans la classe de sa catégorie (ex. 5300 → 5301). */
   async createAccount(dto: CreateAccountDto) {
     try {
-      return await this.prisma.account.create({
-        data: {
-          code: dto.code.trim().toUpperCase(),
-          name: this.requiredText(dto.name, 'Account name'),
-          category: dto.category,
-          description: this.optionalText(dto.description),
-        },
+      return await createWithSequentialCode({
+        nextCode: async () =>
+          nextAccountCode(
+            ACCOUNT_CLASS_BASE[dto.category],
+            (
+              await this.prisma.account.findMany({ select: { code: true } })
+            ).map((account) => account.code),
+          ),
+        create: (code) =>
+          this.prisma.account.create({
+            data: {
+              code,
+              name: this.requiredText(dto.name, 'Account name'),
+              category: dto.category,
+              description: this.optionalText(dto.description),
+            },
+          }),
       });
     } catch (error) {
       this.throwForUniqueViolation(error, 'An account with this code exists');
@@ -115,13 +141,28 @@ export class AccountingService {
   }
 
   async createJournal(dto: CreateJournalDto) {
+    const { prefix, width } = CODE_PREFIXES.journal;
     try {
-      return await this.prisma.journal.create({
-        data: {
-          code: dto.code.trim().toUpperCase(),
-          name: this.requiredText(dto.name, 'Journal name'),
-          description: this.optionalText(dto.description),
-        },
+      return await createWithSequentialCode({
+        nextCode: async () =>
+          nextSequentialCode(
+            prefix,
+            (
+              await this.prisma.journal.findMany({
+                where: { code: { startsWith: `${prefix}-` } },
+                select: { code: true },
+              })
+            ).map((journal) => journal.code),
+            width,
+          ),
+        create: (code) =>
+          this.prisma.journal.create({
+            data: {
+              code,
+              name: this.requiredText(dto.name, 'Journal name'),
+              description: this.optionalText(dto.description),
+            },
+          }),
       });
     } catch (error) {
       this.throwForUniqueViolation(error, 'A journal with this code exists');
@@ -160,20 +201,9 @@ export class AccountingService {
 
   async createEntry(dto: CreateJournalEntryDto, actorId: string) {
     try {
-      const entry = await this.prisma.$transaction(async (transaction) => {
-        await this.requireActiveJournal(transaction, dto.journalId);
-        const lines = await this.normalizeLines(transaction, dto.lines);
-        return transaction.journalEntry.create({
-          data: {
-            journalId: dto.journalId,
-            reference: this.requiredText(dto.reference, 'Reference'),
-            description: this.requiredText(dto.description, 'Description'),
-            entryDate: this.parseDate(dto.entryDate),
-            createdById: actorId,
-            lines: { create: lines },
-          },
-          include: entryInclude,
-        });
+      const entry = await createWithSequentialCode({
+        nextCode: () => this.nextReference('journalEntry'),
+        create: (reference) => this.insertEntry(dto, actorId, reference),
       });
       return this.serializeEntry(entry);
     } catch (error) {
@@ -185,82 +215,128 @@ export class AccountingService {
     }
   }
 
+  /** Référence suivante (ECR-0001 pour une écriture, MVT-0001 pour un mouvement). */
+  private async nextReference(
+    kind: 'journalEntry' | 'movement',
+  ): Promise<string> {
+    const { prefix, width } = CODE_PREFIXES[kind];
+    const where = { reference: { startsWith: `${prefix}-` } };
+    const select = { reference: true } as const;
+    const rows =
+      kind === 'movement'
+        ? await this.prisma.financialMovement.findMany({ where, select })
+        : await this.prisma.journalEntry.findMany({ where, select });
+    return nextSequentialCode(
+      prefix,
+      rows.map((row) => row.reference),
+      width,
+    );
+  }
+
+  private insertEntry(
+    dto: CreateJournalEntryDto,
+    actorId: string,
+    reference: string,
+  ) {
+    return this.prisma.$transaction(async (transaction) => {
+      await this.requireActiveJournal(transaction, dto.journalId);
+      const lines = await this.normalizeLines(transaction, dto.lines);
+      return transaction.journalEntry.create({
+        data: {
+          journalId: dto.journalId,
+          reference,
+          description: this.requiredText(dto.description, 'Description'),
+          entryDate: this.parseDate(dto.entryDate),
+          createdById: actorId,
+          lines: { create: lines },
+        },
+        include: entryInclude,
+      });
+    });
+  }
+
   async createMovement(dto: CreateFinancialMovementDto, actorId: string) {
     try {
-      const movement = await this.prisma.$transaction(async (transaction) => {
-        await this.requireActiveJournal(transaction, dto.journalId);
-        if (dto.debitAccountId === dto.creditAccountId) {
-          throw new BadRequestException(
-            'Debit and credit accounts must be different',
-          );
-        }
-        const accounts = await transaction.account.findMany({
-          where: {
-            id: { in: [dto.debitAccountId, dto.creditAccountId] },
-            isActive: true,
-          },
-          select: accountSelect,
-        });
-        const debitAccount = accounts.find(
-          ({ id }) => id === dto.debitAccountId,
-        );
-        const creditAccount = accounts.find(
-          ({ id }) => id === dto.creditAccountId,
-        );
-        if (!debitAccount || !creditAccount) {
-          throw new BadRequestException(
-            'Select two active accounts for this movement',
-          );
-        }
-        this.validateMovementAccounts(
-          dto.type,
-          debitAccount.category,
-          creditAccount.category,
-        );
-        const amountMillimes = tndToMillimes(dto.amount);
-        const reference = this.requiredText(dto.reference, 'Reference');
-        const description = this.requiredText(dto.description, 'Description');
-        const entry = await transaction.journalEntry.create({
-          data: {
-            journalId: dto.journalId,
-            reference,
-            description,
-            entryDate: this.parseDate(dto.transactionDate),
-            createdById: actorId,
-            lines: {
-              create: [
-                {
-                  accountId: dto.debitAccountId,
-                  description,
-                  debitMillimes: amountMillimes,
-                  position: 0,
+      const movement = await createWithSequentialCode({
+        nextCode: () => this.nextReference('movement'),
+        create: (reference) =>
+          this.prisma.$transaction(async (transaction) => {
+            await this.requireActiveJournal(transaction, dto.journalId);
+            if (dto.debitAccountId === dto.creditAccountId) {
+              throw new BadRequestException(
+                'Debit and credit accounts must be different',
+              );
+            }
+            const accounts = await transaction.account.findMany({
+              where: {
+                id: { in: [dto.debitAccountId, dto.creditAccountId] },
+                isActive: true,
+              },
+              select: accountSelect,
+            });
+            const debitAccount = accounts.find(
+              ({ id }) => id === dto.debitAccountId,
+            );
+            const creditAccount = accounts.find(
+              ({ id }) => id === dto.creditAccountId,
+            );
+            if (!debitAccount || !creditAccount) {
+              throw new BadRequestException(
+                'Select two active accounts for this movement',
+              );
+            }
+            this.validateMovementAccounts(
+              dto.type,
+              debitAccount.category,
+              creditAccount.category,
+            );
+            const amountMillimes = tndToMillimes(dto.amount);
+            const description = this.requiredText(
+              dto.description,
+              'Description',
+            );
+            const entry = await transaction.journalEntry.create({
+              data: {
+                journalId: dto.journalId,
+                reference,
+                description,
+                entryDate: this.parseDate(dto.transactionDate),
+                createdById: actorId,
+                lines: {
+                  create: [
+                    {
+                      accountId: dto.debitAccountId,
+                      description,
+                      debitMillimes: amountMillimes,
+                      position: 0,
+                    },
+                    {
+                      accountId: dto.creditAccountId,
+                      description,
+                      creditMillimes: amountMillimes,
+                      position: 1,
+                    },
+                  ],
                 },
-                {
-                  accountId: dto.creditAccountId,
-                  description,
-                  creditMillimes: amountMillimes,
-                  position: 1,
-                },
-              ],
-            },
-          },
-        });
-        return transaction.financialMovement.create({
-          data: {
-            type: dto.type,
-            reference,
-            description,
-            counterparty: this.optionalText(dto.counterparty),
-            transactionDate: this.parseDate(dto.transactionDate),
-            amountMillimes,
-            journalId: dto.journalId,
-            debitAccountId: dto.debitAccountId,
-            creditAccountId: dto.creditAccountId,
-            journalEntryId: entry.id,
-            createdById: actorId,
-          },
-          include: movementInclude,
-        });
+              },
+            });
+            return transaction.financialMovement.create({
+              data: {
+                type: dto.type,
+                reference,
+                description,
+                counterparty: this.optionalText(dto.counterparty),
+                transactionDate: this.parseDate(dto.transactionDate),
+                amountMillimes,
+                journalId: dto.journalId,
+                debitAccountId: dto.debitAccountId,
+                creditAccountId: dto.creditAccountId,
+                journalEntryId: entry.id,
+                createdById: actorId,
+              },
+              include: movementInclude,
+            });
+          }),
       });
       return this.serializeMovement(movement);
     } catch (error) {

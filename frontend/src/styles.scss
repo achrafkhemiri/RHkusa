@@ -457,3 +457,26 @@ body:has(app-leaves dialog.leave-admin-dialog[open]) {
   height: 0.85rem !important;
   width: 0.85rem !important;
 }
+
+/* Code attribué automatiquement à l'enregistrement : affiché, non modifiable.
+   Sélecteur renforcé pour primer sur les styles de champ des composants. */
+html input.auto-code.auto-code {
+  background: var(--surface-2) !important;
+  border-style: dashed !important;
+  color: var(--text-2) !important;
+  cursor: default !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  font-weight: 650 !important;
+  letter-spacing: 0.02em !important;
+}
+
+html input.auto-code.auto-code:focus {
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.auto-code-hint {
+  color: var(--text-4);
+  font-size: 0.72em;
+  font-weight: 500;
+}

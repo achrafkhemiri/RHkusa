@@ -12,6 +12,7 @@ import {
 } from '../../core/legal/legal-api.service';
 
 import { PaginatorComponent, pager } from '../../shared/pagination';
+import { previewCode } from '../../shared/sequential-code';
 
 @Component({
   selector: 'app-legal',
@@ -50,8 +51,8 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
               <option value="CONTRACT">Contrat</option>
               <option value="DOSSIER">Dossier</option>
             </select>
-            <label for="record-reference">Référence</label>
-            <input id="record-reference" formControlName="reference" maxlength="80" />
+            <label for="record-reference">Référence <small class="auto-code-hint">(automatique)</small></label>
+            <input id="record-reference" class="auto-code" [value]="nextRecordReference()" readonly title="Attribuée automatiquement à l’enregistrement" />
             <label for="record-title">Titre</label>
             <input id="record-title" formControlName="title" maxlength="180" />
             <label for="record-counterparty">Partie concernée (facultatif)</label>
@@ -573,10 +574,6 @@ export class LegalComponent implements OnInit {
 
   readonly recordForm = new FormGroup({
     type: new FormControl<LegalRecordType>('CONTRACT', { nonNullable: true }),
-    reference: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(80)],
-    }),
     title: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.minLength(2), Validators.maxLength(180)],
@@ -655,6 +652,11 @@ export class LegalComponent implements OnInit {
     });
   }
 
+  /** Aperçu de la référence attribuée automatiquement (JUR-0001…). */
+  nextRecordReference(): string {
+    return previewCode('legalRecord', this.records().map((record) => record.reference));
+  }
+
   saveRecord(): void {
     if (this.recordForm.invalid || this.saving()) {
       this.recordForm.markAllAsTouched();
@@ -664,25 +666,23 @@ export class LegalComponent implements OnInit {
     this.run(
       this.api.createRecord({
         ...value,
-        reference: value.reference.trim(),
         title: value.title.trim(),
         counterparty: value.counterparty.trim(),
         description: value.description.trim(),
         startDate: value.startDate || undefined,
         endDate: value.endDate || undefined,
       }),
-      'Le dossier n’a pas pu être créé. Vérifiez sa référence et ses dates.',
-      () => {
+      'Le dossier n’a pas pu être créé. Vérifiez ses dates.',
+      (record) => {
         this.recordForm.reset({
           type: 'CONTRACT',
-          reference: '',
           title: '',
           counterparty: '',
           description: '',
           startDate: '',
           endDate: '',
         });
-        this.success.set('Le dossier a été créé.');
+        this.success.set(`Le dossier ${record.reference} a été créé.`);
         this.load();
       },
     );

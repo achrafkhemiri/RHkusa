@@ -25,6 +25,9 @@ describe('AccountingService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    // Aucune référence existante : la prochaine est ECR-0001 / MVT-0001.
+    prismaMock.journalEntry.findMany.mockResolvedValue([]);
+    prismaMock.financialMovement.findMany.mockResolvedValue([]);
     prismaMock.$transaction.mockImplementation(
       (callback: (transaction: typeof transactionMock) => Promise<unknown>) =>
         callback(transactionMock),
@@ -52,7 +55,6 @@ describe('AccountingService', () => {
       service.createEntry(
         {
           journalId: 'journal-id',
-          reference: 'REF-001',
           description: 'Unbalanced test',
           entryDate: '2026-01-01',
           lines: [

@@ -14,6 +14,7 @@ import {
 } from '../../core/accounting/accounting-api.service';
 
 import { PaginatorComponent, pager } from '../../shared/pagination';
+import { ACCOUNT_CLASS_BASE, nextAccountCode, previewCode } from '../../shared/sequential-code';
 
 @Component({
   selector: 'app-accounting',
@@ -54,8 +55,8 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
         </div>
         @if (isManager()) {
           <form class="form-grid" [formGroup]="accountForm" (ngSubmit)="saveAccount()">
-            <label for="account-code">Code</label>
-            <input id="account-code" formControlName="code" maxlength="20" />
+            <label for="account-code">Code <small class="auto-code-hint">(automatique)</small></label>
+            <input id="account-code" class="auto-code" [value]="nextAccountCode()" readonly title="Attribué automatiquement à l’enregistrement" />
             <label for="account-name">Nom du compte</label>
             <input id="account-name" formControlName="name" maxlength="120" />
             <label for="account-category">Catégorie</label>
@@ -158,8 +159,8 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
         <h2>Journaux</h2>
         @if (isManager()) {
           <form class="form-grid compact" [formGroup]="journalForm" (ngSubmit)="saveJournal()">
-            <label for="journal-code">Code du journal</label>
-            <input id="journal-code" formControlName="code" maxlength="20" />
+            <label for="journal-code">Code du journal <small class="auto-code-hint">(automatique)</small></label>
+            <input id="journal-code" class="auto-code" [value]="nextJournalCode()" readonly title="Attribué automatiquement à l’enregistrement" />
             <label for="journal-name">Nom du journal</label>
             <input id="journal-name" formControlName="name" maxlength="120" />
             <label for="journal-description">Description</label>
@@ -237,8 +238,8 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
               <option value="EXPENSE">Dépense</option>
               <option value="REVENUE">Recette</option>
             </select>
-            <label for="movement-reference">Référence</label>
-            <input id="movement-reference" formControlName="reference" maxlength="80" />
+            <label for="movement-reference">Référence <small class="auto-code-hint">(automatique)</small></label>
+            <input id="movement-reference" class="auto-code" [value]="nextMovementReference()" readonly title="Attribué automatiquement à l’enregistrement" />
             <label for="movement-description">Description</label>
             <input id="movement-description" formControlName="description" maxlength="500" />
             <label for="movement-counterparty">Tiers (facultatif)</label>
@@ -299,8 +300,8 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                 <option [value]="journal.id">{{ journal.code }} — {{ journal.name }}</option>
               }
             </select>
-            <label for="entry-reference">Référence</label>
-            <input id="entry-reference" formControlName="reference" maxlength="80" />
+            <label for="entry-reference">Référence <small class="auto-code-hint">(automatique)</small></label>
+            <input id="entry-reference" class="auto-code" [value]="nextEntryReference()" readonly title="Attribué automatiquement à l’enregistrement" />
             <label for="entry-description">Description</label>
             <input id="entry-description" formControlName="description" maxlength="500" />
             <label for="entry-date">Date</label>
@@ -648,10 +649,6 @@ export class AccountingComponent implements OnInit {
   ];
 
   readonly accountForm = new FormGroup({
-    code: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.pattern(/^[A-Z0-9][A-Z0-9._-]{0,19}$/)],
-    }),
     name: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.minLength(2), Validators.maxLength(120)],
@@ -661,10 +658,6 @@ export class AccountingComponent implements OnInit {
   });
 
   readonly journalForm = new FormGroup({
-    code: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.pattern(/^[A-Z0-9][A-Z0-9._-]{0,19}$/)],
-    }),
     name: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.minLength(2), Validators.maxLength(120)],
@@ -690,10 +683,6 @@ export class AccountingComponent implements OnInit {
 
   readonly entryForm = new FormGroup({
     journalId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-    reference: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(80)],
-    }),
     description: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.minLength(3), Validators.maxLength(500)],
@@ -713,10 +702,6 @@ export class AccountingComponent implements OnInit {
 
   readonly movementForm = new FormGroup({
     type: new FormControl<FinancialMovementType>('EXPENSE', { nonNullable: true }),
-    reference: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(80)],
-    }),
     description: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.minLength(3), Validators.maxLength(500)],
@@ -805,6 +790,26 @@ export class AccountingComponent implements OnInit {
     return this.categories.find((item) => item.value === category)?.label ?? category;
   }
 
+  /** Aperçus des codes attribués automatiquement par le serveur. */
+  nextAccountCode(): string {
+    return nextAccountCode(
+      ACCOUNT_CLASS_BASE[this.accountForm.controls.category.value],
+      this.accounts().map((account) => account.code),
+    );
+  }
+
+  nextJournalCode(): string {
+    return previewCode('journal', this.journals().map((journal) => journal.code));
+  }
+
+  nextEntryReference(): string {
+    return previewCode('journalEntry', this.entries().map((entry) => entry.reference));
+  }
+
+  nextMovementReference(): string {
+    return previewCode('movement', this.movements().map((movement) => movement.reference));
+  }
+
   saveAccount(): void {
     if (this.accountForm.invalid || this.saving()) {
       this.accountForm.markAllAsTouched();
@@ -814,19 +819,17 @@ export class AccountingComponent implements OnInit {
     this.run(
       this.api.createAccount({
         ...value,
-        code: value.code.trim().toUpperCase(),
         name: value.name.trim(),
         description: value.description.trim(),
       }),
-      'Le compte n’a pas pu être créé. Vérifiez que son code est unique.',
-      () => {
+      'Le compte n’a pas pu être créé.',
+      (account) => {
         this.accountForm.reset({
-          code: '',
           name: '',
           category: 'EXPENSE',
           description: '',
         });
-        this.success.set('Le compte a été créé.');
+        this.success.set(`Le compte ${account.code} a été créé.`);
         this.load();
       },
     );
@@ -877,14 +880,13 @@ export class AccountingComponent implements OnInit {
     this.run(
       this.api.createJournal({
         ...value,
-        code: value.code.trim().toUpperCase(),
         name: value.name.trim(),
         description: value.description.trim(),
       }),
-      'Le journal n’a pas pu être créé. Vérifiez que son code est unique.',
-      () => {
-        this.journalForm.reset({ code: '', name: '', description: '' });
-        this.success.set('Le journal a été créé.');
+      'Le journal n’a pas pu être créé.',
+      (journal) => {
+        this.journalForm.reset({ name: '', description: '' });
+        this.success.set(`Le journal ${journal.code} a été créé.`);
         this.load();
       },
     );
@@ -936,7 +938,6 @@ export class AccountingComponent implements OnInit {
     this.run(
       this.api.createEntry({
         journalId: value.journalId,
-        reference: value.reference.trim(),
         description: value.description.trim(),
         entryDate: value.entryDate,
         lines: [
@@ -945,11 +946,10 @@ export class AccountingComponent implements OnInit {
         ],
       }),
       'L’écriture n’a pas pu être créée. Vérifiez les comptes et les montants.',
-      () => {
-        this.entryForm.controls.reference.setValue('');
+      (entry) => {
         this.entryForm.controls.description.setValue('');
         this.entryForm.controls.amount.setValue(null);
-        this.success.set('L’écriture équilibrée a été créée en brouillon.');
+        this.success.set(`L’écriture équilibrée ${entry.reference} a été créée en brouillon.`);
         this.load();
       },
     );
@@ -965,18 +965,16 @@ export class AccountingComponent implements OnInit {
     this.run(
       this.api.createMovement({
         ...value,
-        reference: value.reference.trim(),
         description: value.description.trim(),
         counterparty: value.counterparty.trim(),
         amount: value.amount,
       }),
       'Le mouvement n’a pas pu être créé. Vérifiez les comptes compatibles avec son type.',
-      () => {
-        this.movementForm.controls.reference.setValue('');
+      (movement) => {
         this.movementForm.controls.description.setValue('');
         this.movementForm.controls.counterparty.setValue('');
         this.movementForm.controls.amount.setValue(null);
-        this.success.set('Le mouvement et son écriture brouillon ont été enregistrés.');
+        this.success.set(`Le mouvement ${movement.reference} et son écriture brouillon ont été enregistrés.`);
         this.load();
       },
     );

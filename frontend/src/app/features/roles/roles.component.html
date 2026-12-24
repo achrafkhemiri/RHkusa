@@ -249,7 +249,7 @@
         <header class="dialog-heading">
           <div class="dialog-title-group">
             <span class="dialog-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 19 7v5c0 4.2-2.8 7-7 8.5C7.8 19 5 16.2 5 12V7l7-3.5Z" /><path d="M12 8v8m-4-4h8" /></svg></span>
-            <div><p class="section-kicker">Nouvel accès</p><h2 id="create-role-title">Créer un rôle</h2><p>Définissez un nom et un code unique pour ce profil.</p></div>
+            <div><p class="section-kicker">Nouvel accès</p><h2 id="create-role-title">Créer un rôle</h2><p>Donnez un nom à ce profil ; son code est attribué automatiquement.</p></div>
           </div>
           <button class="icon-button" type="button" (click)="closeCreateDialog()" aria-label="Fermer la fenêtre" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
         </header>
@@ -262,14 +262,13 @@
           <div class="form-fields">
             <div class="field">
               <label for="role-name">Nom affiché</label>
-              <input id="role-name" type="text" formControlName="name" placeholder="Ex. Développeur, Chef d’équipe…" autocomplete="off" (input)="onNameInput()" />
+              <input id="role-name" type="text" formControlName="name" placeholder="Ex. Développeur, Chef d’équipe…" autocomplete="off" />
               <small>Ce nom sera proposé comme « Poste » lors de la création d’un employé.</small>
             </div>
             <div class="field">
-              <label for="role-code">Code du rôle</label>
-              <input id="role-code" type="text" formControlName="code" placeholder="Ex. COMPTABLE" autocomplete="off" maxlength="40" />
-              <small>Majuscules, chiffres et soulignements, en commençant par une lettre.</small>
-              @if (createForm.controls.code.touched && createForm.controls.code.invalid) { <span class="field-error">Saisissez un code valide, par exemple COMPTABLE.</span> }
+              <label for="role-code">Code du rôle <small class="auto-code-hint">(automatique)</small></label>
+              <input id="role-code" type="text" class="auto-code" [value]="nextRoleCode()" readonly title="Attribué automatiquement à l’enregistrement" />
+              <small>Attribué automatiquement à l’enregistrement.</small>
             </div>
           </div>
           <div class="dialog-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></svg><span>Le rôle sera créé sans permission. Vous pourrez configurer ses accès juste après sa création.</span></div>

@@ -52,7 +52,6 @@ describe('LeaveTypeSettingsComponent', () => {
 
   it('crée un type maladie à 3 jours par an', async () => {
     component.form.patchValue({
-      code: 'SICK',
       name: 'Congé maladie',
       accrualMethod: 'ANNUAL',
       accrualDays: 3,
@@ -60,12 +59,13 @@ describe('LeaveTypeSettingsComponent', () => {
     });
     await fixture.whenStable();
     expect(component.preview()).toContain('3 j au début de chaque année');
+    // Le code n'est plus saisi : aperçu du code automatique (ANNUAL ne compte pas).
+    expect(component.displayCode()).toBe('CONG-001');
 
     component.save();
     const request = http.expectOne(TYPES_URL);
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual({
-      code: 'SICK',
       name: 'Congé maladie',
       description: '',
       isPaid: true,
@@ -84,11 +84,12 @@ describe('LeaveTypeSettingsComponent', () => {
 
     expect(changed).toBe(1);
     expect(component.success()).toContain('Congé maladie');
+    expect(component.success()).toContain('ANNUAL');
   });
 
   it('passe le congé annuel à 2,2 jours par mois avec report de 5 jours', async () => {
     component.edit(ANNUAL);
-    expect(component.form.controls.code.disabled).toBeTrue();
+    expect(component.displayCode()).toBe('ANNUAL');
     component.form.patchValue({
       accrualMethod: 'MONTHLY',
       accrualDays: 2.2,
@@ -119,7 +120,7 @@ describe('LeaveTypeSettingsComponent', () => {
   });
 
   it('bloque une règle automatique sans jours', async () => {
-    component.form.patchValue({ code: 'X', name: 'Test', accrualMethod: 'MONTHLY', accrualDays: 0 });
+    component.form.patchValue({ name: 'Test', accrualMethod: 'MONTHLY', accrualDays: 0 });
     await fixture.whenStable();
 
     component.save();
@@ -129,7 +130,7 @@ describe('LeaveTypeSettingsComponent', () => {
   });
 
   it('un type sans solde est envoyé en manuel', async () => {
-    component.form.patchValue({ code: 'UNPAID2', name: 'Sans solde', tracksBalance: false, isPaid: false });
+    component.form.patchValue({ name: 'Sans solde', tracksBalance: false, isPaid: false });
     await fixture.whenStable();
     expect(component.isAutomatic()).toBeFalse();
 
@@ -142,7 +143,7 @@ describe('LeaveTypeSettingsComponent', () => {
   });
 
   it('en manuel, envoie le droit annuel saisi pour chaque employé', async () => {
-    component.form.patchValue({ code: 'ANNUAL2', name: 'Annuel', accrualMethod: 'MANUAL', manualDays: 26 });
+    component.form.patchValue({ name: 'Annuel', accrualMethod: 'MANUAL', manualDays: 26 });
     await fixture.whenStable();
 
     component.save();
@@ -154,7 +155,7 @@ describe('LeaveTypeSettingsComponent', () => {
   });
 
   it('affiche le message de l’API en cas d’erreur', () => {
-    component.form.patchValue({ code: 'ANNUAL', name: 'Doublon', accrualMethod: 'MONTHLY', accrualDays: 1.5 });
+    component.form.patchValue({ name: 'Doublon', accrualMethod: 'MONTHLY', accrualDays: 1.5 });
     component.save();
     http
       .expectOne(TYPES_URL)

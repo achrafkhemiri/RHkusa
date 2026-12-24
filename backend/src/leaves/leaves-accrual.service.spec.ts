@@ -215,7 +215,6 @@ describe('LeavesService — calcul automatique des soldes', () => {
     it('refuse un calcul automatique sans jours ou sur un type sans solde', async () => {
       await expect(
         service.createType({
-          code: 'X',
           name: 'Test',
           isPaid: true,
           tracksBalance: true,
@@ -225,7 +224,6 @@ describe('LeavesService — calcul automatique des soldes', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
       await expect(
         service.createType({
-          code: 'X',
           name: 'Test',
           isPaid: false,
           tracksBalance: false,
@@ -235,7 +233,6 @@ describe('LeavesService — calcul automatique des soldes', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
       await expect(
         service.createType({
-          code: 'X',
           name: 'Test',
           isPaid: true,
           tracksBalance: true,
@@ -246,11 +243,14 @@ describe('LeavesService — calcul automatique des soldes', () => {
       expect(prismaMock.leaveType.create).not.toHaveBeenCalled();
     });
 
-    it('crée un type maladie à 3 jours par an', async () => {
+    it('crée un type maladie à 3 jours par an, avec le code suivant', async () => {
+      prismaMock.leaveType.findMany.mockResolvedValue([
+        { code: 'CONG-001' },
+        { code: 'CONG-007' },
+      ]);
       prismaMock.leaveType.create.mockResolvedValue({ id: 'type-sick' });
 
       await service.createType({
-        code: 'SICK2',
         name: ' Maladie ',
         isPaid: true,
         tracksBalance: true,
@@ -260,6 +260,7 @@ describe('LeavesService — calcul automatique des soldes', () => {
 
       expect(prismaMock.leaveType.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
+          code: 'CONG-008',
           name: 'Maladie',
           accrualMethod: LeaveAccrualMethod.ANNUAL,
           accrualDays: 3,

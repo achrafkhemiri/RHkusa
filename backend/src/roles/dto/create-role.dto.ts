@@ -4,14 +4,11 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  Matches,
   MinLength,
 } from 'class-validator';
 
 export class CreateRoleDto {
-  @IsString()
-  @Matches(/^[A-Z][A-Z0-9_]*$/)
-  code!: string;
+  // Code attribué automatiquement par le serveur (ROLE-001…).
 
   @IsString()
   @MinLength(2)

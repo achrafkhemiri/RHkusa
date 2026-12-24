@@ -75,7 +75,6 @@ export class AccountingApiService {
   }
 
   createAccount(payload: {
-    code: string;
     name: string;
     category: AccountCategory;
     description?: string;
@@ -95,7 +94,6 @@ export class AccountingApiService {
   }
 
   createJournal(payload: {
-    code: string;
     name: string;
     description?: string;
   }): Observable<Journal> {
@@ -115,7 +113,6 @@ export class AccountingApiService {
 
   createEntry(payload: {
     journalId: string;
-    reference: string;
     description: string;
     entryDate: string;
     lines: Array<{
@@ -142,7 +139,6 @@ export class AccountingApiService {
 
   createMovement(payload: {
     type: FinancialMovementType;
-    reference: string;
     description: string;
     counterparty?: string;
     transactionDate: string;

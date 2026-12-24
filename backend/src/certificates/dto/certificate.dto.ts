@@ -4,15 +4,12 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
 
 export class CreateCertificateTemplateDto {
-  @IsString()
-  @Matches(/^[A-Z][A-Z0-9_-]*$/)
-  code!: string;
+  // Code attribué automatiquement par le serveur (ATT-001…).
 
   @IsString()
   @MinLength(2)

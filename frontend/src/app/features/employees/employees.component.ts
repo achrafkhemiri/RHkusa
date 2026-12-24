@@ -990,8 +990,8 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
 
           @if (canEditContracts()) {
             <form class="contract-form" [formGroup]="contractForm" (ngSubmit)="saveContract()">
-              <label for="contract-reference">Référence</label>
-              <input id="contract-reference" formControlName="reference" />
+              <label for="contract-reference">Référence <small class="auto-code-hint">{{ editingContractId() ? '(fixe)' : '(automatique)' }}</small></label>
+              <input id="contract-reference" class="auto-code" [value]="contractReference()" readonly title="Attribuée automatiquement à l’enregistrement" />
               <label for="contract-type">Type</label>
               <select id="contract-type" formControlName="contractType">
                 <option value="CDI">CDI</option>
@@ -1872,7 +1872,6 @@ export class EmployeesComponent implements OnInit {
   readonly usernameRequired = computed(() => this.roleRequired());
 
   readonly contractForm = new FormGroup({
-    reference: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
     contractType: new FormControl('CDI', { nonNullable: true, validators: [Validators.required] }),
     startDate: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
     endDate: new FormControl('', { nonNullable: true }),
@@ -2769,19 +2768,28 @@ export class EmployeesComponent implements OnInit {
       : this.api.createContract(employee.id, payload);
     this.run(
       request,
-      'Le contrat n’a pas pu être enregistré. Vérifiez les références et les dates.',
-      () => {
+      'Le contrat n’a pas pu être enregistré. Vérifiez les dates.',
+      (contract) => {
         this.resetContractForm();
-        this.success.set('Le contrat a été enregistré.');
+        this.success.set(`Le contrat ${contract.reference} a été enregistré.`);
         this.load(employee.id);
       },
     );
   }
 
+  /**
+   * Référence du contrat : la sienne en modification ; pour un nouveau contrat, la numérotation
+   * est commune à tous les employés et se fait à l'enregistrement (CTR-0001…).
+   */
+  contractReference(): string {
+    const editingId = this.editingContractId();
+    const editing = editingId ? this.selectedEmployee()?.contracts?.find((item) => item.id === editingId) : null;
+    return editing?.reference ?? 'CTR-… (attribuée à l’enregistrement)';
+  }
+
   editContract(contract: EmploymentContract): void {
     this.editingContractId.set(contract.id);
     this.contractForm.reset({
-      reference: contract.reference,
       contractType: contract.contractType,
       startDate: this.dateInput(contract.startDate),
       endDate: this.dateInput(contract.endDate),
@@ -2795,7 +2803,6 @@ export class EmployeesComponent implements OnInit {
   resetContractForm(): void {
     this.editingContractId.set(null);
     this.contractForm.reset({
-      reference: '',
       contractType: 'CDI',
       startDate: '',
       endDate: '',

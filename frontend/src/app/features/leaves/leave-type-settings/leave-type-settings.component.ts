@@ -12,6 +12,7 @@ import {
   LeavesApiService,
 } from '../../../core/leaves/leaves-api.service';
 import { accrualRuleLabel, deadlineLabel, formatDays, fullYearDays, MONTH_NAMES } from './leave-accrual-format';
+import { previewCode } from '../../../shared/sequential-code';
 
 /**
  * Types de congés et calcul automatique de leur solde :
@@ -42,10 +43,6 @@ export class LeaveTypeSettingsComponent {
   readonly days = Array.from({ length: 31 }, (_, index) => index + 1);
 
   readonly form = new FormGroup({
-    code: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.pattern(/^[A-Z][A-Z0-9_-]*$/)],
-    }),
     name: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(2)] }),
     description: new FormControl('', { nonNullable: true }),
     isPaid: new FormControl(true, { nonNullable: true }),
@@ -153,12 +150,16 @@ export class LeaveTypeSettingsComponent {
     this.resetForm();
   }
 
+  /** Code du type : le sien en modification, sinon l'aperçu du code automatique. */
+  displayCode(): string {
+    return this.editing()?.code ?? previewCode('leaveType', this.types().map((type) => type.code));
+  }
+
   edit(type: LeaveType): void {
     this.editing.set(type);
     this.success.set('');
     this.error.set('');
     this.form.reset({
-      code: type.code,
       name: type.name,
       description: type.description ?? '',
       isPaid: type.isPaid,
@@ -178,7 +179,6 @@ export class LeaveTypeSettingsComponent {
       hasReminder: !type.balanceDeadlineDay || (type.reminderDaysBefore ?? null) !== null,
       reminderDaysBefore: type.reminderDaysBefore ?? 30,
     });
-    this.form.controls.code.disable();
     this.form.controls.tracksBalance.disable();
   }
 
@@ -199,10 +199,13 @@ export class LeaveTypeSettingsComponent {
     const editing = this.editing();
     const request: Observable<LeaveType> = editing
       ? this.api.updateType(editing.id, payload)
-      : this.api.createType({ ...payload, code: value.code.trim(), tracksBalance: value.tracksBalance });
-    this.run(request, editing ? `« ${payload.name} » a été mis à jour.` : `« ${payload.name} » a été créé.`, () => {
-      this.startCreate();
-    });
+      : this.api.createType({ ...payload, tracksBalance: value.tracksBalance });
+    this.run(
+      request,
+      (saved) =>
+        editing ? `« ${payload.name} » a été mis à jour.` : `« ${payload.name} » a été créé (code ${saved.code}).`,
+      () => this.startCreate(),
+    );
   }
 
   setActive(type: LeaveType, isActive: boolean): void {
@@ -256,7 +259,6 @@ export class LeaveTypeSettingsComponent {
 
   private resetForm(): void {
     this.form.reset({
-      code: '',
       name: '',
       description: '',
       isPaid: true,
@@ -276,20 +278,23 @@ export class LeaveTypeSettingsComponent {
       hasReminder: true,
       reminderDaysBefore: 30,
     });
-    this.form.controls.code.enable();
     this.form.controls.tracksBalance.enable();
   }
 
-  private run(request: Observable<unknown>, successMessage: string, onSuccess?: () => void): void {
+  private run<T>(
+    request: Observable<T>,
+    successMessage: string | ((result: T) => string),
+    onSuccess?: () => void,
+  ): void {
     if (this.saving()) return;
     this.saving.set(true);
     this.error.set('');
     this.success.set('');
     request.subscribe({
-      next: () => {
+      next: (result) => {
         this.saving.set(false);
         onSuccess?.();
-        this.success.set(successMessage);
+        this.success.set(typeof successMessage === 'function' ? successMessage(result) : successMessage);
         this.changed.emit();
       },
       error: (error: unknown) => {

@@ -317,10 +317,6 @@ export class CourseFormPageComponent implements OnInit {
     if (form.title.trim().length < 2) {
       return fail('Le titre doit contenir au moins 2 caractères.');
     }
-    const code = form.code.trim().toUpperCase();
-    if (code && !/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(code)) {
-      return fail('Le code ne peut contenir que des lettres, chiffres, points, tirets et soulignés.');
-    }
     let videoId: string | null = null;
     let playlistId: string | null = null;
     if (form.courseType === 'YOUTUBE') {
@@ -367,7 +363,6 @@ export class CourseFormPageComponent implements OnInit {
     const internal = form.courseType === 'INTERNAL';
     return {
       title: form.title.trim(),
-      code: code || null,
       description: text(form.description),
       courseType: form.courseType,
       youtubeVideoId: videoId,

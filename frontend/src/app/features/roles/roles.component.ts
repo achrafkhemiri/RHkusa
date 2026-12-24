@@ -14,6 +14,7 @@ import {
   levelOf,
   withLevel,
 } from './permission-labels';
+import { previewCode } from '../../shared/sequential-code';
 
 import { PaginatorComponent, pager } from '../../shared/pagination';
 
@@ -95,27 +96,14 @@ export class RolesComponent implements OnInit {
   );
 
   readonly createForm = new FormGroup({
-    code: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.pattern(/^[A-Z][A-Z0-9_]*$/)],
-    }),
     name: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.minLength(2)],
     }),
   });
 
-  /** Propose automatiquement le code (MAJUSCULES_SANS_ACCENT) à partir du nom. */
-  onNameInput(): void {
-    const code = this.createForm.controls.name.value
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toUpperCase()
-      .replace(/[^A-Z0-9]+/g, '_')
-      .replace(/^[^A-Z]+|_+$/g, '')
-      .slice(0, 40);
-    this.createForm.controls.code.setValue(code);
-  }
+  /** Aperçu du code attribué automatiquement au nouveau rôle (ROLE-001…). */
+  readonly nextRoleCode = computed(() => previewCode('role', this.roles().map((role) => role.code)));
 
   ngOnInit(): void {
     this.load();
@@ -145,7 +133,7 @@ export class RolesComponent implements OnInit {
   openCreateDialog(): void {
     this.error.set('');
     this.success.set('');
-    this.createForm.reset({ code: '', name: '' });
+    this.createForm.reset({ name: '' });
     this.createDialogOpen.set(true);
     const dialog = this.createDialog?.nativeElement;
     if (dialog && !dialog.open) dialog.showModal();
@@ -159,7 +147,7 @@ export class RolesComponent implements OnInit {
 
   onCreateDialogClosed(): void {
     this.createDialogOpen.set(false);
-    this.createForm.reset({ code: '', name: '' });
+    this.createForm.reset({ name: '' });
     this.error.set('');
   }
 
@@ -244,10 +232,10 @@ export class RolesComponent implements OnInit {
     this.api.createRole({ ...this.createForm.getRawValue(), permissionIds: [] }).subscribe({
       next: (role) => {
         this.closeCreateDialog();
-        this.success.set(`Le rôle « ${role.name} » a été créé. Cliquez sur « Modifier » pour configurer ses permissions.`);
+        this.success.set(`Le rôle « ${role.name} » (${role.code}) a été créé. Cliquez sur « Modifier » pour configurer ses permissions.`);
         this.load();
       },
-      error: () => this.error.set('La création du rôle a échoué. Vérifiez le code et réessayez.'),
+      error: () => this.error.set('La création du rôle a échoué. Réessayez.'),
       complete: () => this.saving.set(false),
     });
   }

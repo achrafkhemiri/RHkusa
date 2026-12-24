@@ -107,10 +107,7 @@ export class CourseDto {
   @MaxLength(160)
   title!: string;
 
-  @IsOptional()
-  @IsString()
-  @Matches(/^[A-Z0-9][A-Z0-9._-]{0,39}$/)
-  code?: string | null;
+  // Code attribué automatiquement à la création (FOR-0001…), puis inchangé.
 
   @IsOptional()
   @IsString()

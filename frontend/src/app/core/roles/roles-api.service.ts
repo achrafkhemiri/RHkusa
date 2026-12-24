@@ -50,7 +50,6 @@ export class RolesApiService {
   }
 
   createRole(input: {
-    code: string;
     name: string;
     permissionIds: string[];
   }): Observable<ManagedRole> {

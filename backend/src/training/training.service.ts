@@ -21,6 +21,7 @@ import {
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { millimesToTnd, tndToMillimes } from '../common/money';
+import { CODE_PREFIXES, nextSequentialCode } from '../common/sequential-code';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -412,6 +413,7 @@ export class TrainingService {
     const course = await this.prisma.course.create({
       data: {
         ...data,
+        code: await this.nextCourseCode(),
         createdById: user.id,
         audiences: { create: this.audienceRows(dto) },
         sessions: { create: this.sessionRows(dto.sessions) },
@@ -1504,6 +1506,20 @@ export class TrainingService {
   }
 
   /** Checks the form and turns it into course columns. */
+  /** Code suivant des cours (FOR-0001…). */
+  private async nextCourseCode(): Promise<string> {
+    const { prefix, width } = CODE_PREFIXES.course;
+    const courses = await this.prisma.course.findMany({
+      where: { code: { startsWith: `${prefix}-` } },
+      select: { code: true },
+    });
+    return nextSequentialCode(
+      prefix,
+      courses.map((course) => course.code),
+      width,
+    );
+  }
+
   private async courseData(
     dto: CourseDto,
     existing: { id: string; categoryId: string | null } | null,
@@ -1545,21 +1561,10 @@ export class TrainingService {
         throw new BadRequestException('Category not found or inactive');
       }
     }
-    const code = this.optionalText(dto.code);
-    if (code) {
-      const clash = await this.prisma.course.findFirst({
-        where: { code, ...(existing ? { NOT: { id: existing.id } } : {}) },
-        select: { id: true },
-      });
-      if (clash) {
-        throw new ConflictException('A course with this code already exists');
-      }
-    }
     const video = dto.courseType === CourseType.YOUTUBE;
     const playlist = dto.courseType === CourseType.PLAYLIST;
     return {
       title: this.requiredText(dto.title),
-      code,
       description: this.optionalText(dto.description),
       courseType: dto.courseType,
       youtubeVideoId: video ? dto.youtubeVideoId : null,

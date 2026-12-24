@@ -64,7 +64,6 @@ export class CertificatesApiService {
   }
 
   createTemplate(payload: {
-    code: string;
     name: string;
     description?: string;
     body: string;
