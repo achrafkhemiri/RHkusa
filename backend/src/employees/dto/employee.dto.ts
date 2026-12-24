@@ -213,12 +213,30 @@ export class CreateEmployeeDto extends EmployeeExtraFieldsDto {
   @IsUUID('4')
   branchId?: string | null;
 
+  /** Obligatoire, sauf pour un directeur de branche (vérifié par le service). */
+  @IsOptional()
   @IsUUID('4')
-  departmentId!: string;
+  departmentId?: string | null;
 
   @IsOptional()
   @IsUUID('4')
   teamId?: string | null;
+
+  // ── Responsabilités (indépendantes du rattachement ; null pour retirer) ──
+  /** Branche dirigée : celle de la fiche. */
+  @IsOptional()
+  @IsUUID('4')
+  directedBranchId?: string | null;
+
+  /** Département dirigé (chef de département) : celui de la fiche. */
+  @IsOptional()
+  @IsUUID('4')
+  managedDepartmentId?: string | null;
+
+  /** Équipe dirigée : du département de la fiche ; membre de cette équipe ou d'aucune. */
+  @IsOptional()
+  @IsUUID('4')
+  ledTeamId?: string | null;
 
   /** Facultatif : généré automatiquement (EMP-0001, EMP-0002...). */
   @IsOptional()
@@ -353,6 +371,22 @@ export class UpdateEmployeeDto extends EmployeeExtraFieldsDto {
   @IsOptional()
   @IsUUID('4')
   teamId?: string | null;
+
+  // ── Responsabilités (indépendantes du rattachement ; null pour retirer) ──
+  /** Branche dirigée : celle de la fiche. */
+  @IsOptional()
+  @IsUUID('4')
+  directedBranchId?: string | null;
+
+  /** Département dirigé (chef de département) : celui de la fiche. */
+  @IsOptional()
+  @IsUUID('4')
+  managedDepartmentId?: string | null;
+
+  /** Équipe dirigée : du département de la fiche ; membre de cette équipe ou d'aucune. */
+  @IsOptional()
+  @IsUUID('4')
+  ledTeamId?: string | null;
 
   @IsOptional()
   @IsEnum(EmployeeStatus)

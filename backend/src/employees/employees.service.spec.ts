@@ -81,6 +81,9 @@ describe('EmployeesService', () => {
     employeeQualification: { deleteMany: jest.fn(), createMany: jest.fn() },
     salarySetting: { deleteMany: jest.fn() },
     role: { findMany: jest.fn() },
+    branch: { updateMany: jest.fn(), update: jest.fn() },
+    department: { updateMany: jest.fn(), update: jest.fn() },
+    team: { updateMany: jest.fn(), update: jest.fn() },
   };
   const reference = () => ({ findUnique: jest.fn() });
   const prismaMock = {
@@ -94,9 +97,9 @@ describe('EmployeesService', () => {
     user: { findFirst: jest.fn() },
     role: { findUnique: jest.fn() },
     company: { findUnique: jest.fn() },
-    branch: { findUnique: jest.fn() },
-    department: { findUnique: jest.fn() },
-    team: { findUnique: jest.fn() },
+    branch: { findUnique: jest.fn(), findFirst: jest.fn() },
+    department: { findUnique: jest.fn(), findFirst: jest.fn() },
+    team: { findUnique: jest.fn(), findFirst: jest.fn() },
     skillCategory: { findMany: jest.fn() },
     degreeLevel: reference(),
     degreeName: reference(),
@@ -147,6 +150,10 @@ describe('EmployeesService', () => {
     prismaMock.team.findUnique.mockResolvedValue({
       departmentId: ID.departmentA,
     });
+    // Aucune responsabilité existante.
+    prismaMock.branch.findFirst.mockResolvedValue(null);
+    prismaMock.department.findFirst.mockResolvedValue(null);
+    prismaMock.team.findFirst.mockResolvedValue(null);
     prismaMock.skillCategory.findMany.mockResolvedValue([
       { id: ID.category, skillDomainId: ID.domain, isActive: true },
     ]);
@@ -371,6 +378,82 @@ describe('EmployeesService', () => {
       expect(employeeData).toEqual(expect.objectContaining({ teamId: null }));
     });
 
+    it('crée un chef d’équipe qui n’est pas membre de l’équipe', async () => {
+      await service.createEmployee(
+        validDto({ teamId: null, ledTeamId: ID.team }),
+        'actor-id',
+      );
+
+      const employeeData = (
+        transactionMock.employee.create.mock.calls[0] as [
+          { data: CreatedEmployeeData },
+        ]
+      )[0].data;
+      expect(employeeData.teamId).toBeNull();
+      expect(transactionMock.team.update).toHaveBeenCalledWith({
+        where: { id: ID.team },
+        data: { leadEmployeeId: 'employee-id' },
+      });
+    });
+
+    it('crée un membre d’équipe qui est aussi chef de département et directeur de branche', async () => {
+      await service.createEmployee(
+        validDto({
+          directedBranchId: ID.branch,
+          managedDepartmentId: ID.departmentA,
+        }),
+        'actor-id',
+      );
+
+      expect(transactionMock.branch.update).toHaveBeenCalledWith({
+        where: { id: ID.branch },
+        data: { directorEmployeeId: 'employee-id' },
+      });
+      expect(transactionMock.department.update).toHaveBeenCalledWith({
+        where: { id: ID.departmentA },
+        data: { managerEmployeeId: 'employee-id' },
+      });
+      expect(transactionMock.team.update).not.toHaveBeenCalled();
+    });
+
+    it('accepte un directeur de branche sans département, et refuse les autres', async () => {
+      await service.createEmployee(
+        validDto({
+          departmentId: null,
+          teamId: null,
+          directedBranchId: ID.branch,
+        }),
+        'actor-id',
+      );
+      expect(transactionMock.branch.update).toHaveBeenCalled();
+
+      await expect(
+        service.createEmployee(
+          validDto({ departmentId: null, teamId: null }),
+          'actor-id',
+        ),
+      ).rejects.toThrow('Le département est obligatoire');
+    });
+
+    it('refuse une responsabilité hors du rattachement', async () => {
+      await expect(
+        service.createEmployee(
+          validDto({ directedBranchId: ID.otherBranch }),
+          'actor-id',
+        ),
+      ).rejects.toThrow('rattaché à cette branche');
+
+      prismaMock.team.findUnique.mockResolvedValue({
+        departmentId: ID.departmentA,
+      });
+      await expect(
+        service.createEmployee(
+          validDto({ teamId: ID.team, ledTeamId: ID.otherTeam }),
+          'actor-id',
+        ),
+      ).rejects.toThrow('ne pas être membre d’une autre équipe');
+    });
+
     it('refuses specialities from another domain', async () => {
       prismaMock.skillCategory.findMany.mockResolvedValue([
         { id: ID.category, skillDomainId: ID.otherDomain, isActive: true },
@@ -476,6 +559,38 @@ describe('EmployeesService', () => {
           data: <unknown>expect.objectContaining({ teamId: ID.otherTeam }),
         }),
       );
+    });
+
+    it('retire la responsabilité d’équipe quand le chef rejoint une autre équipe', async () => {
+      prismaMock.team.findFirst.mockResolvedValue({ id: ID.team });
+      prismaMock.team.findUnique.mockResolvedValue({
+        departmentId: ID.departmentA,
+      });
+
+      await service.updateEmployee(
+        'employee-id',
+        { teamId: ID.otherTeam },
+        'actor-id',
+      );
+
+      expect(transactionMock.team.updateMany).toHaveBeenCalledWith({
+        where: { leadEmployeeId: 'employee-id' },
+        data: { leadEmployeeId: null },
+      });
+      expect(transactionMock.team.update).not.toHaveBeenCalled();
+    });
+
+    it('nomme le chef de son département sans autre changement', async () => {
+      await service.updateEmployee(
+        'employee-id',
+        { managedDepartmentId: ID.departmentA },
+        'actor-id',
+      );
+
+      expect(transactionMock.department.update).toHaveBeenCalledWith({
+        where: { id: ID.departmentA },
+        data: { managerEmployeeId: 'employee-id' },
+      });
     });
 
     it('refuses to move to a department of another branch', async () => {

@@ -137,6 +137,12 @@ export class UpdateBranchDto {
   @IsString()
   @MaxLength(300)
   address?: string | null;
+
+  /** Directeur (employé rattaché à la branche) ; null pour retirer. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsUUID('4')
+  directorEmployeeId?: string | null;
 }
 
 export class UpdateDepartmentDto {

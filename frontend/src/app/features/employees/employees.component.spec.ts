@@ -163,6 +163,7 @@ describe('EmployeesComponent — formulaire employé', () => {
       'Branche (optionnelle)',
       'Département',
       'Équipe (optionnelle)',
+      'Responsabilités (facultatif)',
     ]);
     const departments = Array.from(form.querySelectorAll('#employee-department option'))
       .map((item) => item.textContent?.trim() ?? '')
@@ -361,6 +362,9 @@ describe('EmployeesComponent — formulaire employé', () => {
       branchId: 'br-tunis',
       departmentId: 'dep-it',
       teamId: 'team-dev',
+      directedBranchId: null,
+      managedDepartmentId: null,
+      ledTeamId: null,
     });
 
     request.flush({
@@ -377,6 +381,40 @@ describe('EmployeesComponent — formulaire employé', () => {
       temporaryPassword: '123456789123',
       fullName: 'Éloïse Ben Salah',
     });
+  });
+
+  it('chef d’équipe uniquement : dirige l’équipe sans en être membre', () => {
+    fillValidForm();
+    component.employeeForm.patchValue({ teamId: 'team-dev', isTeamLead: true, teamMember: false });
+    component.saveEmployee();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === `${API_URL}/employees`);
+    expect(request.request.body).toEqual(
+      jasmine.objectContaining({ teamId: null, ledTeamId: 'team-dev', managedDepartmentId: null, directedBranchId: null }),
+    );
+  });
+
+  it('membre d’équipe et chef de département', () => {
+    fillValidForm();
+    component.employeeForm.patchValue({ teamId: 'team-dev', isDepartmentManager: true });
+    component.saveEmployee();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === `${API_URL}/employees`);
+    expect(request.request.body).toEqual(
+      jasmine.objectContaining({ teamId: 'team-dev', departmentId: 'dep-it', managedDepartmentId: 'dep-it', ledTeamId: null }),
+    );
+  });
+
+  it('directeur de branche : le département devient facultatif', () => {
+    const department = component.employeeForm.controls.departmentId;
+    department.setValue('');
+    expect(department.hasError('required')).toBeTrue();
+
+    component.employeeForm.controls.isBranchDirector.setValue(true);
+    expect(department.valid).toBeTrue();
+
+    component.employeeForm.controls.isBranchDirector.setValue(false);
+    expect(department.hasError('required')).toBeTrue();
   });
 
   it('affiche le message d’erreur renvoyé par l’API', () => {

@@ -7,6 +7,14 @@ import {
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
+import {
+  applyLeadership,
+  assertDepartmentOrDirector,
+  currentLeadership,
+  NO_LEADERSHIP,
+  resolveLeadership,
+  sameLeadership,
+} from './leadership';
 import { EmployeeHistoryType, EmployeeStatus, Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
@@ -139,7 +147,6 @@ const REQUIRED_ON_UPDATE: Partial<Record<keyof UpdateEmployeeDto, string>> = {
   experienceId: 'L’expérience',
   contractTypeId: 'Le type de contrat',
   companyId: 'L’entreprise',
-  departmentId: 'Le département',
 };
 
 const MIN_AGE = 18;
@@ -295,15 +302,31 @@ export class EmployeesService {
         orderBy: { name: 'asc' },
       }),
       this.prisma.branch.findMany({
-        select: { id: true, name: true, companyId: true },
+        select: {
+          id: true,
+          name: true,
+          companyId: true,
+          directorEmployeeId: true,
+        },
         orderBy: { name: 'asc' },
       }),
       this.prisma.department.findMany({
-        select: { id: true, name: true, companyId: true, branchId: true },
+        select: {
+          id: true,
+          name: true,
+          companyId: true,
+          branchId: true,
+          managerEmployeeId: true,
+        },
         orderBy: { name: 'asc' },
       }),
       this.prisma.team.findMany({
-        select: { id: true, name: true, departmentId: true },
+        select: {
+          id: true,
+          name: true,
+          departmentId: true,
+          leadEmployeeId: true,
+        },
         orderBy: { name: 'asc' },
       }),
     ]);
@@ -495,12 +518,19 @@ export class EmployeesService {
       hiredAt,
       companyId: dto.companyId,
       branchId: dto.branchId ?? null,
-      departmentId: dto.departmentId,
+      departmentId: dto.departmentId ?? null,
       teamId: dto.teamId ?? null,
       skillDomainId: dto.skillDomainId ?? null,
       skillCategoryIds,
     };
     await this.validateState(state);
+    const leadership = await resolveLeadership(
+      this.prisma,
+      state,
+      dto,
+      NO_LEADERSHIP,
+    );
+    assertDepartmentOrDirector(state, leadership);
 
     const employeeNumber =
       dto.employeeNumber?.trim() || (await this.nextEmployeeNumber());
@@ -541,7 +571,7 @@ export class EmployeesService {
             qualificationId: dto.qualificationId ?? null,
             companyId: dto.companyId,
             branchId: dto.branchId ?? null,
-            departmentId: dto.departmentId,
+            departmentId: dto.departmentId ?? null,
             teamId: dto.teamId ?? null,
             skillCategories: {
               create: skillCategoryIds.map((skillCategoryId) => ({
@@ -570,6 +600,7 @@ export class EmployeesService {
           },
           select: { id: true },
         });
+        await applyLeadership(transaction, created.id, leadership);
         await transaction.employeeHistory.create({
           data: {
             employeeId: created.id,
@@ -677,6 +708,15 @@ export class EmployeesService {
     };
     // L'âge n'est contrôlé que si la date de naissance change (une fiche ancienne reste modifiable).
     await this.validateState(state, { checkAge: birthDate !== undefined });
+    const previousLeadership = await currentLeadership(this.prisma, employeeId);
+    const leadership = await resolveLeadership(
+      this.prisma,
+      state,
+      dto,
+      previousLeadership,
+    );
+    assertDepartmentOrDirector(state, leadership);
+    const leadershipChanged = !sameLeadership(previousLeadership, leadership);
     const skillCategoriesChanged = dto.skillCategoryIds !== undefined;
     const qualificationsChanged =
       dto.qualificationIds !== undefined || dto.qualificationId !== undefined;
@@ -767,7 +807,9 @@ export class EmployeesService {
         ...EXTRA_FIELD_KEYS.map((key) => dto[key]),
         dto.monthlyGrossSalary,
         ...REFERENCE_FIELDS.map((field) => dto[field]),
-      ].some((value) => value !== undefined) || Boolean(newAccountData);
+      ].some((value) => value !== undefined) ||
+      Boolean(newAccountData) ||
+      leadershipChanged;
 
     try {
       const employee = await this.prisma.$transaction(async (transaction) => {
@@ -816,6 +858,10 @@ export class EmployeesService {
             ...this.extraFields(dto, true),
           },
         });
+
+        if (leadershipChanged) {
+          await applyLeadership(transaction, employeeId, leadership);
+        }
 
         if (dto.monthlyGrossSalary != null) {
           await this.saveSalary(
@@ -994,6 +1040,7 @@ export class EmployeesService {
       });
       // Salaire saisi sur la fiche, sans bulletin de paie (sinon la suppression est refusée).
       await transaction.salarySetting.deleteMany({ where: { employeeId } });
+      await applyLeadership(transaction, employeeId, NO_LEADERSHIP);
       await transaction.employee.delete({ where: { id: employeeId } });
     });
     return { id: employeeId, deleted: true };

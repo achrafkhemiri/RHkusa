@@ -22,6 +22,8 @@ export interface Branch {
   address?: string | null;
   companyId: string;
   company: { id: string; name: string };
+  /** Directeur de la branche. */
+  directorEmployeeId?: string | null;
 }
 
 export interface Department {
@@ -132,7 +134,10 @@ export class OrganizationApiService {
     return this.http.patch<Company>(`${this.baseUrl}/companies/${id}`, payload);
   }
 
-  updateBranch(id: string, payload: { name?: string; address?: string | null }): Observable<Branch> {
+  updateBranch(
+    id: string,
+    payload: { name?: string; address?: string | null; directorEmployeeId?: string | null },
+  ): Observable<Branch> {
     return this.http.patch<Branch>(`${this.baseUrl}/branches/${id}`, payload);
   }
 

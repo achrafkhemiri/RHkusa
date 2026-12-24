@@ -322,16 +322,18 @@ model Company {
 
 /// Facultative : un département peut dépendre directement de l'entreprise.
 model Branch {
-  id          String       @id @default(uuid()) @map("_id")
-  name        String
-  address     String?
-  companyId   String
-  company     Company      @relation(fields: [companyId], references: [id])
-  departments Department[]
-  employees   Employee[]
-  projects    Project[]
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id                 String       @id @default(uuid()) @map("_id")
+  name               String
+  address            String?
+  companyId          String
+  // Directeur de la branche (employé rattaché à la branche)
+  directorEmployeeId String?
+  company            Company      @relation(fields: [companyId], references: [id])
+  departments        Department[]
+  employees          Employee[]
+  projects           Project[]
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
 
   @@index([companyId])
 }
@@ -496,25 +498,25 @@ model RefreshToken {
 }
 
 model LeaveType {
-  id                  String             @id @default(uuid()) @map("_id")
-  code                String             @unique
-  name                String
-  description         String?
-  isPaid              Boolean            @default(true)
-  tracksBalance       Boolean            @default(true)
-  isActive            Boolean            @default(true)
+  id                   String             @id @default(uuid()) @map("_id")
+  code                 String             @unique
+  name                 String
+  description          String?
+  isPaid               Boolean            @default(true)
+  tracksBalance        Boolean            @default(true)
+  isActive             Boolean            @default(true)
   // ── Règle d'acquisition du solde ──
-  accrualMethod       LeaveAccrualMethod @default(MANUAL)
+  accrualMethod        LeaveAccrualMethod @default(MANUAL)
   // Jours acquis par mois (MONTHLY) ou par an (ANNUAL)
-  accrualDays         Float              @default(0)
+  accrualDays          Float              @default(0)
   // Crédités au début (true) ou à la fin (false) de chaque mois / année
-  accrueAtPeriodStart Boolean            @default(true)
+  accrueAtPeriodStart  Boolean            @default(true)
   // ANNUAL : au prorata des mois restants l'année d'embauche
-  prorateOnHire       Boolean            @default(true)
+  prorateOnHire        Boolean            @default(true)
   // Plafond des jours acquis sur une année (null = sans plafond)
-  maxDaysPerYear      Float?
+  maxDaysPerYear       Float?
   // Report maximal du reliquat de l'année précédente (null = pas de report)
-  carryOverMaxDays    Float?
+  carryOverMaxDays     Float?
   // ── Échéance du solde : à prendre avant le JJ/MM de l'année du solde (null = pas de date limite) ──
   balanceDeadlineDay   Int?
   balanceDeadlineMonth Int?
@@ -524,10 +526,10 @@ model LeaveType {
   reminderSentYear     Int?
   // Dernier rappel envoyé aux employés concernés
   employeesRemindedAt  DateTime?
-  requests            LeaveRequest[]
-  balances            LeaveBalance[]
-  createdAt           DateTime           @default(now())
-  updatedAt           DateTime           @updatedAt
+  requests             LeaveRequest[]
+  balances             LeaveBalance[]
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 }
 
 model LeaveBalance {

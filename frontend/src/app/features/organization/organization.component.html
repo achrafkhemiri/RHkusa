@@ -181,7 +181,7 @@
                 <li>
                   <div class="node node-branch">
                     <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10Z" /><circle cx="12" cy="11" r="2" /></svg></span>
-                    <div class="node-copy"><span class="node-kind">Branche</span><strong>{{ branch.name }}</strong>@if (branch.address) { <small>{{ branch.address }}</small> }</div>
+                    <div class="node-copy"><span class="node-kind">Branche</span><strong>{{ branch.name }}</strong>@if (responsibleName(branch.directorEmployeeId); as director) { <small>Directeur : {{ director }}</small> }@if (branch.address) { <small>{{ branch.address }}</small> }</div>
                     @if (canManage()) {
                       <div class="node-actions">
                         <button class="action-icon is-add" type="button" (click)="openCreate('department', { companyId: company.id, branchId: branch.id })" [attr.aria-label]="'Ajouter un département à ' + branch.name" title="Ajouter un département"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="6" height="6" rx="1.5" /><rect x="3" y="14" width="6" height="6" rx="1.5" /><rect x="13" y="14" width="6" height="6" rx="1.5" /><path d="M16 3v7M12.5 6.5h7" /></svg></button>
@@ -190,6 +190,9 @@
                     }
                   </div>
                   <ul class="org-children">
+                    @for (employee of directEmployeesOfBranch(branch.id); track employee.id) {
+                      <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
+                    }
                     @for (department of departmentsOfBranch(branch.id); track department.id) {
                       <li><ng-container *ngTemplateOutlet="departmentNode; context: { $implicit: department }" /></li>
                     } @empty {
@@ -213,7 +216,7 @@
     <ng-template #departmentNode let-department>
       <div class="node node-department">
         <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5" /><rect x="14" y="4" width="6" height="6" rx="1.5" /><rect x="4" y="14" width="6" height="6" rx="1.5" /><rect x="14" y="14" width="6" height="6" rx="1.5" /></svg></span>
-        <div class="node-copy"><span class="node-kind">Département</span><strong>{{ department.name }}</strong>@if (responsibleName(department.managerEmployeeId); as manager) { <small>Manager : {{ manager }}</small> }</div>
+        <div class="node-copy"><span class="node-kind">Département</span><strong>{{ department.name }}</strong>@if (responsibleName(department.managerEmployeeId); as manager) { <small>Chef de département : {{ manager }}</small> }</div>
         @if (canManage()) {
           <div class="node-actions">
             <button class="action-icon is-add" type="button" (click)="openCreate('team', { departmentId: department.id })" [attr.aria-label]="'Ajouter une équipe à ' + department.name" title="Ajouter une équipe"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" /><path d="M3 20v-1.2a4.2 4.2 0 0 1 4.2-4.2h3.6a4.2 4.2 0 0 1 4.2 4.2V20M19 8v6M16 11h6" /></svg></button>
@@ -258,6 +261,13 @@
           <span class="node-kind">Employé</span>
           <strong>{{ employee.firstName }} {{ employee.lastName }}</strong>
           <small>{{ posteOf(employee) }} · {{ employee.employeeNumber }}{{ employee.status === 'INACTIVE' ? ' · inactif' : '' }}</small>
+          @if (rolesOf(employee); as roles) {
+            @if (roles.length) {
+              <span class="role-badges">
+                @for (role of roles; track role) { <span class="role-badge">{{ role }}</span> }
+              </span>
+            }
+          }
         </div>
       </div>
     </ng-template>
@@ -322,9 +332,12 @@
                 <span class="field-hint">7 chiffres et une lettre clé, puis code TVA / catégorie / établissement.</span>
               </div>
             }
-            @if ((state.kind === 'department' || state.kind === 'team') && state.mode === 'edit') {
+            @if ((state.kind === 'branch' || state.kind === 'department' || state.kind === 'team') && state.mode === 'edit') {
               <div class="field">
-                <label for="entity-responsible">{{ state.kind === 'team' ? 'Chef d’équipe' : 'Manager' }} <span>(valide les demandes, voir Configuration › Workflows)</span></label>
+                <label for="entity-responsible">
+                  {{ state.kind === 'branch' ? 'Directeur' : state.kind === 'team' ? 'Chef d’équipe' : 'Chef de département' }}
+                  @if (state.kind !== 'branch') { <span>(valide les demandes, voir Configuration › Workflows)</span> }
+                </label>
                 <select class="field-control" id="entity-responsible" formControlName="responsibleId">
                   <option value="">Aucun</option>
                   @for (employee of responsibleCandidates(state); track employee.id) {
@@ -332,7 +345,9 @@
                   }
                 </select>
                 @if (responsibleCandidates(state).length === 0) {
-                  <span class="field-hint">Aucun employé actif n’est encore rattaché {{ state.kind === 'team' ? 'à cette équipe' : 'à ce département' }}.</span>
+                  <span class="field-hint">Aucun employé actif n’est encore rattaché {{ state.kind === 'team' ? 'à cette équipe' : state.kind === 'branch' ? 'à cette branche' : 'à ce département' }}.</span>
+                } @else {
+                  <span class="field-hint">Vous pouvez aussi le définir depuis la fiche de l’employé (étape Affectation).</span>
                 }
               </div>
             }

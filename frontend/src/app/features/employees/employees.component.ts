@@ -81,7 +81,8 @@ type EmployeeFormControlName =
   | 'passportNumber' | 'passportExpiresAt' | 'cnssNumber' | 'rib' | 'monthlyGrossSalary'
   | 'degreeLevelId' | 'degreeNameId' | 'institutionId' | 'roleId' | 'skillDomainId' | 'skillCategoryIds'
   | 'hiredAt' | 'experienceId' | 'contractTypeId' | 'qualificationIds'
-  | 'companyId' | 'branchId' | 'departmentId' | 'teamId' | 'status';
+  | 'companyId' | 'branchId' | 'departmentId' | 'teamId' | 'status'
+  | 'isBranchDirector' | 'isDepartmentManager' | 'isTeamLead' | 'teamMember';
 
 interface FormStep {
   title: string;
@@ -213,6 +214,10 @@ const EMPTY_EMPLOYEE_FORM = {
   branchId: '',
   departmentId: '',
   teamId: '',
+  isBranchDirector: false,
+  isDepartmentManager: false,
+  isTeamLead: false,
+  teamMember: true,
   status: 'ACTIVE' as EmployeeStatus,
 };
 
@@ -692,7 +697,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                       </select>
                     </div>
                     <div class="field">
-                      <label for="employee-department">Département <span class="required">*</span></label>
+                      <label for="employee-department">Département @if (!branchDirector()) { <span class="required">*</span> } @else { <span class="optional-tag">(facultatif pour un directeur)</span> }</label>
                       <select id="employee-department" formControlName="departmentId" (change)="onDepartmentChange()">
                         <option value="">Sélectionner un département…</option>
                         @for (department of availableDepartments(); track department.id) {
@@ -703,7 +708,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     </div>
                     <div class="field">
                       <label for="employee-team">Équipe (optionnelle)</label>
-                      <select id="employee-team" formControlName="teamId">
+                      <select id="employee-team" formControlName="teamId" (change)="onTeamChange()">
                         <option value="">Sans équipe</option>
                         @for (team of departmentTeams(); track team.id) {
                           <option [value]="team.id">{{ team.name }}</option>
@@ -711,6 +716,52 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                       </select>
                       <small class="field-hint">L’employé apparaîtra automatiquement dans l’organigramme.</small>
                     </div>
+                    <fieldset class="field field-wide leadership">
+                      <legend class="label-text">Responsabilités <span class="optional-tag">(facultatif)</span></legend>
+                      <p class="field-hint">Un employé peut être membre d’une équipe et chef ou directeur, ou seulement chef ou directeur.</p>
+
+                      <label class="leadership-option" [class.is-disabled]="!selectedBranch()">
+                        <input type="checkbox" formControlName="isBranchDirector" [attr.disabled]="selectedBranch() ? null : true" />
+                        <span>
+                          <strong>Directeur de branche</strong>
+                          @if (selectedBranch(); as branch) {
+                            <small>Dirige la branche « {{ branch.name }} »@if (otherHolder(branch.directorEmployeeId); as holder) { · remplace {{ holder }} }</small>
+                          } @else {
+                            <small>Choisissez d’abord une branche.</small>
+                          }
+                        </span>
+                      </label>
+
+                      <label class="leadership-option" [class.is-disabled]="!selectedDepartment()">
+                        <input type="checkbox" formControlName="isDepartmentManager" [attr.disabled]="selectedDepartment() ? null : true" />
+                        <span>
+                          <strong>Chef de département</strong>
+                          @if (selectedDepartment(); as department) {
+                            <small>Dirige le département « {{ department.name }} » et valide l’étape « Manager »@if (otherHolder(department.managerEmployeeId); as holder) { · remplace {{ holder }} }</small>
+                          } @else {
+                            <small>Choisissez d’abord un département.</small>
+                          }
+                        </span>
+                      </label>
+
+                      <label class="leadership-option" [class.is-disabled]="!selectedTeam()">
+                        <input type="checkbox" formControlName="isTeamLead" [attr.disabled]="selectedTeam() ? null : true" />
+                        <span>
+                          <strong>Chef d’équipe</strong>
+                          @if (selectedTeam(); as team) {
+                            <small>Dirige l’équipe « {{ team.name }} » et valide l’étape « Chef d’équipe »@if (otherHolder(team.leadEmployeeId); as holder) { · remplace {{ holder }} }</small>
+                          } @else {
+                            <small>Choisissez d’abord une équipe.</small>
+                          }
+                        </span>
+                      </label>
+                      @if (teamLead() && selectedTeam()) {
+                        <div class="membership-choice" role="radiogroup" aria-label="Place dans l’équipe">
+                          <label><input type="radio" formControlName="teamMember" [value]="true" /> Membre de l’équipe et chef</label>
+                          <label><input type="radio" formControlName="teamMember" [value]="false" /> Chef uniquement (ne fait pas partie de l’équipe)</label>
+                        </div>
+                      }
+                    </fieldset>
                     @if (editingEmployeeId()) {
                       <div class="field">
                         <label for="employee-status">Statut de la fiche</label>
@@ -913,6 +964,9 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
             <div><dt>Branche</dt><dd>{{ employee.branch?.name || '—' }}</dd></div>
             <div><dt>Département</dt><dd>{{ employee.department?.name || '—' }}</dd></div>
             <div><dt>Équipe</dt><dd>{{ employee.team?.name || '—' }}</dd></div>
+            @if (responsibilitiesOf(employee); as roles) {
+              @if (roles.length) { <div><dt>Responsabilités</dt><dd>{{ roles.join(' · ') }}</dd></div> }
+            }
           </dl>
         </section>
           }
@@ -1643,6 +1697,12 @@ export class EmployeesComponent implements OnInit {
       branchId: new FormControl('', { nonNullable: true }),
       departmentId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       teamId: new FormControl('', { nonNullable: true }),
+      // Responsabilités : indépendantes du rattachement (un chef peut aussi être membre d'une équipe).
+      isBranchDirector: new FormControl(false, { nonNullable: true }),
+      isDepartmentManager: new FormControl(false, { nonNullable: true }),
+      isTeamLead: new FormControl(false, { nonNullable: true }),
+      /** Chef d'équipe : membre de l'équipe (true) ou chef uniquement (false). */
+      teamMember: new FormControl(true, { nonNullable: true }),
       status: new FormControl<EmployeeStatus>('ACTIVE', { nonNullable: true }),
     },
     { validators: hiredAfterBirthValidator },
@@ -1679,7 +1739,10 @@ export class EmployeesComponent implements OnInit {
       title: 'Poste',
       controls: ['hiredAt', 'experienceId', 'contractTypeId', 'roleId', 'monthlyGrossSalary', 'cnssNumber', 'rib', 'qualificationIds'],
     },
-    { title: 'Affectation', controls: ['companyId', 'branchId', 'departmentId', 'teamId', 'status'] },
+    {
+      title: 'Affectation',
+      controls: ['companyId', 'branchId', 'departmentId', 'teamId', 'isBranchDirector', 'isDepartmentManager', 'isTeamLead', 'teamMember', 'status'],
+    },
   ];
   readonly currentStep = signal(0);
   readonly isLastStep = computed(() => this.currentStep() === this.formSteps.length - 1);
@@ -1757,6 +1820,26 @@ export class EmployeesComponent implements OnInit {
   readonly departmentTeams = computed(() =>
     this.referenceData().teams.filter((team) => team.departmentId === this.selectedDepartmentId()),
   );
+
+  readonly selectedTeamId = toSignal(this.employeeForm.controls.teamId.valueChanges, { initialValue: '' });
+  readonly branchDirector = toSignal(this.employeeForm.controls.isBranchDirector.valueChanges, { initialValue: false });
+  readonly teamLead = toSignal(this.employeeForm.controls.isTeamLead.valueChanges, { initialValue: false });
+
+  /** Unités sélectionnées dans l'affectation, que l'employé peut diriger. */
+  readonly selectedBranch = computed(() =>
+    this.referenceData().branches.find((branch) => branch.id === this.selectedBranchId()) ?? null,
+  );
+  readonly selectedDepartment = computed(() =>
+    this.referenceData().departments.find((department) => department.id === this.selectedDepartmentId()) ?? null,
+  );
+  readonly selectedTeam = computed(() =>
+    this.referenceData().teams.find((team) => team.id === this.selectedTeamId()) ?? null,
+  );
+
+  /** Directeur de branche coché ou décoché : le département devient facultatif ou obligatoire. */
+  protected readonly departmentRule = this.employeeForm.controls.isBranchDirector.valueChanges
+    .pipe(takeUntilDestroyed())
+    .subscribe(() => this.syncDepartmentRequirement());
 
   readonly domainCategories = computed(() =>
     this.referenceData().skillCategories.filter(
@@ -1900,6 +1983,7 @@ export class EmployeesComponent implements OnInit {
     this.usernameEdited = false;
     this.usernameState.set('idle');
     this.employeeForm.reset(EMPTY_EMPLOYEE_FORM);
+    this.syncDepartmentRequirement();
     this.applyAccountValidators(true);
     this.currentStep.set(0);
     this.cancelAddingValue();
@@ -1917,6 +2001,10 @@ export class EmployeesComponent implements OnInit {
     // Une fiche avec compte garde son nom d'utilisateur : il n'est plus régénéré automatiquement.
     this.usernameEdited = hasAccount;
     this.usernameState.set('idle');
+    const reference = this.referenceData();
+    const ledTeam = reference.teams.find(
+      (team) => team.leadEmployeeId === employee.id && team.departmentId === employee.departmentId,
+    );
     this.employeeForm.reset({
       lastName: employee.lastName,
       firstName: employee.firstName,
@@ -1943,7 +2031,16 @@ export class EmployeesComponent implements OnInit {
       companyId: employee.companyId ?? '',
       branchId: employee.branchId ?? '',
       departmentId: employee.departmentId ?? '',
-      teamId: employee.teamId ?? '',
+      // Chef d'équipe sans en être membre : l'équipe dirigée reste sélectionnée.
+      teamId: employee.teamId ?? ledTeam?.id ?? '',
+      isBranchDirector: reference.branches.some(
+        (branch) => branch.directorEmployeeId === employee.id && branch.id === employee.branchId,
+      ),
+      isDepartmentManager: reference.departments.some(
+        (department) => department.managerEmployeeId === employee.id && department.id === employee.departmentId,
+      ),
+      isTeamLead: Boolean(ledTeam),
+      teamMember: !ledTeam || employee.teamId === ledTeam.id,
       gender: employee.gender ?? '',
       birthPlace: employee.birthPlace ?? '',
       nationality: employee.nationality ?? '',
@@ -1958,6 +2055,7 @@ export class EmployeesComponent implements OnInit {
       monthlyGrossSalary: employee.salarySettings?.[0] ? employee.salarySettings[0].monthlyGrossSalaryMillimes / 1000 : '',
       status: employee.status,
     });
+    this.syncDepartmentRequirement();
     this.applyAccountValidators(hasAccount);
     this.currentStep.set(0);
     this.cancelAddingValue();
@@ -1980,6 +2078,7 @@ export class EmployeesComponent implements OnInit {
     }
 
     const value = this.employeeForm.getRawValue();
+    const ledTeamId = value.isTeamLead && value.teamId ? value.teamId : null;
     const fields = {
       lastName: value.lastName.trim(),
       firstName: value.firstName.trim(),
@@ -2011,8 +2110,12 @@ export class EmployeesComponent implements OnInit {
       qualificationIds: value.qualificationIds,
       companyId: value.companyId,
       branchId: value.branchId || null,
-      departmentId: value.departmentId,
-      teamId: value.teamId || null,
+      departmentId: value.departmentId || null,
+      // Chef d'équipe uniquement : il dirige l'équipe sans en être membre.
+      teamId: ledTeamId && !value.teamMember ? null : value.teamId || null,
+      directedBranchId: value.isBranchDirector && value.branchId ? value.branchId : null,
+      managedDepartmentId: value.isDepartmentManager && value.departmentId ? value.departmentId : null,
+      ledTeamId,
     };
     const username = value.username.trim().toLowerCase();
     const currentId = this.editingEmployeeId();
@@ -2236,15 +2339,51 @@ export class EmployeesComponent implements OnInit {
   // ─── Entreprise, branche, département, équipe, domaine ─────────────────────
 
   onCompanyChange(): void {
-    this.employeeForm.patchValue({ branchId: '', departmentId: '', teamId: '' });
+    this.employeeForm.patchValue({
+      branchId: '', departmentId: '', teamId: '', isBranchDirector: false, isDepartmentManager: false, isTeamLead: false,
+    });
+    this.syncDepartmentRequirement();
   }
 
   onBranchChange(): void {
-    this.employeeForm.patchValue({ departmentId: '', teamId: '' });
+    this.employeeForm.patchValue({ departmentId: '', teamId: '', isBranchDirector: false, isDepartmentManager: false, isTeamLead: false });
+    this.syncDepartmentRequirement();
   }
 
   onDepartmentChange(): void {
-    this.employeeForm.patchValue({ teamId: '' });
+    this.employeeForm.patchValue({ teamId: '', isDepartmentManager: false, isTeamLead: false });
+  }
+
+  onTeamChange(): void {
+    this.employeeForm.patchValue({ isTeamLead: false, teamMember: true });
+  }
+
+  /** Le département est obligatoire, sauf pour un directeur de branche. */
+  syncDepartmentRequirement(): void {
+    const control = this.employeeForm.controls.departmentId;
+    if (this.employeeForm.controls.isBranchDirector.value) {
+      control.removeValidators(Validators.required);
+    } else {
+      control.addValidators(Validators.required);
+    }
+    control.updateValueAndValidity({ emitEvent: false });
+  }
+
+  /** Responsabilités de l'employé dans l'organigramme (ex. Chef de l'équipe « Paie »). */
+  responsibilitiesOf(employee: EmployeeRecord): string[] {
+    const reference = this.referenceData();
+    return [
+      ...reference.branches.filter((item) => item.directorEmployeeId === employee.id).map((item) => `Directeur de la branche « ${item.name} »`),
+      ...reference.departments.filter((item) => item.managerEmployeeId === employee.id).map((item) => `Chef du département « ${item.name} »`),
+      ...reference.teams.filter((item) => item.leadEmployeeId === employee.id).map((item) => `Chef de l’équipe « ${item.name} »`),
+    ];
+  }
+
+  /** Titulaire actuel d'une responsabilité, s'il s'agit d'un autre employé (il sera remplacé). */
+  otherHolder(employeeId?: string | null): string | null {
+    if (!employeeId || employeeId === this.editingEmployeeId()) return null;
+    const holder = this.employees().find((employee) => employee.id === employeeId);
+    return holder ? `${holder.firstName} ${holder.lastName}` : null;
   }
 
   onDomainChange(): void {

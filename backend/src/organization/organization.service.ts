@@ -270,11 +270,21 @@ export class OrganizationService {
     if (dto.name !== undefined) {
       await this.assertBranchNameFree(branch.companyId, dto.name, id);
     }
+    if (dto.directorEmployeeId) {
+      await this.assertActiveMember(
+        dto.directorEmployeeId,
+        { branchId: id },
+        'Le directeur doit être un employé actif de cette branche.',
+      );
+    }
     return this.prisma.branch.update({
       where: { id },
       data: {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
         ...(dto.address !== undefined ? { address: dto.address } : {}),
+        ...(dto.directorEmployeeId !== undefined
+          ? { directorEmployeeId: dto.directorEmployeeId }
+          : {}),
       },
       include: branchInclude,
     });
@@ -327,10 +337,14 @@ export class OrganizationService {
       await this.assertTeamNameFree(team.departmentId, dto.name, id);
     }
     if (dto.leadEmployeeId) {
+      // Membre de l'équipe, ou rattaché au département sans être membre d'une équipe (chef uniquement).
       await this.assertActiveMember(
         dto.leadEmployeeId,
-        { teamId: id },
-        'Le chef d’équipe doit être un employé actif de cette équipe.',
+        {
+          departmentId: team.departmentId,
+          OR: [{ teamId: id }, { teamId: null }, { teamId: { isSet: false } }],
+        },
+        'Le chef d’équipe doit être un employé actif de cette équipe ou de son département (sans autre équipe).',
       );
     }
     return this.prisma.team.update({
@@ -345,10 +359,10 @@ export class OrganizationService {
     });
   }
 
-  /** Le manager / chef d'équipe est choisi parmi les employés actifs rattachés. */
+  /** Le directeur / manager / chef d'équipe est choisi parmi les employés actifs rattachés. */
   private async assertActiveMember(
     employeeId: string,
-    where: { departmentId: string } | { teamId: string },
+    where: Prisma.EmployeeWhereInput,
     message: string,
   ) {
     const found = await this.prisma.employee.count({

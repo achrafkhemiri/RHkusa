@@ -337,7 +337,11 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       id: branch.id,
       companyId: branch.companyId,
     });
-    this.entityForm.patchValue({ name: branch.name, address: branch.address ?? '' });
+    this.entityForm.patchValue({
+      name: branch.name,
+      address: branch.address ?? '',
+      responsibleId: branch.directorEmployeeId ?? '',
+    });
   }
 
   editDepartment(department: Department): void {
@@ -387,13 +391,35 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     return [company?.name, branch?.name].filter(Boolean).join(' › ');
   }
 
-  /** Candidats au poste de manager (employés actifs du département) ou de chef d'équipe. */
+  /**
+   * Candidats à la direction : employés actifs de la branche (directeur), du département
+   * (chef de département), ou de l'équipe — un chef d'équipe peut aussi être rattaché au
+   * département sans être membre d'une équipe.
+   */
   responsibleCandidates(state: EntityDialogState): Employee[] {
-    return this.employees().filter(
-      (employee) =>
-        employee.status === 'ACTIVE' &&
-        (state.kind === 'team' ? employee.teamId === state.id : employee.departmentId === state.id),
-    );
+    const team = state.kind === 'team' ? this.teams().find((item) => item.id === state.id) : null;
+    return this.employees().filter((employee) => {
+      if (employee.status !== 'ACTIVE') return false;
+      if (state.kind === 'branch') return employee.branchId === state.id;
+      if (state.kind === 'department') return employee.departmentId === state.id;
+      return employee.teamId === state.id || (!employee.teamId && employee.departmentId === team?.departmentId);
+    });
+  }
+
+  /** Employés rattachés à la branche sans département (ex. directeur uniquement). */
+  directEmployeesOfBranch(branchId: string): Employee[] {
+    return this.employees().filter((employee) => employee.branchId === branchId && !employee.departmentId);
+  }
+
+  /** Responsabilités affichées sur la carte de l'employé dans l'organigramme. */
+  rolesOf(employee: Employee): string[] {
+    return [
+      ...this.branches().filter((item) => item.directorEmployeeId === employee.id).map((item) => `Directeur · ${item.name}`),
+      ...this.departments().filter((item) => item.managerEmployeeId === employee.id).map((item) => `Chef de département · ${item.name}`),
+      ...this.teams()
+        .filter((item) => item.leadEmployeeId === employee.id)
+        .map((item) => `Chef d’équipe · ${item.name}${employee.teamId === item.id ? '' : ' (sans en être membre)'}`),
+    ];
   }
 
   /** Nom du manager / chef d'équipe affiché dans l'arbre. */
@@ -508,7 +534,11 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       }
       case 'branch':
         return id
-          ? this.api.updateBranch(id, { name: value.name, address: value.address })
+          ? this.api.updateBranch(id, {
+              name: value.name,
+              address: value.address,
+              directorEmployeeId: value.responsibleId,
+            })
           : this.api.createBranch({
               companyId: state.companyId ?? '',
               name: value.name,

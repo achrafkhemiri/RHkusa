@@ -271,3 +271,7 @@ td { color: var(--text-2); font-size: 0.83rem; }
 .company-projects .status-CLOSED { background: var(--surface-3); color: var(--text-3); }
 .company-projects-more,
 .company-projects-empty { color: var(--text-4); font-size: 0.72rem; margin: 0; }
+
+/* Responsabilités de l’employé (directeur, chef de département, chef d’équipe) */
+.role-badges { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.3rem; }
+.role-badge { background: var(--warning-soft); border: 1px solid var(--warning-line); border-radius: 999px; color: var(--warning-text); font-size: 0.68rem; font-weight: 700; padding: 0.1rem 0.5rem; }

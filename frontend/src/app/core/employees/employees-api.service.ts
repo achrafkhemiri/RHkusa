@@ -36,6 +36,8 @@ export interface BranchOption {
   id: string;
   name: string;
   companyId?: string;
+  /** Directeur actuel de la branche. */
+  directorEmployeeId?: string | null;
 }
 
 export interface DepartmentOption {
@@ -43,12 +45,16 @@ export interface DepartmentOption {
   name: string;
   companyId?: string;
   branchId?: string | null;
+  /** Chef (manager) actuel du département. */
+  managerEmployeeId?: string | null;
 }
 
 export interface TeamOption {
   id: string;
   name: string;
   departmentId?: string;
+  /** Chef actuel de l'équipe. */
+  leadEmployeeId?: string | null;
 }
 
 /** Toutes les listes déroulantes du formulaire employé. */
@@ -220,8 +226,13 @@ export interface EmployeePayload {
   qualificationIds?: string[];
   companyId: string;
   branchId?: string | null;
-  departmentId: string;
+  /** Obligatoire, sauf pour un directeur de branche. */
+  departmentId: string | null;
   teamId?: string | null;
+  /** Responsabilités : branche, département et équipe dirigés (null = aucune). */
+  directedBranchId?: string | null;
+  managedDepartmentId?: string | null;
+  ledTeamId?: string | null;
 }
 
 export type EmployeeUpdatePayload = Partial<EmployeePayload> & { status?: EmployeeStatus };
