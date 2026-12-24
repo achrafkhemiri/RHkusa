@@ -2,7 +2,9 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -11,6 +13,11 @@ import {
 } from '../configuration/configuration.permissions';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRoleDto } from './dto/create-role.dto';
+import {
+  ensureLeadershipRoles,
+  isLeadershipRole,
+  LEADERSHIP_ROLE_CODES,
+} from './leadership-roles';
 
 const roleInclude = {
   permissions: {
@@ -18,31 +25,82 @@ const roleInclude = {
   },
 } as const;
 
-/** Rôles du système, utilisés par le code (notifications, workflows, comptes par défaut). */
-const SYSTEM_ROLE_CODES = [ADMIN_ROLE_CODE, 'HR_MANAGER', 'EMPLOYEE'];
+/**
+ * Rôles du système, utilisés par le code (notifications, workflows, comptes par défaut,
+ * responsabilités de l'organigramme) : ils ne se suppriment pas.
+ */
+const SYSTEM_ROLE_CODES = [
+  ADMIN_ROLE_CODE,
+  'HR_MANAGER',
+  'EMPLOYEE',
+  ...LEADERSHIP_ROLE_CODES,
+];
 
 @Injectable()
-export class RolesService {
+export class RolesService implements OnModuleInit {
+  private readonly logger = new Logger(RolesService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Les rôles de responsabilité existent dès le démarrage de l'application. */
+  async onModuleInit(): Promise<void> {
+    try {
+      const created = await ensureLeadershipRoles(this.prisma);
+      if (created > 0) {
+        this.logger.log(`${created} rôle(s) de responsabilité créé(s).`);
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Rôles de responsabilité non vérifiés : ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   async list() {
-    const roles = await this.prisma.role.findMany({
-      include: { ...roleInclude, _count: { select: { users: true } } },
-      orderBy: { code: 'asc' },
-    });
+    const [roles, holders] = await Promise.all([
+      this.prisma.role.findMany({
+        include: { ...roleInclude, _count: { select: { users: true } } },
+        orderBy: { code: 'asc' },
+      }),
+      this.leadershipHolders(),
+    ]);
 
     return roles.map((role) => ({
       id: role.id,
       code: role.code,
       name: role.name,
-      userCount: role._count.users,
+      // Rôle de responsabilité : nombre d'employés qui dirigent une unité de ce niveau.
+      userCount: isLeadershipRole(role.code)
+        ? (holders[role.code] ?? 0)
+        : role._count.users,
       isSystem: SYSTEM_ROLE_CODES.includes(role.code),
+      isLeadership: isLeadershipRole(role.code),
       permissions: role.permissions.map(({ permission }) => ({
         id: permission.id,
         code: permission.code,
         description: permission.description,
       })),
     }));
+  }
+
+  /** Nombre d'employés distincts par rôle de responsabilité, d'après l'organigramme. */
+  private async leadershipHolders(): Promise<Record<string, number>> {
+    const [branches, departments, teams] = await Promise.all([
+      this.prisma.branch.findMany({ select: { directorEmployeeId: true } }),
+      this.prisma.department.findMany({ select: { managerEmployeeId: true } }),
+      this.prisma.team.findMany({ select: { leadEmployeeId: true } }),
+    ]);
+    const distinct = (ids: (string | null)[]) =>
+      new Set(ids.filter((id): id is string => Boolean(id))).size;
+    return {
+      BRANCH_DIRECTOR: distinct(
+        branches.map((item) => item.directorEmployeeId),
+      ),
+      DEPARTMENT_HEAD: distinct(
+        departments.map((item) => item.managerEmployeeId),
+      ),
+      TEAM_LEAD: distinct(teams.map((item) => item.leadEmployeeId)),
+    };
   }
 
   permissions() {

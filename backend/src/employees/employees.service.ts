@@ -1,5 +1,9 @@
 import { ADMIN_ROLE_CODE } from '../configuration/configuration.permissions';
 import {
+  isLeadershipRole,
+  LEADERSHIP_ROLE_CODES,
+} from '../roles/leadership-roles';
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -293,7 +297,8 @@ export class EmployeesService {
         orderBy: { label: 'asc' },
       }),
       this.prisma.role.findMany({
-        where: { code: { not: ADMIN_ROLE_CODE } },
+        // Le super administrateur et les rôles de responsabilité (attribués par l'organigramme) ne sont pas des postes.
+        where: { code: { notIn: [ADMIN_ROLE_CODE, ...LEADERSHIP_ROLE_CODES] } },
         select: { id: true, code: true, name: true },
         orderBy: { name: 'asc' },
       }),
@@ -1152,6 +1157,11 @@ export class EmployeesService {
     if (role.code === ADMIN_ROLE_CODE && !currentRoleIds.includes(role.id)) {
       throw new BadRequestException(
         'Le Super administrateur n’est pas un poste : choisissez un autre poste.',
+      );
+    }
+    if (isLeadershipRole(role.code)) {
+      throw new BadRequestException(
+        'Ce rôle de responsabilité s’attribue dans « Responsabilités » (directeur, chef de département, chef d’équipe), pas comme poste.',
       );
     }
   }

@@ -6,6 +6,7 @@ import {
   usernameBaseFromEmail,
 } from '../src/common/username';
 import { seedEmployeeReferenceData } from './employee-reference-data';
+import { ensureLeadershipRoles } from '../src/roles/leadership-roles';
 
 const prisma = new PrismaClient();
 
@@ -306,6 +307,9 @@ async function seed() {
       await grant(employeeRole.id, permission.id);
     }
   }
+
+  // Rôles de responsabilité (directeur de branche, chef de département, chef d'équipe).
+  await ensureLeadershipRoles(prisma);
 
   for (const account of starterAccounts) {
     await prisma.account.upsert({

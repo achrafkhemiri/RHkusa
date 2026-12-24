@@ -12,7 +12,11 @@ import { Request } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from './auth.types';
 import { ALLOW_PASSWORD_CHANGE_PENDING } from './allow-password-change.decorator';
-import { toAuthenticatedUser, userAccessInclude } from './user-access';
+import {
+  loadLeadershipRoles,
+  toAuthenticatedUser,
+  userAccessInclude,
+} from './user-access';
 
 type AuthenticatedRequest = Request & { user?: AuthenticatedUser };
 
@@ -68,7 +72,10 @@ export class AccessTokenGuard implements CanActivate {
       throw new UnauthorizedException('User is inactive or does not exist');
     }
 
-    request.user = toAuthenticatedUser(user);
+    request.user = toAuthenticatedUser(
+      user,
+      await loadLeadershipRoles(this.prisma, user),
+    );
 
     // Mot de passe initial : seul le changement de mot de passe est autorisé.
     if (user.mustChangePassword) {

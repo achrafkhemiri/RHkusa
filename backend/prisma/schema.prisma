@@ -281,9 +281,14 @@ model Employee {
   contractType        ContractType?           @relation(fields: [contractTypeId], references: [id])
   qualification       Qualification?          @relation(fields: [qualificationId], references: [id])
   company             Company?                @relation(fields: [companyId], references: [id])
-  branch              Branch?                 @relation(fields: [branchId], references: [id])
-  department          Department?             @relation(fields: [departmentId], references: [id])
-  team                Team?                   @relation(fields: [teamId], references: [id])
+  branch              Branch?                 @relation("EmployeeBranch", fields: [branchId], references: [id])
+  department          Department?             @relation("EmployeeDepartment", fields: [departmentId], references: [id])
+  team                Team?                   @relation("EmployeeTeam", fields: [teamId], references: [id])
+  // Unités dirigées (Branch.directorEmployeeId, Department.managerEmployeeId, Team.leadEmployeeId) :
+  // elles donnent les permissions des rôles « Directeur de branche », « Chef de département », « Chef d'équipe ».
+  directedBranches    Branch[]                @relation("BranchDirector")
+  managedDepartments  Department[]            @relation("DepartmentManager")
+  ledTeams            Team[]                  @relation("TeamLead")
   skillCategories     EmployeeSkillCategory[]
   // Spécialités du poste (plusieurs possibles) ; qualificationId garde la première (principale).
   qualificationLinks  EmployeeQualification[]
@@ -328,9 +333,10 @@ model Branch {
   companyId          String
   // Directeur de la branche (employé rattaché à la branche)
   directorEmployeeId String?
+  director           Employee?    @relation("BranchDirector", fields: [directorEmployeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   company            Company      @relation(fields: [companyId], references: [id])
   departments        Department[]
-  employees          Employee[]
+  employees          Employee[]   @relation("EmployeeBranch")
   projects           Project[]
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
@@ -346,10 +352,11 @@ model Department {
   branchId          String?
   // Manager du département : valide l'étape « Manager » des workflows
   managerEmployeeId String?
+  manager           Employee?        @relation("DepartmentManager", fields: [managerEmployeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   company           Company          @relation(fields: [companyId], references: [id])
   branch            Branch?          @relation(fields: [branchId], references: [id])
   teams             Team[]
-  employees         Employee[]
+  employees         Employee[]       @relation("EmployeeDepartment")
   projects          Project[]
   courseAudiences   CourseAudience[]
   createdAt         DateTime         @default(now())
@@ -477,8 +484,9 @@ model Team {
   departmentId    String
   // Chef d'équipe : valide l'étape « Chef d'équipe » des workflows
   leadEmployeeId  String?
+  lead            Employee?        @relation("TeamLead", fields: [leadEmployeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   department      Department       @relation(fields: [departmentId], references: [id])
-  employees       Employee[]
+  employees       Employee[]       @relation("EmployeeTeam")
   projects        Project[]
   courseAudiences CourseAudience[]
   createdAt       DateTime         @default(now())

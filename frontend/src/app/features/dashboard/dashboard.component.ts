@@ -109,7 +109,7 @@ const MODULES: ModuleLink[] = [
         </span>
         <div>
           <span class="card-label">Rôles attribués</span>
-          <strong>{{ auth.user()?.roles?.join(', ') || 'Aucun rôle attribué' }}</strong>
+          <strong>{{ (auth.user()?.roleNames?.length ? auth.user()?.roleNames : auth.user()?.roles)?.join(', ') || 'Aucun rôle attribué' }}</strong>
         </div>
       </div>
       <div class="stat">

@@ -1,9 +1,20 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { LeadershipLinks, leadershipCodesOf } from '../roles/leadership-roles';
 import { AuthenticatedUser } from './auth.types';
 
-/** Données nécessaires pour calculer les droits d'un utilisateur : les permissions de ses rôles. */
+/**
+ * Données nécessaires pour calculer les droits d'un utilisateur : les permissions de ses rôles,
+ * et les unités que son employé dirige (rôles de responsabilité).
+ */
 export const userAccessInclude = {
-  employee: { select: { status: true } },
+  employee: {
+    select: {
+      status: true,
+      directedBranches: { select: { id: true }, take: 1 },
+      managedDepartments: { select: { id: true }, take: 1 },
+      ledTeams: { select: { id: true }, take: 1 },
+    },
+  },
   roles: {
     include: {
       role: {
@@ -18,6 +29,31 @@ export const userAccessInclude = {
 export type UserWithAccess = Prisma.UserGetPayload<{
   include: typeof userAccessInclude;
 }>;
+
+const roleWithPermissions = {
+  permissions: { include: { permission: true } },
+} satisfies Prisma.RoleInclude;
+
+export type RoleWithPermissions = Prisma.RoleGetPayload<{
+  include: typeof roleWithPermissions;
+}>;
+
+/**
+ * Rôles de responsabilité (directeur de branche, chef de département, chef d'équipe) que
+ * l'employé actif détient d'après l'organigramme. Une seule requête, et seulement pour un chef.
+ */
+export async function loadLeadershipRoles(
+  prisma: Pick<PrismaClient, 'role'>,
+  user: { employee?: ({ status: string } & LeadershipLinks) | null },
+): Promise<RoleWithPermissions[]> {
+  if (user.employee?.status !== 'ACTIVE') return [];
+  const codes = leadershipCodesOf(user.employee);
+  if (codes.length === 0) return [];
+  return prisma.role.findMany({
+    where: { code: { in: codes } },
+    include: roleWithPermissions,
+  });
+}
 
 /**
  * Libre-service de tout employé actif, quel que soit son rôle :
@@ -34,7 +70,8 @@ export const EMPLOYEE_SELF_SERVICE_PERMISSIONS = [
 
 /**
  * Le « poste » d'un employé est son rôle (créé dans Rôles et permissions) :
- * ses droits sont ceux de ce rôle, plus le libre-service s'il a une fiche employé active.
+ * ses droits sont ceux de ce rôle, plus le libre-service s'il a une fiche employé active,
+ * plus ceux de ses rôles de responsabilité (fusion : il garde tout ce que permet chaque rôle).
  */
 export function toAuthenticatedUser(
   user: Pick<
@@ -43,13 +80,20 @@ export function toAuthenticatedUser(
   > & {
     employee?: { status: string } | null;
   },
+  leadershipRoles: RoleWithPermissions[] = [],
 ): AuthenticatedUser {
   const permissions = new Set<string>();
   const hasEmployee = user.employee?.status === 'ACTIVE';
   if (hasEmployee) {
     EMPLOYEE_SELF_SERVICE_PERMISSIONS.forEach((code) => permissions.add(code));
   }
-  const roles = user.roles.map(({ role }) => {
+  const allRoles = [
+    ...user.roles.map(({ role }) => role),
+    ...leadershipRoles.filter(
+      (leadership) => !user.roles.some(({ role }) => role.id === leadership.id),
+    ),
+  ];
+  const roles = allRoles.map((role) => {
     role.permissions.forEach(({ permission }) =>
       permissions.add(permission.code),
     );
@@ -60,7 +104,7 @@ export function toAuthenticatedUser(
     id: user.id,
     email: user.email,
     roles,
-    roleNames: user.roles.map(({ role }) => role.name),
+    roleNames: allRoles.map((role) => role.name),
     permissions: [...permissions],
     hasEmployee,
     mustChangePassword: user.mustChangePassword,

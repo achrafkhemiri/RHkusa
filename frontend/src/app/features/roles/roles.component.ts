@@ -219,7 +219,8 @@ export class RolesComponent implements OnInit {
     this.api.updateRolePermissions(roleId, this.selectedPermissionIds()).subscribe({
       next: (updatedRole) => {
         this.roles.update((roles) =>
-          roles.map((role) => (role.id === updatedRole.id ? updatedRole : role)),
+          // Garde les informations de liste (comptes, rôle système, responsabilité).
+          roles.map((role) => (role.id === updatedRole.id ? { ...role, ...updatedRole } : role)),
         );
         this.selectRoleById(updatedRole.id);
         this.closePermissionDialog();
@@ -267,6 +268,13 @@ export class RolesComponent implements OnInit {
         this.renameError.set(apiErrorMessage(error, 'Le renommage du rôle a échoué.'));
       },
     });
+  }
+
+  /** « 3 comptes », ou pour un rôle de responsabilité « 2 titulaires ». */
+  holdersLabel(role: ManagedRole): string {
+    const count = role.userCount ?? 0;
+    const noun = role.isLeadership ? 'titulaire' : 'compte';
+    return `${count} ${noun}${count > 1 ? 's' : ''}`;
   }
 
   /** Message d'aide du bouton Supprimer (désactivé si le rôle est attribué). */

@@ -213,3 +213,21 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
   font-size: 0.72rem;
   font-weight: 500;
 }
+
+.leadership-badge {
+  background: var(--accent-soft);
+  border-radius: 999px;
+  color: var(--accent-text);
+  font-size: 0.68rem;
+  font-weight: 700;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.5rem;
+  white-space: nowrap;
+}
+
+.leadership-hint {
+  color: var(--text-3);
+  font-size: 0.78rem;
+  margin-top: 0.35rem;
+  max-width: 36rem;
+}

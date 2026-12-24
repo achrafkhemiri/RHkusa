@@ -10,7 +10,11 @@ import * as argon2 from 'argon2';
 import { DEFAULT_EMPLOYEE_PASSWORD } from '../common/default-password';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from './auth.types';
-import { toAuthenticatedUser, userAccessInclude } from './user-access';
+import {
+  loadLeadershipRoles,
+  toAuthenticatedUser,
+  userAccessInclude,
+} from './user-access';
 
 export interface AuthTokenPair {
   accessToken: string;
@@ -46,7 +50,10 @@ export class AuthService {
     return {
       accessToken: pair.accessToken,
       refreshToken: pair.refreshToken,
-      user: toAuthenticatedUser(user),
+      user: toAuthenticatedUser(
+        user,
+        await loadLeadershipRoles(this.prisma, user),
+      ),
     };
   }
 
@@ -121,7 +128,10 @@ export class AuthService {
     return {
       accessToken: pair.accessToken,
       refreshToken: pair.refreshToken,
-      user: toAuthenticatedUser(storedToken.user),
+      user: toAuthenticatedUser(
+        storedToken.user,
+        await loadLeadershipRoles(this.prisma, storedToken.user),
+      ),
     };
   }
 
@@ -181,7 +191,10 @@ export class AuthService {
     return {
       accessToken: pair.accessToken,
       refreshToken: pair.refreshToken,
-      user: toAuthenticatedUser({ ...user, mustChangePassword: false }),
+      user: toAuthenticatedUser(
+        { ...user, mustChangePassword: false },
+        await loadLeadershipRoles(this.prisma, user),
+      ),
     };
   }
 

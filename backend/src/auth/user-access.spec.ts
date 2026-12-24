@@ -1,4 +1,9 @@
-import { toAuthenticatedUser, UserWithAccess } from './user-access';
+import {
+  loadLeadershipRoles,
+  RoleWithPermissions,
+  toAuthenticatedUser,
+  UserWithAccess,
+} from './user-access';
 
 type AccessUser = Pick<
   UserWithAccess,
@@ -90,5 +95,91 @@ describe('toAuthenticatedUser', () => {
       'leave.read',
       'payroll.read',
     ]);
+  });
+});
+
+const leadershipRole = (
+  code: string,
+  name: string,
+  codes: string[],
+): RoleWithPermissions =>
+  ({
+    id: `role-${code}`,
+    code,
+    name,
+    permissions: codes.map(permission),
+  }) as unknown as RoleWithPermissions;
+
+describe('fusion poste + responsabilité', () => {
+  it('un développeur devenu chef d’équipe garde ses droits et reçoit ceux du chef', () => {
+    const user = toAuthenticatedUser(
+      {
+        ...userWithRole('Développeur', ['project.read', 'task.update']),
+        employee: { status: 'ACTIVE' },
+      },
+      [
+        leadershipRole('TEAM_LEAD', 'Chef d’équipe', [
+          'leave.approve',
+          'project.read',
+        ]),
+      ],
+    );
+
+    expect(user.roles).toEqual(['DÉVELOPPEUR', 'TEAM_LEAD']);
+    expect(user.roleNames).toEqual(['Développeur', 'Chef d’équipe']);
+    expect(user.permissions).toEqual(
+      expect.arrayContaining(['project.read', 'task.update', 'leave.approve']),
+    );
+    expect(
+      user.permissions.filter((code) => code === 'project.read'),
+    ).toHaveLength(1);
+  });
+
+  it('ne compte pas deux fois un rôle déjà détenu', () => {
+    const base = userWithRole('Chef d’équipe', ['leave.approve']);
+    (base.roles[0].role as { id: string }).id = 'role-TEAM_LEAD';
+    const user = toAuthenticatedUser(base, [
+      leadershipRole('TEAM_LEAD', 'Chef d’équipe', ['leave.approve']),
+    ]);
+    expect(user.roleNames).toEqual(['Chef d’équipe']);
+  });
+});
+
+describe('loadLeadershipRoles', () => {
+  const prisma = () => ({
+    role: { findMany: jest.fn().mockResolvedValue([]) },
+  });
+
+  it('charge les rôles des unités dirigées par un employé actif', async () => {
+    const client = prisma();
+    await loadLeadershipRoles(client as never, {
+      employee: {
+        status: 'ACTIVE',
+        directedBranches: [{ id: 'b1' }],
+        managedDepartments: [],
+        ledTeams: [{ id: 't1' }],
+      },
+    });
+    expect(client.role.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { code: { in: ['BRANCH_DIRECTOR', 'TEAM_LEAD'] } },
+      }),
+    );
+  });
+
+  it('aucune requête pour un non-chef ou un employé inactif', async () => {
+    const client = prisma();
+    expect(
+      await loadLeadershipRoles(client as never, {
+        employee: { status: 'ACTIVE', ledTeams: [] },
+      }),
+    ).toEqual([]);
+    expect(
+      await loadLeadershipRoles(client as never, {
+        employee: { status: 'TERMINATED', ledTeams: [{ id: 't1' }] },
+      }),
+    ).toEqual([]);
+    expect(await loadLeadershipRoles(client as never, {})).toEqual([]);
+    expect(client.role.findMany).not.toHaveBeenCalled();
   });
 });

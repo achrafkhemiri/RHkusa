@@ -10,6 +10,7 @@ import {
   ADMIN_ROLE_CODE,
   assertMayChangeConfigAccess,
 } from '../configuration/configuration.permissions';
+import { isLeadershipRole } from '../roles/leadership-roles';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { normalizeUsername } from '../common/username';
@@ -172,11 +173,16 @@ export class UsersService {
 
     const roles = await this.prisma.role.findMany({
       where: { id: { in: roleIds } },
-      select: { id: true },
+      select: { id: true, code: true },
     });
 
     if (roles.length !== roleIds.length) {
       throw new BadRequestException('One or more role IDs do not exist');
+    }
+    if (roles.some((role) => isLeadershipRole(role.code))) {
+      throw new BadRequestException(
+        'Les rôles de responsabilité s’attribuent par l’organigramme (directeur, chef de département, chef d’équipe).',
+      );
     }
   }
 

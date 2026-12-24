@@ -21,6 +21,12 @@ export interface ManagedRole extends RoleSummary {
   userCount?: number;
   /** Rôle du système (super administrateur, RH, employé) : non supprimable. */
   isSystem?: boolean;
+  /**
+   * Rôle de responsabilité (directeur de branche, chef de département, chef d'équipe) :
+   * attribué automatiquement par l'organigramme, ses droits s'ajoutent à ceux du poste.
+   * userCount compte alors les employés qui détiennent cette responsabilité.
+   */
+  isLeadership?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
