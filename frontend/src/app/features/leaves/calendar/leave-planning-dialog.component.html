@@ -32,7 +32,7 @@
       (eventClick)="editEvent($event)"
     >
       <div calActions class="cal-actions">
-        @if (canManage() && teams().length) {
+        @if (seesAll() && teams().length) {
           <select class="team-filter" aria-label="Filtrer les congés par équipe" (change)="teamFilter.set($any($event.target).value)">
             <option value="" [selected]="teamFilter() === ''">Toutes les équipes</option>
             @for (team of teams(); track team) {

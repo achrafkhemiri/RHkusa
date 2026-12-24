@@ -327,10 +327,10 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
       }
     }
 
-    <app-leave-planning-dialog #planning [canManage]="isManager()" />
+    <app-leave-planning-dialog #planning [canManage]="canManageEvents()" [seesAll]="isManager()" />
     <app-leave-review-dialog [request]="reviewing()" (decided)="load()" (closed)="reviewing.set(null)" />
     <app-leave-cancel-dialog [request]="cancelling()" (cancelled)="load()" (closed)="cancelling.set(null)" />
-    <app-leave-expiry-dialog #expiry />
+    <app-leave-expiry-dialog #expiry [canSend]="canProcess()" />
     </section>
   `,
   styles: `
@@ -661,7 +661,11 @@ export class LeavesComponent implements OnInit {
 
   private readonly api = inject(LeavesApiService);
   readonly auth = inject(AuthService);
-  readonly isManager = () => this.auth.hasPermission('leave.manage');
+  /** Vue RH : demandes, soldes et planning de tous (lecture seule ou gestion, qui l'inclut). */
+  readonly isManager = () => this.auth.hasPermission('leave.all.read');
+  /** Traiter les demandes et envoyer les rappels d'échéance. */
+  readonly canProcess = () => this.auth.hasPermission('leave.manage');
+  readonly canManageEvents = () => this.auth.hasPermission('leave.event.manage');
   /** Types, règles de calcul et corrections de soldes (RH ou poste qui a cette responsabilité). */
   readonly canConfigure = () => this.auth.hasPermission('leave.configure');
   readonly seesAllBalances = () => this.isManager() || this.canConfigure();

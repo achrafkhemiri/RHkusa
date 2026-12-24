@@ -42,8 +42,10 @@ describe('toAuthenticatedUser', () => {
       userWithRole('Développeur', ['leave.request', 'leave.read']),
     );
 
+    // La gestion inclut la lecture seule de la même ressource.
     expect(director.permissions.sort()).toEqual([
       'employee.read',
+      'leave.all.read',
       'leave.manage',
     ]);
     expect(director.roleNames).toEqual(['Directeur technique']);
@@ -57,10 +59,13 @@ describe('toAuthenticatedUser', () => {
     });
     expect(lead.permissions.sort()).toEqual([
       'certificate.request',
+      'employee.read',
       'leave.read',
       'leave.request',
       'notification.read',
+      'project.read',
       'project.self',
+      'training.read',
     ]);
     expect(lead.permissions).not.toContain('leave.manage');
   });

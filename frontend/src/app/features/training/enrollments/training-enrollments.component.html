@@ -10,7 +10,7 @@
       }
     </p>
   </div>
-  @if (canManage()) {
+  @if (canViewAll()) {
     <div class="heading-actions">
       <div class="segmented" role="tablist" aria-label="Inscriptions affichées">
         <button type="button" role="tab" [attr.aria-selected]="scope() === 'all'" [class.active]="scope() === 'all'" (click)="setScope('all')">Toutes</button>
@@ -83,7 +83,7 @@
               </td>
               <td>{{ enrollment.enrolledAt | date: 'dd/MM/yyyy' }}</td>
               <td>
-                <select class="status-select" [attr.aria-label]="'Statut de l’inscription de ' + personName(enrollment.user)" (change)="setStatus(enrollment, $any($event.target).value)">
+                <select class="status-select" [attr.aria-label]="'Statut de l’inscription de ' + personName(enrollment.user)" [disabled]="!canManage()" (change)="setStatus(enrollment, $any($event.target).value)">
                   @for (status of statuses; track status) {
                     <option [value]="status" [selected]="status === enrollment.status">{{ statusLabels[status] }}</option>
                   }
@@ -161,7 +161,7 @@
       <div class="content-card empty-state">
         @if (counts().all === 0) {
           Vous n’êtes inscrit à aucune formation.
-          @if (!canManage()) { <a routerLink="../catalog">Parcourir le catalogue</a> }
+          @if (!canViewAll()) { <a routerLink="../catalog">Parcourir le catalogue</a> }
         } @else {
           Aucune inscription dans ce filtre.
         }

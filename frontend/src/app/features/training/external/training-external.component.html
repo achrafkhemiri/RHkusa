@@ -125,7 +125,7 @@
                   <select
                     [class]="'status-select follow-' + state"
                     [attr.aria-label]="'Suivi de la formation de ' + personName(request.requester)"
-                    [disabled]="savingId() === request.id"
+                    [disabled]="savingId() === request.id || !canManage()"
                     (change)="setFollowUp(request, $any($event.target).value)"
                   >
                     @for (status of followUpStatuses; track status) {

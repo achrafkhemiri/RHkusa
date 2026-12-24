@@ -105,7 +105,7 @@ export const routes: Routes = [
   {
     path: 'training/course/:id',
     canActivate: [authGuard, permissionGuard],
-    data: { permission: 'training.manage', mode: 'view' },
+    data: { permission: 'training.all.read', mode: 'view' },
     loadComponent: () =>
       import('./features/training/course-form/course-form-page.component').then(
         (module) => module.CourseFormPageComponent,
@@ -117,7 +117,7 @@ export const routes: Routes = [
     {
       label: "Vue d'ensemble",
       path: 'overview',
-      permission: 'training.manage',
+      permission: 'training.all.read',
       loadComponent: () =>
         import('./features/training/overview/training-overview.component').then(
           (module) => module.TrainingOverviewComponent,
@@ -126,7 +126,7 @@ export const routes: Routes = [
     {
       label: 'Cours',
       path: 'courses',
-      permission: 'training.manage',
+      permission: 'training.all.read',
       loadComponent: () =>
         import('./features/training/courses/training-courses.component').then(
           (module) => module.TrainingCoursesComponent,
@@ -146,7 +146,7 @@ export const routes: Routes = [
       label: 'Inscriptions',
       path: 'enrollments',
       permission: 'training.read',
-      altLabel: { unless: 'training.manage', label: 'Mes inscriptions' },
+      altLabel: { unless: 'training.all.read', label: 'Mes inscriptions' },
       loadComponent: () =>
         import('./features/training/enrollments/training-enrollments.component').then(
           (module) => module.TrainingEnrollmentsComponent,
@@ -156,7 +156,7 @@ export const routes: Routes = [
       label: 'Demandes',
       path: 'requests',
       permission: 'training.read',
-      altLabel: { unless: 'training.manage', label: 'Mes demandes' },
+      altLabel: { unless: 'training.all.read', label: 'Mes demandes' },
       loadComponent: () =>
         import('./features/training/requests/training-requests.component').then(
           (module) => module.TrainingRequestsComponent,
@@ -165,7 +165,7 @@ export const routes: Routes = [
     {
       label: 'Hors catalogue',
       path: 'external',
-      permission: 'training.manage',
+      permission: 'training.all.read',
       loadComponent: () =>
         import('./features/training/external/training-external.component').then(
           (module) => module.TrainingExternalComponent,
@@ -174,7 +174,7 @@ export const routes: Routes = [
     {
       label: 'Historique',
       path: 'history',
-      permission: 'training.manage',
+      permission: 'training.all.read',
       loadComponent: () =>
         import('./features/training/history/training-history.component').then(
           (module) => module.TrainingHistoryComponent,

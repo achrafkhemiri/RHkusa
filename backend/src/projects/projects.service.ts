@@ -26,6 +26,7 @@ import {
 } from './dto/project.dto';
 
 export const PROJECT_MANAGE = 'project.manage';
+export const PROJECT_READ_ALL = 'project.all.read';
 
 const projectInclude = {
   company: { select: { id: true, name: true } },
@@ -95,7 +96,7 @@ export class ProjectsService {
 
   async list(user: AuthenticatedUser, query: ListProjectsQueryDto) {
     const archived = query.archived === true;
-    if (archived && !this.canManage(user)) {
+    if (archived && !this.canViewAll(user)) {
       throw new ForbiddenException(
         'Only project managers see archived projects',
       );
@@ -382,9 +383,14 @@ export class ProjectsService {
     return user.permissions.includes(PROJECT_MANAGE);
   }
 
-  /** Managers see every project; others only those they are a member of. */
+  /** Voir tous les projets (project.all.read, inclus dans project.manage). */
+  private canViewAll(user: AuthenticatedUser): boolean {
+    return user.permissions.includes(PROJECT_READ_ALL);
+  }
+
+  /** Managers and read-all viewers see every project; others only those they are a member of. */
   private visibleTo(user: AuthenticatedUser): Prisma.ProjectWhereInput {
-    if (this.canManage(user)) {
+    if (this.canViewAll(user)) {
       return {};
     }
     return { members: { some: { employee: { is: { userId: user.id } } } } };

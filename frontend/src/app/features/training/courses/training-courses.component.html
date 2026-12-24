@@ -5,6 +5,7 @@
     <p>Créez, publiez et suivez les cours proposés aux employés. Un cours utilisé s’archive ; un cours jamais utilisé peut être supprimé.</p>
   </div>
   <div class="heading-actions">
+    @if (canManage()) {
     <button class="button button-secondary" type="button" (click)="openCategories()">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>
       Catégories
@@ -13,6 +14,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
       Créer un cours
     </button>
+    }
   </div>
 </section>
 
@@ -105,6 +107,7 @@
                   <a class="icon-button" [routerLink]="['/training/course', course.id]" [attr.aria-label]="'Voir ' + course.title" title="Voir">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
                   </a>
+                  @if (canManage()) {
                   <a class="icon-button" [routerLink]="['/training/course', course.id, 'edit']" [attr.aria-label]="'Modifier ' + course.title" title="Modifier">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
                   </a>
@@ -123,6 +126,7 @@
                     <button class="icon-button danger" type="button" (click)="openDelete(course)" [attr.aria-label]="'Supprimer ' + course.title" title="Supprimer">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
                     </button>
+                  }
                   }
                 </div>
               </td>
@@ -167,11 +171,13 @@
               <td>{{ course.enrolledCount }}</td>
               <td class="actions-col">
                 <div class="row-actions">
+                  @if (canManage()) {
                   <button class="action-icon is-success" type="button" (click)="openRestore(course)" [attr.aria-label]="'Restaurer ' + course.title" title="Restaurer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.7M4 4v4.7h4.7" /></svg></button>
                   @if (course.enrolledCount === 0) {
                     <button class="icon-button danger" type="button" (click)="openDelete(course)" [attr.aria-label]="'Supprimer ' + course.title" title="Supprimer">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
                     </button>
+                  }
                   }
                 </div>
               </td>

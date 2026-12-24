@@ -42,6 +42,8 @@ import {
 } from './dto/training.dto';
 
 export const TRAINING_MANAGE = 'training.manage';
+/** Voir toutes les formations, inscriptions et demandes (incluse dans training.manage). */
+export const TRAINING_READ_ALL = 'training.all.read';
 /** Share of the video to watch before the course counts as completed. */
 export const COMPLETION_PERCENT = 80;
 
@@ -820,7 +822,7 @@ export class TrainingService {
     user: AuthenticatedUser,
     scope: 'mine' | 'all' = 'mine',
   ) {
-    if (scope === 'all' && !this.canManage(user)) {
+    if (scope === 'all' && !this.canViewAll(user)) {
       throw new ForbiddenException(
         'Only training managers see every enrollment',
       );
@@ -1030,7 +1032,7 @@ export class TrainingService {
     const withApproval = requests.map((request) =>
       this.withApproval(requestView(request), user),
     );
-    return scope === 'pending' && !this.canManage(user)
+    return scope === 'pending' && !this.canViewAll(user)
       ? withApproval.filter((request) => request.canDecide)
       : withApproval;
   }
@@ -1381,8 +1383,8 @@ export class TrainingService {
 
   // ── Helpers ──
 
-  private canManage(user: AuthenticatedUser): boolean {
-    return user.permissions.includes(TRAINING_MANAGE);
+  private canViewAll(user: AuthenticatedUser): boolean {
+    return user.permissions.includes(TRAINING_READ_ALL);
   }
 
   private async viewer(user: AuthenticatedUser): Promise<Viewer> {
@@ -1392,7 +1394,8 @@ export class TrainingService {
     });
     return {
       user,
-      manage: this.canManage(user),
+      // Vue d'ensemble, catalogue complet et archives : lecture de tout (incluse dans la gestion).
+      manage: this.canViewAll(user),
       departmentId: employee?.departmentId ?? null,
       teamId: employee?.teamId ?? null,
     };

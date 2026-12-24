@@ -23,6 +23,8 @@ import { WorkflowsService } from '../workflows/workflows.service';
 import { CalendarEventDto } from './dto/calendar.dto';
 
 const LEAVE_MANAGE = 'leave.manage';
+/** Voir les congés et le planning de tous (inclus dans leave.manage). */
+const LEAVE_READ_ALL = 'leave.all.read';
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Au-delà, l'analyse jour par jour d'une demande est tronquée (demandes très longues). */
 const MAX_ANALYSED_DAYS = 120;
@@ -118,7 +120,7 @@ export class LeavePlanningService {
   /** Mois du calendrier : tout pour les RH ; pour un employé, ses congés et ses projets. */
   async planning(user: AuthenticatedUser, year: number, month: number) {
     const range = this.monthRange(year, month);
-    if (user.permissions.includes(LEAVE_MANAGE)) {
+    if (user.permissions.includes(LEAVE_READ_ALL)) {
       return this.month(range, {}, {});
     }
     const employee = await this.prisma.employee.findUnique({
@@ -198,7 +200,7 @@ export class LeavePlanningService {
       request.employee.userId ?? '',
       LEAVE_MANAGE,
     );
-    if (!user.permissions.includes(LEAVE_MANAGE) && !canDecide) {
+    if (!user.permissions.includes(LEAVE_READ_ALL) && !canDecide) {
       throw new ForbiddenException(
         'Vous ne pouvez pas consulter le calendrier de cette demande.',
       );

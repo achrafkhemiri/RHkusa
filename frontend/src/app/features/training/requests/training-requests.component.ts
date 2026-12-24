@@ -47,9 +47,10 @@ export class TrainingRequestsComponent implements OnInit {
   readonly statusLabels = REQUEST_STATUS_LABELS;
   readonly enrollmentLabels = ENROLLMENT_STATUS_LABELS;
   readonly personName = personName;
-  readonly canManage = () => this.auth.hasPermission('training.manage');
+  /** Vue RH : toutes les demandes en attente (lecture seule ou gestion) ; décider reste réservé à l'étape du circuit. */
+  readonly canManage = () => this.auth.hasPermission('training.all.read');
 
-  readonly scope = signal<RequestsView>(this.auth.hasPermission('training.manage') ? 'pending' : 'mine');
+  readonly scope = signal<RequestsView>(this.auth.hasPermission('training.all.read') ? 'pending' : 'mine');
   /** Données « Mon équipe » ; null tant qu'elles ne sont pas chargées (employé seulement). */
   readonly team = signal<TeamTraining | null>(null);
   readonly openMember = signal<string | null>(null);

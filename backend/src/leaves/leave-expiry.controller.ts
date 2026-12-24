@@ -25,7 +25,7 @@ export class LeaveExpiryController {
   constructor(private readonly expiry: LeaveExpiryService) {}
 
   @Get('expiry')
-  @RequirePermissions('leave.manage')
+  @RequirePermissions('leave.all.read')
   overview(
     @Query('year', new DefaultValuePipe(thisYear()), ParseIntPipe) year: number,
   ) {

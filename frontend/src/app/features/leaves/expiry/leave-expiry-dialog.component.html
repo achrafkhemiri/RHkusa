@@ -84,6 +84,7 @@
             </table>
           </div>
 
+          @if (canSend()) {
           <div class="send-box">
             <label class="field">
               <span>Message des RH <small>(facultatif, ajouté à la notification)</small></span>
@@ -97,6 +98,7 @@
               </button>
             </div>
           </div>
+          }
         } @else {
           <div class="empty all-good">
             <strong>Tout est pris.</strong>

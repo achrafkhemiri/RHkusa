@@ -44,8 +44,10 @@ export class LeavePlanningDialogComponent {
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
   private readonly eventDialog = viewChild<ElementRef<HTMLDialogElement>>('eventDialog');
 
-  /** RH : peut ajouter, modifier et supprimer les événements. */
+  /** Créer, modifier et supprimer les événements (leave.event.manage). */
   readonly canManage = input(false);
+  /** Voit les congés de tous (leave.all.read) : filtre par équipe. */
+  readonly seesAll = input(false);
 
   readonly data = signal<PlanningMonth | null>(null);
   readonly loading = signal(false);

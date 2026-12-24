@@ -7,6 +7,7 @@ import {
   personName,
   TrainingApiService,
 } from '../../../core/training/training-api.service';
+import { AuthService } from '../../../core/auth/auth.service';
 
 /** « Vue d'ensemble » (RH / admin) : chiffres clés, demandes, alertes et sessions à venir. */
 @Component({
@@ -17,6 +18,8 @@ import {
 })
 export class TrainingOverviewComponent implements OnInit {
   private readonly api = inject(TrainingApiService);
+  private readonly auth = inject(AuthService);
+  readonly canManage = () => this.auth.hasPermission('training.manage');
 
   readonly typeLabels = COURSE_TYPE_LABELS;
   readonly personName = personName;

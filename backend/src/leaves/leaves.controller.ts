@@ -69,7 +69,7 @@ export class LeavesController {
   }
 
   @Get('employees')
-  @RequireAnyPermission('leave.manage', 'leave.configure')
+  @RequireAnyPermission('leave.all.read', 'leave.configure')
   employees() {
     return this.leavesService.listEmployees();
   }
@@ -89,7 +89,7 @@ export class LeavesController {
   }
 
   @Get('balances')
-  @RequireAnyPermission('leave.manage', 'leave.configure')
+  @RequireAnyPermission('leave.all.read', 'leave.configure')
   balances(
     @Query(
       'year',
@@ -114,7 +114,7 @@ export class LeavesController {
   }
 
   @Get('requests')
-  @RequirePermissions('leave.manage')
+  @RequirePermissions('leave.all.read')
   requests(@CurrentUser() user: AuthenticatedUser) {
     return this.leavesService.listRequests(user);
   }
@@ -192,7 +192,7 @@ export class LeavesController {
   ) {
     return this.leavesService.calendar(
       user.id,
-      user.permissions.includes('leave.manage'),
+      user.permissions.includes('leave.all.read'),
       year,
       month,
     );

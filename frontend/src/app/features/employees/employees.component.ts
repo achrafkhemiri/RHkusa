@@ -297,7 +297,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
         </div>
       </header>
 
-      @if (isManager()) {
+      @if (canViewAll()) {
       <section class="summary-grid" aria-label="Résumé des employés">
         <article class="summary-card">
           <span class="summary-icon icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="7" r="3.5"/><path d="M17 4.2a3.5 3.5 0 0 1 0 6.8M20 20v-1.5a3.5 3.5 0 0 0-2.6-3.4"/></svg></span>
@@ -339,10 +339,11 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
       </section>
     }
 
-    @if (loading() && (!isManager() || !selectedEmployee())) {
+    @if (loading() && (!canViewAll() || !selectedEmployee())) {
       <p class="empty-state">Chargement des dossiers employés...</p>
     } @else {
-      @if (isManager()) {
+      @if (canViewAll()) {
+        @if (isManager()) {
         <dialog #employeeDialog class="employee-dialog" aria-labelledby="employee-dialog-title" (click)="onEmployeeDialogBackdropClick($event)">
         <section class="dialog-card wizard-card" id="employee-editor">
           <header class="wizard-header">
@@ -811,6 +812,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
           </form>
         </section>
         </dialog>
+        }
 
         <section class="panel directory-card" id="employee-directory">
           <header class="directory-heading">
@@ -863,6 +865,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                           <button class="action-icon" type="button" (click)="selectEmployee(employee.id)" [attr.aria-label]="'Dossier de ' + employee.firstName + ' ' + employee.lastName" title="Dossier">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="11" r="2" /><path d="M6 16a3 3 0 0 1 6 0M15 10h3M15 14h2" /></svg>
                           </button>
+                          @if (isManager()) {
                           <button class="action-icon" type="button" (click)="editEmployee(employee)" [attr.aria-label]="'Modifier ' + employee.firstName + ' ' + employee.lastName" title="Modifier">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
                           </button>
@@ -870,6 +873,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                             <button class="action-icon is-danger" type="button" (click)="deactivateEmployee(employee)" [disabled]="saving()" [attr.aria-label]="'Désactiver ' + employee.firstName + ' ' + employee.lastName" title="Désactiver">
                               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg>
                             </button>
+                          }
                           }
                         </span>
                       </td>
@@ -885,7 +889,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
       }
 
       @if (selectedEmployee(); as employee) {
-        <dialog #profileDialog class="profile-dialog" [class.is-inline]="!isManager()" [open]="!isManager()" aria-labelledby="profile-dialog-title" (close)="onProfileDialogClosed()" (click)="onProfileDialogBackdropClick($event)">
+        <dialog #profileDialog class="profile-dialog" [class.is-inline]="!canViewAll()" [open]="!canViewAll()" aria-labelledby="profile-dialog-title" (close)="onProfileDialogClosed()" (click)="onProfileDialogBackdropClick($event)">
         <section class="profile-workspace" id="employee-dossier">
           <header class="profile-header">
             <div class="profile-identity">
@@ -905,7 +909,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
               @if (isManager() && employee.user) {
                 <button class="button button-outline" type="button" (click)="resetPassword(employee)" [disabled]="saving()" title="Remet le mot de passe par défaut ; l’employé devra le changer à sa connexion">Réinitialiser le mot de passe</button>
               }
-              @if (isManager()) {
+              @if (canViewAll()) {
                 <button class="modal-close" type="button" (click)="closeEmployeeDossier()" aria-label="Fermer le dossier">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
                 </button>
@@ -915,8 +919,12 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
 
           <nav class="profile-tabs" role="tablist" aria-label="Rubriques du dossier employé">
             <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'overview'" [class.is-active]="profileTab() === 'overview'" (click)="setProfileTab('overview')">Profil</button>
-            <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'contracts'" [class.is-active]="profileTab() === 'contracts'" (click)="setProfileTab('contracts')">Contrats <span>{{ employee.contracts?.length ?? 0 }}</span></button>
-            <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'documents'" [class.is-active]="profileTab() === 'documents'" (click)="setProfileTab('documents')">Documents <span>{{ employee.documents?.length ?? 0 }}</span></button>
+            @if (employee.contracts) {
+              <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'contracts'" [class.is-active]="profileTab() === 'contracts'" (click)="setProfileTab('contracts')">Contrats <span>{{ employee.contracts?.length ?? 0 }}</span></button>
+            }
+            @if (employee.documents) {
+              <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'documents'" [class.is-active]="profileTab() === 'documents'" (click)="setProfileTab('documents')">Documents <span>{{ employee.documents?.length ?? 0 }}</span></button>
+            }
             <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'history'" [class.is-active]="profileTab() === 'history'" (click)="setProfileTab('history')">Historique</button>
           </nav>
 
@@ -980,7 +988,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
             </div>
           </div>
 
-          @if (isManager()) {
+          @if (canEditContracts()) {
             <form class="contract-form" [formGroup]="contractForm" (ngSubmit)="saveContract()">
               <label for="contract-reference">Référence</label>
               <input id="contract-reference" formControlName="reference" />
@@ -1040,7 +1048,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     <th>Période</th>
                     <th>Heures/semaine</th>
                     <th>Statut</th>
-                    @if (isManager()) {
+                    @if (canEditContracts()) {
                       <th>Actions</th>
                     }
                   </tr>
@@ -1055,7 +1063,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                       </td>
                       <td>{{ contract.weeklyHours ?? '—' }}</td>
                       <td>{{ contractStatusLabel(contract.status) }}</td>
-                      @if (isManager()) {
+                      @if (canEditContracts()) {
                         <td class="actions">
                           <span class="action-icons">
                             <button class="action-icon" type="button" (click)="editContract(contract)" [attr.aria-label]="'Modifier le contrat ' + contract.reference" title="Modifier">
@@ -1086,7 +1094,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
               </p>
             </div>
           </div>
-          @if (isManager()) {
+          @if (canEditDocuments()) {
             <div class="upload-row">
               <input
                 type="file"
@@ -1119,7 +1127,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                   <button class="action-icon" type="button" (click)="downloadDocument(document.id, document.originalName)" [attr.aria-label]="'Télécharger ' + document.originalName" title="Télécharger">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
                   </button>
-                  @if (isManager()) {
+                  @if (canEditDocuments()) {
                     <button class="action-icon is-danger" type="button" (click)="deleteDocument(document.id)" [attr.aria-label]="'Supprimer ' + document.originalName" title="Supprimer">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
                     </button>
@@ -1153,7 +1161,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
           }
         </section>
         </dialog>
-      } @else if (!isManager() && !loading()) {
+      } @else if (!canViewAll() && !loading()) {
         <section class="panel">
           <p class="empty-state">Aucun profil employé n’est associé à ce compte.</p>
         </section>
@@ -1589,7 +1597,12 @@ export class EmployeesComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   readonly auth = inject(AuthService);
+  /** Créer, modifier et désactiver les employés. */
   readonly isManager = () => this.auth.hasPermission('employee.manage');
+  /** Annuaire et fiches de tous (lecture seule, ou gestion qui l'inclut). */
+  readonly canViewAll = () => this.auth.hasPermission('employee.all.read');
+  readonly canEditContracts = () => this.auth.hasPermission('employee.contract.manage');
+  readonly canEditDocuments = () => this.auth.hasPermission('employee.document.manage');
 
   readonly employees = signal<EmployeeRecord[]>([]);
   readonly selectedEmployee = signal<EmployeeRecord | null>(null);
@@ -1894,7 +1907,7 @@ export class EmployeesComponent implements OnInit {
   load(selectId = this.selectedEmployee()?.id): void {
     this.loading.set(true);
     this.error.set('');
-    if (!this.isManager()) {
+    if (!this.canViewAll()) {
       this.api.ownProfile().subscribe({
         next: (employee) => this.selectedEmployee.set(employee),
         error: () => this.error.set('Impossible de charger votre dossier employé.'),
@@ -2659,21 +2672,21 @@ export class EmployeesComponent implements OnInit {
   }
 
   onProfileDialogClosed(): void {
-    if (this.isManager()) {
+    if (this.canViewAll()) {
       this.selectedEmployee.set(null);
       this.resetContractForm();
     }
   }
 
   onProfileDialogBackdropClick(event: MouseEvent): void {
-    if (this.isManager() && event.target === this.profileDialog?.nativeElement) {
+    if (this.canViewAll() && event.target === this.profileDialog?.nativeElement) {
       this.closeEmployeeDossier();
     }
   }
 
   private openProfileDialog(): void {
     const dialog = this.profileDialog?.nativeElement;
-    if (this.isManager() && dialog && !dialog.open) {
+    if (this.canViewAll() && dialog && !dialog.open) {
       dialog.showModal();
     }
   }

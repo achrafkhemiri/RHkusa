@@ -69,13 +69,13 @@ export class LeavePlanningController {
 
   /** Branches, départements, équipes et employés, pour choisir le public d'un événement. */
   @Get('events/audiences')
-  @RequirePermissions('leave.manage')
+  @RequirePermissions('leave.event.manage')
   audiences() {
     return this.planning.audiences();
   }
 
   @Post('events')
-  @RequirePermissions('leave.manage')
+  @RequirePermissions('leave.event.manage')
   createEvent(
     @Body() dto: CalendarEventDto,
     @CurrentUser() user: AuthenticatedUser,
@@ -84,7 +84,7 @@ export class LeavePlanningController {
   }
 
   @Patch('events/:id')
-  @RequirePermissions('leave.manage')
+  @RequirePermissions('leave.event.manage')
   updateEvent(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: CalendarEventDto,
@@ -93,7 +93,7 @@ export class LeavePlanningController {
   }
 
   @Delete('events/:id')
-  @RequirePermissions('leave.manage')
+  @RequirePermissions('leave.event.manage')
   deleteEvent(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.planning.deleteEvent(id);
   }

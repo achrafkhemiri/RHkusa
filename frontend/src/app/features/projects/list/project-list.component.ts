@@ -165,6 +165,8 @@ export class ProjectListComponent implements OnInit {
     )} ; ${rules.allowMultipleRoles ? 'une personne peut cumuler plusieurs rôles' : 'un seul rôle par personne'}.`;
   });
   readonly canManage = () => this.auth.hasPermission('project.manage');
+  /** Voir tous les projets, archives comprises (lecture seule ou gestion). */
+  readonly canViewAll = () => this.auth.hasPermission('project.all.read');
 
   readonly loading = signal(true);
   readonly saving = signal(false);

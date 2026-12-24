@@ -16,6 +16,7 @@ import {
 } from '../../../core/training/training-api.service';
 import { PaginatorComponent, pager } from '../../../shared/pagination';
 import { RequestDetailsDialogComponent } from '../request-details/request-details-dialog.component';
+import { AuthService } from '../../../core/auth/auth.service';
 
 /** Filtre de l'onglet : statut de la demande, ou suivi d'une formation approuvée. */
 type ExternalFilter = '' | 'PENDING' | FollowUpStatus | 'REJECTED';
@@ -37,6 +38,9 @@ type ExternalFilter = '' | 'PENDING' | FollowUpStatus | 'REJECTED';
 })
 export class TrainingExternalComponent implements OnInit {
   private readonly api = inject(TrainingApiService);
+  private readonly auth = inject(AuthService);
+  /** Mettre à jour le suivi (training.manage) ; en lecture seule, il se consulte. */
+  readonly canManage = () => this.auth.hasPermission('training.manage');
 
   readonly statusLabels = REQUEST_STATUS_LABELS;
   readonly followUpLabels = FOLLOW_UP_LABELS;

@@ -13,6 +13,14 @@ export interface PermissionSummary {
   id: string;
   code: string;
   description: string | null;
+  /** Place dans le catalogue (fournie par GET /roles/permissions). */
+  module?: string;
+  moduleLabel?: string;
+  resource?: string;
+  resourceLabel?: string;
+  resourceHint?: string | null;
+  /** read : lecture seule ; manage : gestion (inclut la lecture) ; self : libre-service de tout employé. */
+  level?: 'read' | 'manage' | 'self';
 }
 
 export interface ManagedRole extends RoleSummary {

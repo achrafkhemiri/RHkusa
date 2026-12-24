@@ -4,7 +4,16 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { ManagedRole, PermissionSummary, RolesApiService } from '../../core/roles/roles-api.service';
 import { AuthService } from '../../core/auth/auth.service';
 import { apiErrorMessage } from '../../core/http-error';
-import { PermissionGroup, groupPermissions, permissionCategoryLabel } from './permission-labels';
+import {
+  AccessLevel,
+  PermissionModule,
+  PermissionResource,
+  accessSummary,
+  buildPermissionCatalog,
+  levelLabel,
+  levelOf,
+  withLevel,
+} from './permission-labels';
 
 import { PaginatorComponent, pager } from '../../shared/pagination';
 
@@ -62,15 +71,28 @@ export class RolesComponent implements OnInit {
       (role) => !query || `${role.name} ${role.code}`.toLocaleLowerCase().includes(query),
     );
   });
-  /** En consultation, seules les permissions accordées sont listées. */
-  readonly permissionGroups = computed<PermissionGroup[]>(() => {
-    const selected = new Set(this.selectedPermissionIds());
-    const source =
-      this.permissionMode() === 'view'
-        ? this.permissions().filter((permission) => selected.has(permission.id))
-        : this.permissions();
-    return groupPermissions(source, this.permissionSearch());
+  readonly selectedSet = computed(() => new Set(this.selectedPermissionIds()));
+  /** Catalogue complet (modules › ressources), sans recherche : sert aux résumés. */
+  readonly fullCatalog = computed(() => buildPermissionCatalog(this.permissions()));
+  readonly resourceCount = computed(
+    () => this.fullCatalog().modules.flatMap((module) => module.resources).length,
+  );
+  /** Modules de la fenêtre ; en consultation, seules les ressources accordées sont listées. */
+  readonly permissionModules = computed<PermissionModule[]>(() => {
+    const catalog = buildPermissionCatalog(this.permissions(), this.permissionSearch());
+    if (this.permissionMode() !== 'view') return catalog.modules;
+    const selected = this.selectedSet();
+    return catalog.modules
+      .map((module) => ({
+        ...module,
+        resources: module.resources.filter((resource) => levelOf(resource, selected) !== 'none'),
+      }))
+      .filter((module) => module.resources.length > 0);
   });
+  readonly selfService = computed(() => this.fullCatalog().selfService);
+  readonly selectedSummary = computed(() =>
+    accessSummary(this.fullCatalog().modules, this.selectedSet()),
+  );
 
   readonly createForm = new FormGroup({
     code: new FormControl('', {
@@ -180,13 +202,34 @@ export class RolesComponent implements OnInit {
     this.permissionSearch.set((event.target as HTMLInputElement).value);
   }
 
-  togglePermission(permissionId: string, event: Event): void {
-    const checked = (event.target as HTMLInputElement).checked;
-    const current = new Set(this.selectedPermissionIds());
-    if (checked) current.add(permissionId);
-    else current.delete(permissionId);
-    this.selectedPermissionIds.set([...current]);
+  levelOf(resource: PermissionResource): AccessLevel {
+    return levelOf(resource, this.selectedSet());
+  }
+
+  levelLabel(resource: PermissionResource): string {
+    return levelLabel(resource, this.levelOf(resource));
+  }
+
+  /** Aucun accès, Lecture seule, ou Lecture et gestion (la gestion inclut la lecture). */
+  setLevel(resource: PermissionResource, level: AccessLevel): void {
+    if (this.saving()) return;
+    this.selectedPermissionIds.set([...withLevel(resource, level, this.selectedSet())]);
     this.success.set('');
+  }
+
+  /** « 3 en gestion · 2 en lecture » pour la liste des rôles. */
+  roleAccessSummary(role: ManagedRole): string {
+    const summary = accessSummary(
+      this.fullCatalog().modules,
+      new Set(role.permissions.map(({ id }) => id)),
+    );
+    if (summary.manage === 0 && summary.read === 0) return 'Aucun accès';
+    return [
+      summary.manage ? `${summary.manage} en gestion` : '',
+      summary.read ? `${summary.read} en lecture` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
   }
 
   createRole(): void {
@@ -308,10 +351,6 @@ export class RolesComponent implements OnInit {
         this.error.set(apiErrorMessage(error, 'La suppression du rôle a échoué.'));
       },
     });
-  }
-
-  permissionCategoryLabel(key: string): string {
-    return permissionCategoryLabel(key);
   }
 
   private selectRoleById(id: string): void {

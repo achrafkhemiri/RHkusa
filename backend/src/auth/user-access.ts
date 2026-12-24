@@ -1,5 +1,9 @@
 import { Prisma, PrismaClient } from '@prisma/client';
 import { LeadershipLinks, leadershipCodesOf } from '../roles/leadership-roles';
+import {
+  SELF_SERVICE_CODES,
+  withImpliedPermissions,
+} from '../roles/permission-catalog';
 import { AuthenticatedUser } from './auth.types';
 
 /**
@@ -56,17 +60,11 @@ export async function loadLeadershipRoles(
 }
 
 /**
- * Libre-service de tout employé actif, quel que soit son rôle :
- * consulter ses congés et soldes, demander un congé ou une attestation, suivre ses projets et ses tâches, recevoir ses notifications.
- * La demande suit ensuite le circuit de validation (Configuration › Workflows : RH / admin…).
+ * Libre-service de tout employé actif, quel que soit son rôle (catalogue des permissions) :
+ * sa fiche, ses congés et soldes, ses demandes de congé ou d'attestation, ses projets et tâches,
+ * ses formations, ses notifications. Les demandes suivent ensuite le circuit de validation.
  */
-export const EMPLOYEE_SELF_SERVICE_PERMISSIONS = [
-  'leave.read',
-  'leave.request',
-  'certificate.request',
-  'project.self',
-  'notification.read',
-] as const;
+export const EMPLOYEE_SELF_SERVICE_PERMISSIONS = SELF_SERVICE_CODES;
 
 /**
  * Le « poste » d'un employé est son rôle (créé dans Rôles et permissions) :
@@ -105,7 +103,8 @@ export function toAuthenticatedUser(
     email: user.email,
     roles,
     roleNames: allRoles.map((role) => role.name),
-    permissions: [...permissions],
+    // La gestion d'une ressource inclut sa lecture seule.
+    permissions: [...withImpliedPermissions(permissions)],
     hasEmployee,
     mustChangePassword: user.mustChangePassword,
   };

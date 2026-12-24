@@ -16,10 +16,7 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
-import {
-  CERTIFICATE_MANAGE,
-  CertificateRequestsService,
-} from './certificate-requests.service';
+import { CertificateRequestsService } from './certificate-requests.service';
 import {
   CreateCertificateRequestDto,
   ReviewCertificateRequestDto,
@@ -49,8 +46,9 @@ export class CertificateRequestsController {
     return this.requests.toApprove(user);
   }
 
+  /** Toutes les demandes : lecture seule (certificate.read) ou gestion (qui l'inclut). */
   @Get()
-  @RequirePermissions(CERTIFICATE_MANAGE)
+  @RequirePermissions('certificate.read')
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.requests.list(user);
   }

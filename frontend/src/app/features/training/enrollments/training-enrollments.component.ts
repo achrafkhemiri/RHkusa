@@ -36,9 +36,12 @@ export class TrainingEnrollmentsComponent implements OnInit {
   readonly sourceLabels = ENROLLMENT_SOURCE_LABELS;
   readonly statuses = Object.keys(ENROLLMENT_STATUS_LABELS) as EnrollmentStatus[];
   readonly personName = personName;
+  /** Changer le statut d'une inscription. */
   readonly canManage = () => this.auth.hasPermission('training.manage');
+  /** Voir les inscriptions de tous (lecture seule ou gestion). */
+  readonly canViewAll = () => this.auth.hasPermission('training.all.read');
 
-  readonly scope = signal<'mine' | 'all'>(this.auth.hasPermission('training.manage') ? 'all' : 'mine');
+  readonly scope = signal<'mine' | 'all'>(this.auth.hasPermission('training.all.read') ? 'all' : 'mine');
   readonly loading = signal(true);
   readonly error = signal('');
   readonly success = signal('');

@@ -1,4 +1,4 @@
-import { Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, ElementRef, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { apiErrorMessage } from '../../../core/http-error';
 import { ExpiryOverview, ExpiryType, LeavesApiService } from '../../../core/leaves/leaves-api.service';
@@ -21,6 +21,8 @@ export class LeaveExpiryDialogComponent {
   readonly overview = signal<ExpiryOverview | null>(null);
   readonly loading = signal(false);
   readonly sending = signal(false);
+  /** Envoyer les rappels (leave.manage) ; en lecture seule, la fenêtre se consulte seulement. */
+  readonly canSend = input(true);
   readonly error = signal('');
   readonly success = signal('');
   readonly activeId = signal<string | null>(null);

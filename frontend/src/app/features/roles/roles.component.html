@@ -39,7 +39,7 @@
     </article>
     <article class="summary-card">
       <span class="summary-icon icon-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14v14H5zM9 9h6v6H9z" /><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3" /></svg></span>
-      <div><span class="summary-label">Permissions au catalogue</span><strong>{{ loading() ? '—' : permissions().length }}</strong><small>Actions pouvant être accordées</small></div>
+      <div><span class="summary-label">Permissions au catalogue</span><strong>{{ loading() ? '—' : resourceCount() }}</strong><small>Ressources réglables en lecture seule ou en gestion</small></div>
     </article>
   </section>
 
@@ -83,7 +83,7 @@
                   @if (role.code === 'ADMIN') {
                     <span class="locked-badge" title="Le super administrateur a toujours toutes les permissions">🔒 Toutes</span>
                   } @else {
-                    {{ role.permissions.length }} / {{ permissions().length }}
+                    <span class="access-summary">{{ roleAccessSummary(role) }}</span>
                   }
                 </td>
                 <td class="actions-col">
@@ -153,7 +153,7 @@
               <div>
                 <p class="section-kicker">{{ permissionMode() === 'edit' ? 'Modifier les permissions' : 'Détails du rôle' }}</p>
                 <h2 id="permission-dialog-title">{{ role.name }}</h2>
-                <p>{{ role.code }} · {{ selectedPermissionIds().length }} / {{ permissions().length }} autorisations</p>
+                <p>{{ role.code }} · {{ selectedSummary().manage }} en gestion · {{ selectedSummary().read }} en lecture seule</p>
                 @if (role.isLeadership) {
                   <p class="leadership-hint">Rôle de responsabilité : attribué automatiquement aux employés qui dirigent une unité (organigramme). Ces permissions s’ajoutent à celles de leur poste.</p>
                 }
@@ -171,31 +171,60 @@
             <input id="permission-search" type="search" [value]="permissionSearch()" (input)="onPermissionSearch($event)" placeholder="Rechercher une permission" />
           </label>
 
-          @if (permissionGroups().length === 0) {
-            <div class="no-results">{{ permissionMode() === 'view' && !permissionSearch() ? 'Ce rôle n’a aucune permission.' : 'Aucune permission ne correspond à votre recherche.' }}</div>
+          @if (permissionMode() === 'edit') {
+            <p class="level-legend"><strong>Lecture seule</strong> : consulter sans rien modifier. <strong>Lecture et gestion</strong> : consulter, créer, modifier et traiter.</p>
+          }
+
+          @if (permissionModules().length === 0) {
+            <div class="no-results">{{ permissionMode() === 'view' && !permissionSearch() ? 'Ce rôle n’a aucun accès en plus du libre-service.' : 'Aucune permission ne correspond à votre recherche.' }}</div>
           } @else {
-            <div class="permission-groups single-column">
-              @for (group of permissionGroups(); track group.key) {
-                <section class="permission-group" [attr.aria-labelledby]="'permission-group-' + group.key">
+            <div class="permission-groups single-column" [class.is-editing]="permissionMode() === 'edit'">
+              @for (module of permissionModules(); track module.key) {
+                <section class="permission-group" [attr.aria-labelledby]="'permission-group-' + module.key">
                   <header class="group-heading">
-                    <div><h3 [id]="'permission-group-' + group.key">{{ group.label }}</h3><span>{{ group.permissions.length }} permission{{ group.permissions.length === 1 ? '' : 's' }}</span></div>
+                    <div><h3 [id]="'permission-group-' + module.key">{{ module.label }}</h3><span>{{ module.resources.length }} ressource{{ module.resources.length === 1 ? '' : 's' }}</span></div>
                   </header>
                   <div class="permission-list">
-                    @for (permission of group.permissions; track permission.id) {
-                      <label class="permission-item" [class.permission-enabled]="selectedPermissionIds().includes(permission.id)">
+                    @for (resource of module.resources; track resource.key) {
+                      <div class="resource-row" [class.permission-enabled]="levelOf(resource) !== 'none'">
+                        <span class="permission-copy">
+                          <strong [id]="'resource-' + resource.key">{{ resource.label }}</strong>
+                          @if (resource.hint) { <small>{{ resource.hint }}</small> }
+                          @if (permissionMode() === 'view') {
+                            <small class="level-detail">{{ levelOf(resource) === 'read' ? resource.read?.description : resource.manage?.description }}</small>
+                          }
+                        </span>
                         @if (permissionMode() === 'edit') {
-                          <input type="checkbox" [checked]="selectedPermissionIds().includes(permission.id)" [disabled]="saving()" (change)="togglePermission(permission.id, $event)" />
+                          <div class="level-switch" role="radiogroup" [attr.aria-labelledby]="'resource-' + resource.key">
+                            <button type="button" role="radio" [attr.aria-checked]="levelOf(resource) === 'none'" [class.is-selected]="levelOf(resource) === 'none'" [disabled]="saving()" (click)="setLevel(resource, 'none')">Aucun accès</button>
+                            @if (resource.read) {
+                              <button type="button" role="radio" [attr.aria-checked]="levelOf(resource) === 'read'" [class.is-selected]="levelOf(resource) === 'read'" [disabled]="saving()" (click)="setLevel(resource, 'read')" [attr.title]="resource.read.description">Lecture seule</button>
+                            }
+                            @if (resource.manage) {
+                              <button type="button" role="radio" [attr.aria-checked]="levelOf(resource) === 'manage'" [class.is-selected]="levelOf(resource) === 'manage'" [class.is-manage]="true" [disabled]="saving()" (click)="setLevel(resource, 'manage')" [attr.title]="resource.manage.description">{{ resource.read ? 'Lecture et gestion' : 'Autorisé' }}</button>
+                            }
+                          </div>
+                        } @else {
+                          <span class="level-badge" [class.is-manage]="levelOf(resource) === 'manage'">{{ levelLabel(resource) }}</span>
                         }
-                        <span class="permission-copy"><strong>{{ permission.description || permission.code }}</strong><small>{{ permission.code }}</small></span>
-                        @if (permissionMode() === 'edit') {
-                          <span class="permission-state">{{ selectedPermissionIds().includes(permission.id) ? 'Activée' : 'Désactivée' }}</span>
-                        }
-                      </label>
+                      </div>
                     }
                   </div>
                 </section>
               }
             </div>
+          }
+
+          @if (selfService().length > 0) {
+            <details class="self-service">
+              <summary>Libre-service : inclus automatiquement pour tout employé actif ({{ selfService().length }})</summary>
+              <ul>
+                @for (permission of selfService(); track permission.id) {
+                  <li>{{ permission.description || permission.code }}</li>
+                }
+              </ul>
+              <p>Ces droits portent sur ses propres données. Voir celles des autres demande un accès ci-dessus.</p>
+            </details>
           }
 
           <footer class="dialog-actions">

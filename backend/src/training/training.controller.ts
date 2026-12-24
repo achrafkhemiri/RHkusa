@@ -46,7 +46,7 @@ export class TrainingController {
   }
 
   @Get('options')
-  @RequirePermissions('training.manage')
+  @RequirePermissions('training.all.read')
   options() {
     return this.training.options();
   }
@@ -211,7 +211,7 @@ export class TrainingController {
   }
 
   @Get('requests/history')
-  @RequirePermissions('training.manage')
+  @RequirePermissions('training.all.read')
   history() {
     return this.training.history();
   }
@@ -247,7 +247,7 @@ export class TrainingController {
 
   /** « Hors catalogue » : demandes, suivi et budget (RH). */
   @Get('external')
-  @RequirePermissions('training.manage')
+  @RequirePermissions('training.all.read')
   externalTrainings(@CurrentUser() user: AuthenticatedUser) {
     return this.training.externalTrainings(user);
   }

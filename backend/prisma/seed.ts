@@ -7,87 +7,9 @@ import {
 } from '../src/common/username';
 import { seedEmployeeReferenceData } from './employee-reference-data';
 import { ensureLeadershipRoles } from '../src/roles/leadership-roles';
+import { syncPermissionCatalog } from '../src/roles/permission-catalog';
 
 const prisma = new PrismaClient();
-
-const permissions = [
-  ['role.read', 'Voir les rôles et leurs permissions'],
-  ['role.create', 'Créer des rôles'],
-  ['role.manage', 'Modifier les permissions des rôles'],
-  [
-    'organization.read',
-    'Voir l’organisation (entreprises, branches, départements, équipes)',
-  ],
-  [
-    'organization.manage',
-    'Gérer les entreprises, branches, départements, équipes et postes',
-  ],
-  ['employee.read', 'Voir sa fiche et les fiches des employés'],
-  [
-    'employee.manage',
-    'Gérer les employés, leurs comptes, contrats et documents',
-  ],
-  ['leave.read', 'Voir les types de congé, soldes, demandes et le calendrier'],
-  ['leave.request', 'Demander et annuler ses propres congés'],
-  ['leave.manage', 'Traiter les demandes de congé et voir tous les soldes'],
-  [
-    'leave.configure',
-    'Paramétrer les types de congé, règles d’acquisition et soldes',
-  ],
-  ['notification.read', 'Voir et gérer ses notifications'],
-  ['certificate.read', 'Voir et générer les attestations des employés'],
-  [
-    'certificate.manage',
-    'Gérer les modèles et traiter les demandes d’attestation',
-  ],
-  ['certificate.request', 'Demander ses propres attestations'],
-  ['payroll.read', 'Voir les salaires, périodes de paie et bulletins'],
-  ['payroll.manage', 'Gérer les salaires, calculer et valider la paie'],
-  ['accounting.read', 'Voir les comptes, journaux et mouvements financiers'],
-  ['accounting.manage', 'Gérer les comptes, journaux et écritures comptables'],
-  ['legal.read', 'Voir les dossiers, documents et échéances juridiques'],
-  ['legal.manage', 'Gérer les dossiers, documents et échéances juridiques'],
-  ['project.read', 'Voir ses projets et le tableau de bord des projets'],
-  ['project.manage', 'Créer, modifier et archiver tous les projets'],
-  [
-    'project.self',
-    'Voir ses projets et tâches, changer le statut de ses tâches',
-  ],
-  [
-    'training.read',
-    'Voir le catalogue de formations, ses inscriptions et demandes',
-  ],
-  [
-    'training.manage',
-    'Gérer les formations, inscriptions et demandes de formation',
-  ],
-  [
-    'config.manage',
-    'Configuration (super administrateur) : listes de référence, congés, jours fériés, horaires, workflows',
-  ],
-] as const;
-
-type PermissionCode = (typeof permissions)[number][0];
-
-/** Réservées au super administrateur : jamais accordées par défaut à un autre rôle. */
-const SUPER_ADMIN_ONLY: PermissionCode[] = [
-  'config.manage',
-  'role.read',
-  'role.create',
-  'role.manage',
-];
-
-/** Accès de base de tout employé. */
-const EMPLOYEE_DEFAULTS: PermissionCode[] = [
-  'leave.read',
-  'leave.request',
-  'certificate.request',
-  'employee.read',
-  'notification.read',
-  'project.read',
-  'project.self',
-  'training.read',
-];
 
 const starterAccounts = [
   {
@@ -256,7 +178,7 @@ async function seed() {
   const hrRoleIsNew = !(await prisma.role.findUnique({
     where: { code: 'HR_MANAGER' },
   }));
-  const role = await prisma.role.upsert({
+  await prisma.role.upsert({
     where: { code: 'HR_MANAGER' },
     update: {},
     create: { code: 'HR_MANAGER', name: 'Responsable RH' },
@@ -273,40 +195,21 @@ async function seed() {
   const employeeRoleIsNew = !(await prisma.role.findUnique({
     where: { code: 'EMPLOYEE' },
   }));
-  const employeeRole = await prisma.role.upsert({
+  await prisma.role.upsert({
     where: { code: 'EMPLOYEE' },
     update: {},
     create: { code: 'EMPLOYEE', name: 'Employé' },
   });
 
-  const grant = (roleId: string, permissionId: string) =>
-    prisma.rolePermission.upsert({
-      where: { roleId_permissionId: { roleId, permissionId } },
-      update: {},
-      create: { roleId, permissionId },
-    });
-
-  for (const [code, description] of permissions) {
-    const isNewPermission = !(await prisma.permission.findUnique({
-      where: { code },
-    }));
-    const permission = await prisma.permission.upsert({
-      where: { code },
-      update: { description },
-      create: { code, description },
-    });
-
-    await grant(adminRole.id, permission.id);
-    if ((hrRoleIsNew || isNewPermission) && !SUPER_ADMIN_ONLY.includes(code)) {
-      await grant(role.id, permission.id);
-    }
-    if (
-      (employeeRoleIsNew || isNewPermission) &&
-      EMPLOYEE_DEFAULTS.includes(code)
-    ) {
-      await grant(employeeRole.id, permission.id);
-    }
-  }
+  // Catalogue des permissions (src/roles/permission-catalog.ts), aussi synchronisé à chaque
+  // démarrage de l'application. Le super administrateur reçoit tout ; un rôle système tout juste
+  // créé reçoit ses permissions par défaut.
+  await syncPermissionCatalog(prisma, {
+    grantDefaultsTo: [
+      ...(hrRoleIsNew ? ['HR_MANAGER'] : []),
+      ...(employeeRoleIsNew ? ['EMPLOYEE'] : []),
+    ],
+  });
 
   // Rôles de responsabilité (directeur de branche, chef de département, chef d'équipe).
   await ensureLeadershipRoles(prisma);

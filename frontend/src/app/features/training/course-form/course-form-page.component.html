@@ -9,7 +9,7 @@
     <h1>{{ heading() }}</h1>
     <p>
       @if (mode() === 'view') {
-        Fiche du cours en lecture seule. Cliquez sur « Modifier » pour la changer.
+        Fiche du cours en lecture seule.@if (canManage()) { Cliquez sur « Modifier » pour la changer. }
       } @else {
         Choisissez le type de cours, puis remplissez les sections. Les champs marqués * sont obligatoires.
       }
@@ -17,7 +17,7 @@
   </div>
   @if (mode() === 'view' && course(); as current) {
     <div class="heading-actions">
-      @if (!current.isArchived) {
+      @if (!current.isArchived && canManage()) {
         <a class="button button-primary" [routerLink]="['/training/course', current.id, 'edit']">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
           Modifier

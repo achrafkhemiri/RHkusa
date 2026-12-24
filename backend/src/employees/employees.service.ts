@@ -185,6 +185,13 @@ const supportedDocuments = new Map([
 ]);
 const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
 
+/** Ce que le lecteur peut voir d'une fiche qui n'est pas la sienne. */
+export interface ProfileAccess {
+  all: boolean;
+  contracts: boolean;
+  documents: boolean;
+}
+
 export interface EmployeeUpload {
   buffer: Buffer;
   originalname: string;
@@ -240,7 +247,19 @@ export class EmployeesService {
     return this.getProfile(employee.id, userId, false);
   }
 
-  async getProfile(employeeId: string, userId: string, canManage: boolean) {
+  /**
+   * Fiche d'un employé : la sienne, ou toutes avec « employee.all.read ».
+   * Les contrats et documents d'un autre employé ne sont joints qu'avec leur permission de lecture.
+   */
+  async getProfile(
+    employeeId: string,
+    userId: string,
+    access: ProfileAccess | boolean,
+  ) {
+    const rights: ProfileAccess =
+      typeof access === 'boolean'
+        ? { all: access, contracts: access, documents: access }
+        : access;
     const employee = await this.prisma.employee.findUnique({
       where: { id: employeeId },
       include: employeeDetailsInclude,
@@ -248,12 +267,18 @@ export class EmployeesService {
     if (!employee) {
       throw new NotFoundException('Employee not found');
     }
-    if (!canManage && employee.userId !== userId) {
+    const own = employee.userId === userId;
+    if (!rights.all && !own) {
       throw new ForbiddenException(
         'You can only view your own employee profile',
       );
     }
-    return employee;
+    const { contracts, documents, ...profile } = employee;
+    return {
+      ...profile,
+      ...(own || rights.contracts ? { contracts } : {}),
+      ...(own || rights.documents ? { documents } : {}),
+    };
   }
 
   // ─── Listes du formulaire ──────────────────────────────────────────────────

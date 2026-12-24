@@ -100,7 +100,7 @@ const MODULES: ModuleLink[] = [
     </section>
 
     <!-- Congés, événements, projets et jours fériés ; les RH y gèrent les événements. -->
-    <app-leave-planning-dialog #planning [canManage]="auth.hasPermission('leave.manage')" />
+    <app-leave-planning-dialog #planning [canManage]="auth.hasPermission('leave.event.manage')" [seesAll]="auth.hasPermission('leave.all.read')" />
 
     <section class="welcome-card">
       <div class="stat">

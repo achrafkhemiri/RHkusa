@@ -67,7 +67,10 @@ export class CertificatesComponent implements OnInit {
   private readonly employeesApi = inject(EmployeesApiService);
   @ViewChild('templateDialog') private templateDialog?: ElementRef<HTMLDialogElement>;
   readonly auth = inject(AuthService);
+  /** Gérer les modèles (créer, modifier, supprimer). */
   readonly isManager = () => this.auth.hasPermission('certificate.manage');
+  /** Générer une attestation pour un collaborateur (lecture des attestations). */
+  readonly canGenerate = () => this.auth.hasPermission('certificate.read');
 
   readonly templates = signal<CertificateTemplate[]>([]);
   readonly variables = signal<CertificateVariable[]>([]);
@@ -122,7 +125,7 @@ export class CertificatesComponent implements OnInit {
       templates: this.api.templates(this.isManager()),
       variables: this.api.variables(),
       employees:
-        this.isManager() && this.auth.hasPermission('employee.manage')
+        this.canGenerate() && this.auth.hasPermission('employee.all.read')
           ? this.employeesApi.list()
           : of([] as EmployeeRecord[]),
     }).subscribe({

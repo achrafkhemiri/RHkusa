@@ -20,7 +20,7 @@ import {
   UpdateProjectTaskDto,
   UpdateProjectTaskStatusDto,
 } from './dto/project-task.dto';
-import { PROJECT_MANAGE } from './projects.service';
+import { PROJECT_MANAGE, PROJECT_READ_ALL } from './projects.service';
 
 const taskInclude = {
   assignee: {
@@ -69,7 +69,10 @@ export class ProjectTasksService {
   /** Tâches d'un projet, pour ses membres et les gestionnaires. */
   async list(projectId: string, user: AuthenticatedUser) {
     const project = await this.project(projectId);
-    if (!this.canManage(user) && !this.isMember(project, user)) {
+    if (
+      !user.permissions.includes(PROJECT_READ_ALL) &&
+      !this.isMember(project, user)
+    ) {
       throw new NotFoundException('Projet introuvable.');
     }
     const tasks = await this.prisma.projectTask.findMany({

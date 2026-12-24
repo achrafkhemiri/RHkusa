@@ -18,6 +18,11 @@ import {
   isLeadershipRole,
   LEADERSHIP_ROLE_CODES,
 } from './leadership-roles';
+import {
+  IMPLIED_PERMISSIONS,
+  PERMISSION_CATALOG,
+  syncPermissionCatalog,
+} from './permission-catalog';
 
 const roleInclude = {
   permissions: {
@@ -42,8 +47,23 @@ export class RolesService implements OnModuleInit {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Les rôles de responsabilité existent dès le démarrage de l'application. */
+  /**
+   * Au démarrage : le catalogue des permissions est mis à jour (nouvelles permissions,
+   * descriptions), puis les rôles de responsabilité sont créés s'ils manquent.
+   */
   async onModuleInit(): Promise<void> {
+    try {
+      const sync = await syncPermissionCatalog(this.prisma);
+      if (sync.created.length > 0) {
+        this.logger.log(
+          `Permissions ajoutées au catalogue : ${sync.created.join(', ')}`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Catalogue des permissions non synchronisé : ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     try {
       const created = await ensureLeadershipRoles(this.prisma);
       if (created > 0) {
@@ -103,16 +123,45 @@ export class RolesService implements OnModuleInit {
     };
   }
 
-  permissions() {
-    return this.prisma.permission.findMany({
-      orderBy: { code: 'asc' },
+  /**
+   * Permissions dans l'ordre du catalogue, avec leur module, leur ressource et leur niveau
+   * (lecture seule, gestion, libre-service) ; une permission inconnue du catalogue est classée « Autres ».
+   */
+  async permissions() {
+    const stored = await this.prisma.permission.findMany({
       select: { id: true, code: true, description: true },
     });
+    const order = new Map(
+      PERMISSION_CATALOG.map((entry, index) => [entry.code, index]),
+    );
+    return stored
+      .map((permission) => {
+        const entry = PERMISSION_CATALOG.find(
+          (item) => item.code === permission.code,
+        );
+        return {
+          ...permission,
+          module: entry?.module ?? 'other',
+          moduleLabel: entry?.moduleLabel ?? 'Autres',
+          resource: entry?.resource ?? permission.code,
+          resourceLabel:
+            entry?.resourceLabel ?? permission.description ?? permission.code,
+          resourceHint: entry?.resourceHint ?? null,
+          level: entry?.level ?? 'manage',
+        };
+      })
+      .sort(
+        (first, second) =>
+          (order.get(first.code) ?? Number.MAX_SAFE_INTEGER) -
+            (order.get(second.code) ?? Number.MAX_SAFE_INTEGER) ||
+          first.code.localeCompare(second.code),
+      );
   }
 
   async create(dto: CreateRoleDto, actorId: string) {
-    const permissionIds = dto.permissionIds ?? [];
-    await this.ensurePermissionsExist(permissionIds);
+    const permissionIds = await this.withImpliedPermissions(
+      dto.permissionIds ?? [],
+    );
     await assertMayChangeConfigAccess(this.prisma, actorId, { permissionIds });
 
     try {
@@ -146,7 +195,7 @@ export class RolesService implements OnModuleInit {
     permissionIds: string[],
     actorId: string,
   ) {
-    await this.ensurePermissionsExist(permissionIds);
+    permissionIds = await this.withImpliedPermissions(permissionIds);
     await assertMayChangeConfigAccess(this.prisma, actorId, {
       permissionIds,
       roleId: id,
@@ -194,19 +243,38 @@ export class RolesService implements OnModuleInit {
     }
   }
 
-  private async ensurePermissionsExist(permissionIds: string[]): Promise<void> {
-    if (permissionIds.length === 0) {
-      return;
+  /**
+   * Vérifie que les permissions existent et ajoute la lecture des ressources gérées
+   * (« Lecture et gestion » enregistre toujours les deux niveaux).
+   */
+  private async withImpliedPermissions(
+    permissionIds: string[],
+  ): Promise<string[]> {
+    const requested = [...new Set(permissionIds)];
+    if (requested.length === 0) {
+      return [];
     }
 
     const permissions = await this.prisma.permission.findMany({
-      where: { id: { in: permissionIds } },
-      select: { id: true },
+      where: { id: { in: requested } },
+      select: { id: true, code: true },
     });
 
-    if (permissions.length !== permissionIds.length) {
+    if (permissions.length !== requested.length) {
       throw new BadRequestException('One or more permission IDs do not exist');
     }
+
+    const impliedCodes = permissions
+      .flatMap((permission) => IMPLIED_PERMISSIONS[permission.code] ?? [])
+      .filter((code) => !permissions.some((item) => item.code === code));
+    if (impliedCodes.length === 0) {
+      return requested;
+    }
+    const implied = await this.prisma.permission.findMany({
+      where: { code: { in: impliedCodes } },
+      select: { id: true },
+    });
+    return [...new Set([...requested, ...implied.map((item) => item.id)])];
   }
 
   async rename(id: string, name: string) {

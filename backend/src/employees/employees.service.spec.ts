@@ -193,6 +193,39 @@ describe('EmployeesService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('en lecture seule, montre la fiche sans les contrats ni documents non autorisés', async () => {
+    prismaMock.employee.findUnique.mockResolvedValue({
+      id: 'employee-id',
+      userId: 'owner-id',
+      contracts: [{ id: 'contract-1' }],
+      documents: [{ id: 'document-1' }],
+    });
+
+    const profile = await service.getProfile('employee-id', 'reader-id', {
+      all: true,
+      contracts: true,
+      documents: false,
+    });
+
+    expect(profile).toMatchObject({ id: 'employee-id' });
+    expect(profile).toHaveProperty('contracts', [{ id: 'contract-1' }]);
+    expect(profile).not.toHaveProperty('documents');
+  });
+
+  it('montre toujours à l’employé ses propres contrats et documents', async () => {
+    prismaMock.employee.findUnique.mockResolvedValue({
+      id: 'employee-id',
+      userId: 'owner-id',
+      contracts: [],
+      documents: [],
+    });
+
+    const profile = await service.getProfile('employee-id', 'owner-id', false);
+
+    expect(profile).toHaveProperty('contracts');
+    expect(profile).toHaveProperty('documents');
+  });
+
   it('rejects a document whose content does not match its PDF media type', async () => {
     prismaMock.employee.findUnique.mockResolvedValue({ id: 'employee-id' });
 

@@ -56,7 +56,7 @@ export class EmployeesController {
   }
 
   @Get()
-  @RequirePermissions('employee.manage')
+  @RequirePermissions('employee.all.read')
   listEmployees() {
     return this.employeesService.listEmployees();
   }
@@ -72,7 +72,7 @@ export class EmployeesController {
 
   /** Listes déroulantes du formulaire (niveaux, spécialités, rôles, branches...). */
   @Get('reference-data')
-  @RequirePermissions('employee.manage')
+  @RequirePermissions('employee.all.read')
   referenceData() {
     return this.employeesService.referenceData();
   }
@@ -118,11 +118,11 @@ export class EmployeesController {
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.employeesService.getProfile(
-      employeeId,
-      user.id,
-      user.permissions.includes('employee.manage'),
-    );
+    return this.employeesService.getProfile(employeeId, user.id, {
+      all: user.permissions.includes('employee.all.read'),
+      contracts: user.permissions.includes('employee.contract.read'),
+      documents: user.permissions.includes('employee.document.read'),
+    });
   }
 
   @Patch(':employeeId')
@@ -163,7 +163,7 @@ export class EmployeesController {
     return this.employeesService.listHistory(
       employeeId,
       user.id,
-      user.permissions.includes('employee.manage'),
+      user.permissions.includes('employee.all.read'),
     );
   }
 
@@ -176,12 +176,12 @@ export class EmployeesController {
     return this.employeesService.listContracts(
       employeeId,
       user.id,
-      user.permissions.includes('employee.manage'),
+      user.permissions.includes('employee.contract.read'),
     );
   }
 
   @Post(':employeeId/contracts')
-  @RequirePermissions('employee.manage')
+  @RequirePermissions('employee.contract.manage')
   createContract(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -191,7 +191,7 @@ export class EmployeesController {
   }
 
   @Patch(':employeeId/contracts/:contractId')
-  @RequirePermissions('employee.manage')
+  @RequirePermissions('employee.contract.manage')
   updateContract(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @Param('contractId', new ParseUUIDPipe()) contractId: string,
@@ -207,7 +207,7 @@ export class EmployeesController {
   }
 
   @Delete(':employeeId/contracts/:contractId')
-  @RequirePermissions('employee.manage')
+  @RequirePermissions('employee.contract.manage')
   deleteContract(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @Param('contractId', new ParseUUIDPipe()) contractId: string,
@@ -229,12 +229,12 @@ export class EmployeesController {
     return this.employeesService.listDocuments(
       employeeId,
       user.id,
-      user.permissions.includes('employee.manage'),
+      user.permissions.includes('employee.document.read'),
     );
   }
 
   @Post(':employeeId/documents')
-  @RequirePermissions('employee.manage')
+  @RequirePermissions('employee.document.manage')
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: MAX_DOCUMENT_SIZE, files: 1 },
@@ -275,7 +275,7 @@ export class EmployeesController {
       employeeId,
       documentId,
       user.id,
-      user.permissions.includes('employee.manage'),
+      user.permissions.includes('employee.document.read'),
     );
     const encodedName = encodeURIComponent(file.originalName).replace(
       /['()*]/g,
@@ -291,7 +291,7 @@ export class EmployeesController {
   }
 
   @Delete(':employeeId/documents/:documentId')
-  @RequirePermissions('employee.manage')
+  @RequirePermissions('employee.document.manage')
   deleteDocument(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @Param('documentId', new ParseUUIDPipe()) documentId: string,

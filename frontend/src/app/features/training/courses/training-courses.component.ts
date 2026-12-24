@@ -21,6 +21,7 @@ import {
  * La création et la modification se font sur la page /training/course/….
  */
 import { PaginatorComponent, pager } from '../../../shared/pagination';
+import { AuthService } from '../../../core/auth/auth.service';
 
 @Component({
   selector: 'app-training-courses',
@@ -33,6 +34,9 @@ export class TrainingCoursesComponent implements OnInit {
   readonly coursesPager = pager(() => this.filtered());
   private readonly api = inject(TrainingApiService);
   private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
+  /** Gérer les cours (créer, inscrire, archiver, supprimer) ; sinon consultation seule. */
+  readonly canManage = () => this.auth.hasPermission('training.manage');
   private readonly enrollDialog = viewChild<ElementRef<HTMLDialogElement>>('enrollDialog');
   private readonly archiveDialog = viewChild<ElementRef<HTMLDialogElement>>('archiveDialog');
   private readonly restoreDialog = viewChild<ElementRef<HTMLDialogElement>>('restoreDialog');

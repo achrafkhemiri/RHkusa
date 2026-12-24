@@ -5,7 +5,7 @@
     <p>Gérez et suivez l’avancement de vos projets.</p>
   </div>
   <div class="heading-actions">
-    @if (canManage()) {
+    @if (canViewAll()) {
       <button class="button button-secondary" type="button" (click)="toggleArchived()" [attr.aria-pressed]="filters.archived">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4" /></svg>
         {{ filters.archived ? 'Voir les projets en cours' : 'Voir les projets archivés' }}

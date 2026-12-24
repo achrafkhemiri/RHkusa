@@ -305,7 +305,8 @@ export class CertificateRequestsComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('requestDialog');
 
-  readonly isManager = () => this.auth.hasPermission('certificate.manage');
+  /** Vue RH : toutes les demandes (lecture seule ou gestion) ; décider reste lié à l'étape du circuit. */
+  readonly isManager = () => this.auth.hasPermission('certificate.read');
   /** Modèles et génération directe (RH). */
   readonly canUseTemplates = () => this.auth.hasPermission('certificate.read');
 

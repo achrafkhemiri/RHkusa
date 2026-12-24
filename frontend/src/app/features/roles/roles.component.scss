@@ -231,3 +231,124 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
   margin-top: 0.35rem;
   max-width: 36rem;
 }
+
+.access-summary {
+  color: var(--text-3);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.level-legend {
+  color: var(--text-3);
+  font-size: 0.75rem;
+  margin: -0.4rem 0 0.9rem;
+}
+
+.resource-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  justify-content: space-between;
+  padding: 0.75rem 0.85rem;
+}
+
+.resource-row + .resource-row {
+  border-top: 1px solid var(--divider);
+}
+
+.resource-row .permission-copy {
+  flex: 1 1 14rem;
+}
+
+.level-detail {
+  color: var(--text-3);
+}
+
+.level-switch {
+  background: var(--surface-2);
+  border: 1px solid var(--divider);
+  border-radius: 999px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 0.15rem;
+  padding: 0.18rem;
+}
+
+.level-switch button {
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-3);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 650;
+  padding: 0.32rem 0.7rem;
+  transition: background 130ms ease, color 130ms ease;
+  white-space: nowrap;
+}
+
+.level-switch button:hover:not(:disabled):not(.is-selected) {
+  color: var(--text);
+}
+
+.level-switch button.is-selected {
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 12%);
+  color: var(--text);
+}
+
+.level-switch button.is-selected.is-manage {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.level-switch button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.level-badge {
+  background: var(--surface-2);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.2rem 0.6rem;
+  white-space: nowrap;
+}
+
+.level-badge.is-manage {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.self-service {
+  background: var(--surface-2);
+  border: 1px dashed var(--accent-line);
+  border-radius: 0.75rem;
+  color: var(--text-3);
+  font-size: 0.76rem;
+  margin-top: 0.9rem;
+  padding: 0.7rem 0.9rem;
+}
+
+.self-service summary {
+  color: var(--text-2);
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.self-service ul {
+  margin: 0.6rem 0 0.4rem;
+  padding-left: 1.1rem;
+}
+
+.self-service p {
+  margin: 0;
+}
+
+.permission-groups.is-editing {
+  grid-template-columns: minmax(0, 1fr);
+}

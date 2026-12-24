@@ -15,6 +15,7 @@ import {
   youtubePlaylistId,
   youtubeVideoId,
 } from '../../../core/training/training-api.service';
+import { AuthService } from '../../../core/auth/auth.service';
 
 interface AudienceRow {
   scope: CourseAudienceScope;
@@ -103,6 +104,8 @@ const localTime = (date: Date) => `${pad(date.getHours())}:${pad(date.getMinutes
 export class CourseFormPageComponent implements OnInit {
   private readonly api = inject(TrainingApiService);
   private readonly route = inject(ActivatedRoute);
+  private readonly auth = inject(AuthService);
+  readonly canManage = () => this.auth.hasPermission('training.manage');
   private readonly router = inject(Router);
   private readonly categoryDialog = viewChild<ElementRef<HTMLDialogElement>>('categoryDialog');
 
