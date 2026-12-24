@@ -112,14 +112,15 @@ svg { fill: none; height: 1.1rem; stroke: currentColor; stroke-linecap: round; s
 .company-details div { display: grid; gap: 0.6rem; grid-template-columns: 5.5rem minmax(0, 1fr); }
 .company-details dt { color: var(--text-4); font-size: 0.74rem; font-weight: 650; }
 .company-details dd { color: var(--text-2); font-size: 0.8rem; margin: 0; overflow-wrap: anywhere; }
-.company-stats {
-  background: var(--surface-2); border: 1px solid var(--divider); border-radius: 0.75rem; display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0.55rem 0.3rem;
+/* Compteurs en tuiles : 3 en haut, 2 en bas, pour que les libellés ne se chevauchent jamais. */
+.company-stats { display: grid; gap: 0.4rem; grid-template-columns: repeat(6, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0; }
+.company-stats li {
+  background: var(--surface-2); border: 1px solid var(--divider); border-radius: 0.65rem; display: grid; grid-column: span 2;
+  gap: 0.1rem; justify-items: center; min-width: 0; padding: 0.45rem 0.2rem;
 }
-.company-stats li { display: grid; justify-items: center; min-width: 0; }
-.company-stats li + li { border-left: 1px solid var(--accent-line); }
-.company-stats strong { color: var(--text); font-size: 1.1rem; font-weight: 760; }
-.company-stats span { color: var(--text-3); font-size: 0.66rem; font-weight: 620; }
+.company-stats li:nth-child(n + 4) { grid-column: span 3; }
+.company-stats strong { color: var(--text); font-size: 1.1rem; font-weight: 760; line-height: 1.2; }
+.company-stats span { color: var(--text-3); font-size: 0.66rem; font-weight: 620; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .company-actions { align-items: center; display: flex; gap: 0.4rem; }
 .company-actions .button { margin-right: auto; }
 .company-select { min-width: 14rem; }
