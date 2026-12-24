@@ -485,8 +485,8 @@ export class CertificatesService {
   }
 
   /**
-   * Papier à en-tête : logo et nom de l'entreprise en haut, titre encadré,
-   * texte justifié, bloc signature, et coordonnées de l'entreprise en pied de page.
+   * Papier à en-tête : logo de l'entreprise et titre encadré en haut, texte justifié,
+   * bloc signature, et bandeau des coordonnées de l'entreprise en pied de page.
    */
   private renderPdf(
     title: string,
@@ -494,10 +494,10 @@ export class CertificatesService {
     company: CertificateLetterhead,
   ): Promise<Buffer> {
     return new Promise((resolve, reject) => {
-      const accent = '#3730a3';
+      const accent = '#2f3fb8';
       const muted = '#5b6478';
       const left = 64;
-      const footerHeight = 86;
+      const footerHeight = 76;
       const document = new PDFDocument({
         size: 'A4',
         margins: { top: 48, left, right: left, bottom: footerHeight + 24 },
@@ -516,10 +516,10 @@ export class CertificatesService {
       const pageWidth = document.page.width;
       const contentWidth = pageWidth - left * 2;
 
-      // En-tête : logo (ou initiales) puis nom et coordonnées de l'entreprise.
+      // En-tête : le logo à gauche (ou les initiales), le titre encadré à sa droite.
+      const top = 40;
+      const logoSize = company.name ? 64 : 0;
       if (company.name) {
-        const top = 40;
-        const logoSize = 72;
         if (company.logo) {
           try {
             document.image(company.logo, left, top, {
@@ -547,58 +547,26 @@ export class CertificatesService {
             accent,
           );
         }
-        const textX = left + logoSize + 18;
-        const textWidth = pageWidth - left - textX;
-        document
-          .font('Helvetica-Bold')
-          .fontSize(20)
-          .fillColor(accent)
-          .text(company.name.toLocaleUpperCase('fr-FR'), textX, top + 6, {
-            width: textWidth,
-          });
-        const details = [
-          company.address,
-          [
-            company.phone ? `Tél : ${company.phone}` : null,
-            company.taxId ? `Matricule fiscal : ${company.taxId}` : null,
-          ]
-            .filter(Boolean)
-            .join('   •   '),
-        ].filter(Boolean);
-        document.font('Helvetica').fontSize(9).fillColor(muted);
-        for (const line of details) {
-          document
-            .moveDown(0.25)
-            .text(line as string, textX, undefined, { width: textWidth });
-        }
-        const ruleY = Math.max(top + logoSize, document.y) + 12;
-        document.rect(left, ruleY, contentWidth, 2.5).fill(accent);
-        document.rect(left, ruleY + 5, contentWidth, 0.8).fill('#a5b4fc');
-        document.y = ruleY + 40;
-      } else {
-        document.y = 72;
       }
-
-      // Titre dans un cadre grisé.
-      const boxWidth = Math.min(380, contentWidth);
-      const boxX = (pageWidth - boxWidth) / 2;
-      const boxY = document.y;
-      document.font('Helvetica-Bold').fontSize(15);
+      const boxX = company.name ? left + logoSize + 20 : left;
+      const boxWidth = pageWidth - left - boxX;
+      document.font('Helvetica-Bold').fontSize(14);
       const titleText = title.toLocaleUpperCase('fr-FR');
       const titleHeight = document.heightOfString(titleText, {
         width: boxWidth - 24,
       });
-      const boxHeight = titleHeight + 20;
+      const boxHeight = titleHeight + 18;
+      const boxY = top + Math.max(0, (logoSize - boxHeight) / 2);
       document
         .rect(boxX, boxY, boxWidth, boxHeight)
-        .lineWidth(1)
-        .fillAndStroke('#eef0f6', '#8b93a7');
-      document.fillColor('#111827').text(titleText, boxX + 12, boxY + 10, {
+        .lineWidth(1.2)
+        .fillAndStroke('#eef0f6', '#1f2937');
+      document.fillColor('#111827').text(titleText, boxX + 12, boxY + 9, {
         width: boxWidth - 24,
         align: 'center',
       });
       document.x = left;
-      document.y = boxY + boxHeight + 36;
+      document.y = Math.max(top + logoSize, boxY + boxHeight) + 48;
 
       // Corps : paragraphes justifiés ; « Fait le … » aligné à droite.
       document.font('Helvetica').fontSize(12).fillColor('#1f2937');
@@ -657,7 +625,16 @@ export class CertificatesService {
           });
       }
 
-      // Pied de page sur chaque page : coordonnées de l'entreprise.
+      // Pied de page sur chaque page : bandeau coloré, coordonnées séparées par des traits blancs.
+      const segments = company.name
+        ? [
+            { title: company.name, value: company.address },
+            { title: 'Téléphone', value: company.phone },
+            { title: 'Matricule fiscal', value: company.taxId },
+          ].filter((segment): segment is { title: string; value: string } =>
+            Boolean(segment.value),
+          )
+        : [];
       const range = document.bufferedPageRange();
       for (
         let index = range.start;
@@ -667,44 +644,58 @@ export class CertificatesService {
         document.switchToPage(index);
         const bottomMargin = document.page.margins.bottom;
         document.page.margins.bottom = 0;
-        const footerY = document.page.height - footerHeight;
-        document.rect(left, footerY, contentWidth, 1.5).fill(accent);
-        let lineY = footerY + 10;
-        const footerLine = (
-          text: string,
-          font: string,
-          size: number,
-          color: string,
-        ) => {
-          document
-            .font(font)
-            .fontSize(size)
-            .fillColor(color)
-            .text(text, left, lineY, {
-              width: contentWidth,
-              align: 'center',
+        const bandHeight = 36;
+        const bandX = 24;
+        const bandWidth = pageWidth - bandX * 2;
+        const bandY = document.page.height - 24 - bandHeight;
+        if (segments.length) {
+          document.rect(bandX, bandY, bandWidth, bandHeight).fill(accent);
+          const cellWidth = bandWidth / segments.length;
+          segments.forEach((segment, position) => {
+            const cellX = bandX + cellWidth * position;
+            if (position > 0) {
+              document
+                .rect(cellX - 1, bandY + 7, 2, bandHeight - 14)
+                .fill('#ffffff');
+            }
+            const cell = {
+              width: cellWidth - 16,
+              align: 'center' as const,
               lineBreak: false,
-            });
-          lineY += size + 4;
-        };
-        if (company.name) {
-          footerLine(company.name, 'Helvetica-Bold', 9, accent);
-          if (company.address)
-            footerLine(`Siège : ${company.address}`, 'Helvetica', 8, muted);
-          const contact = [
-            company.phone ? `Tél : ${company.phone}` : null,
-            company.taxId ? `Matricule fiscal : ${company.taxId}` : null,
-          ].filter(Boolean);
-          if (contact.length)
-            footerLine(contact.join('   •   '), 'Helvetica', 8, muted);
+              ellipsis: true,
+            };
+            document
+              .font('Helvetica-Bold')
+              .fontSize(7.5)
+              .fillColor('#ffffff')
+              .text(
+                segment.title.toLocaleUpperCase('fr-FR'),
+                cellX + 8,
+                bandY + 8,
+                cell,
+              );
+            document
+              .font('Helvetica')
+              .fontSize(7.5)
+              .fillColor('#e0e7ff')
+              .text(segment.value, cellX + 8, bandY + 20, cell);
+          });
         }
         if (range.count > 1) {
-          footerLine(
-            `Page ${index - range.start + 1} / ${range.count}`,
-            'Helvetica',
-            7.5,
-            muted,
-          );
+          document
+            .font('Helvetica')
+            .fontSize(7.5)
+            .fillColor(muted)
+            .text(
+              `Page ${index - range.start + 1} / ${range.count}`,
+              left,
+              bandY - 14,
+              {
+                width: contentWidth,
+                align: 'center',
+                lineBreak: false,
+              },
+            );
         }
         document.page.margins.bottom = bottomMargin;
       }
