@@ -1,0 +1,204 @@
+.planning-dialog {
+  max-width: min(1240px, calc(100vw - 2rem));
+}
+
+.planning-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 1.4rem 1.5rem;
+}
+
+.planning-card .dialog-heading {
+  margin-bottom: 0;
+}
+
+.planning-card .notice {
+  margin: 0;
+}
+
+.heading-sub {
+  color: var(--text-2);
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0;
+}
+
+.cal-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.team-filter {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  color: var(--text);
+  font-size: 0.84rem;
+  min-height: 2.4rem;
+  padding: 0 0.7rem;
+}
+
+// ── Liste des événements ──
+.event-list h3 {
+  color: var(--text-3);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin: 0 0 0.5rem;
+  text-transform: uppercase;
+}
+
+.event-list ul {
+  display: grid;
+  gap: 0.45rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.event-list li {
+  align-items: center;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  display: flex;
+  gap: 0.7rem;
+  padding: 0.55rem 0.75rem;
+}
+
+.event-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.event-text strong {
+  display: block;
+  font-size: 0.86rem;
+}
+
+.event-text small {
+  color: var(--text-3);
+  display: block;
+  font-size: 0.76rem;
+}
+
+// Une nuance de rose par type d'événement (famille « événement » de la légende).
+.type-EVENT {
+  --t: #ec4899;
+}
+
+.type-DELIVERY {
+  --t: #db2777;
+}
+
+.type-MEETING {
+  --t: #c026d3;
+}
+
+.type-CLOSURE {
+  --t: #be123c;
+}
+
+.event-type {
+  background: color-mix(in srgb, var(--t) 15%, var(--surface));
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--t) 70%, var(--text));
+  flex: none;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.2rem 0.6rem;
+}
+
+// ── Formulaire d'événement ──
+.event-form {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.type-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.type-option {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-2);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 620;
+  padding: 0.35rem 0.8rem;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.type-option.active {
+  background: color-mix(in srgb, var(--t) 15%, var(--surface));
+  border-color: var(--t);
+  color: color-mix(in srgb, var(--t) 70%, var(--text));
+}
+
+.date-row {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: 1fr 1fr;
+}
+
+.delete-button {
+  margin-right: auto;
+}
+
+// ── Destinataires ──
+.event-text .event-audience {
+  font-style: italic;
+}
+
+.audience-option {
+  --t: var(--accent, #6366f1);
+}
+
+.audience-hint {
+  color: var(--text-3);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.notify-row {
+  align-items: center;
+  color: var(--text-2);
+  cursor: pointer;
+  display: flex;
+  font-size: 0.84rem;
+  gap: 0.55rem;
+}
+
+.notify-row input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+.event-card {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+// Cases à cocher : pas la taille des champs de saisie du formulaire.
+.notify-row input[type='checkbox'] {
+  box-shadow: none;
+  flex: none;
+  height: 1rem;
+  min-height: 0;
+  padding: 0;
+  width: 1rem;
+}
+
+.event-dialog {
+  max-width: min(660px, calc(100vw - 2rem));
+  width: 100%;
+}

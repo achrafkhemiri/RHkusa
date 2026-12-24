@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { LeavesController } from './leaves.controller';
 import { LeavesService } from './leaves.service';
+import { LeavePlanningController } from './leave-planning.controller';
+import { LeavePlanningService } from './leave-planning.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConfigurationModule } from '../configuration/configuration.module';
 import { WorkflowsModule } from '../workflows/workflows.module';
@@ -13,7 +15,7 @@ import { WorkflowsModule } from '../workflows/workflows.module';
     ConfigurationModule,
     WorkflowsModule,
   ],
-  controllers: [LeavesController],
-  providers: [LeavesService],
+  controllers: [LeavesController, LeavePlanningController],
+  providers: [LeavesService, LeavePlanningService],
 })
 export class LeavesModule {}

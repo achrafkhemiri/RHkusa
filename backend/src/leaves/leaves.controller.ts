@@ -22,6 +22,7 @@ import {
   RequirePermissions,
 } from '../auth/require-permissions.decorator';
 import {
+  CancelLeaveRequestDto,
   CreateLeaveRequestDto,
   CreateLeaveTypeDto,
   ReviewLeaveRequestDto,
@@ -167,8 +168,9 @@ export class LeavesController {
   cancelRequest(
     @Param('id', new ParseUUIDPipe()) id: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CancelLeaveRequestDto,
   ) {
-    return this.leavesService.cancelRequest(id, user.id);
+    return this.leavesService.cancelRequest(id, user.id, dto?.reason);
   }
 
   @Get('calendar')

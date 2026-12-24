@@ -1,0 +1,287 @@
+.review-dialog {
+  max-width: min(1320px, calc(100vw - 2rem));
+}
+
+.review-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 1.4rem 1.5rem;
+}
+
+.review-card .dialog-heading {
+  margin-bottom: 0;
+}
+
+.heading-sub {
+  color: var(--text-2);
+  font-size: 0.88rem;
+  margin: 0.25rem 0 0;
+}
+
+.review-card .notice {
+  margin: 0;
+}
+
+.review-layout {
+  align-items: start;
+  display: grid;
+  gap: 1.1rem;
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.review-aside {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.aside-card {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  padding: 0.85rem 0.95rem;
+}
+
+.aside-card h3 {
+  color: var(--text-3);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin: 0 0 0.55rem;
+  text-transform: uppercase;
+}
+
+.aside-card p {
+  font-size: 0.82rem;
+  margin: 0.5rem 0 0;
+}
+
+// ── Verdict ──
+.verdict {
+  --v: #10b981;
+  background: color-mix(in srgb, var(--v) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--v) 45%, transparent);
+  border-left: 4px solid var(--v);
+}
+
+.verdict-critical {
+  --v: #ef4444;
+  background: color-mix(in srgb, var(--v) 14%, var(--surface));
+}
+
+.verdict-conflict {
+  --v: #ef4444;
+}
+
+.verdict-pending {
+  --v: #f59e0b;
+}
+
+.verdict-head {
+  align-items: flex-start;
+  display: flex;
+  gap: 0.65rem;
+}
+
+.verdict-head strong {
+  color: color-mix(in srgb, var(--v) 70%, var(--text));
+  display: block;
+  font-size: 0.92rem;
+}
+
+.verdict-head small {
+  color: var(--text-2);
+  display: block;
+  font-size: 0.76rem;
+  margin-top: 0.1rem;
+}
+
+.verdict-icon {
+  align-items: center;
+  background: var(--v);
+  border-radius: 0.55rem;
+  color: #fff;
+  display: inline-flex;
+  flex: none;
+  height: 2rem;
+  justify-content: center;
+  width: 2rem;
+}
+
+.verdict-icon svg {
+  fill: none;
+  height: 1.1rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.2;
+  width: 1.1rem;
+}
+
+.day-list {
+  display: grid;
+  font-size: 0.78rem;
+  gap: 0.25rem;
+  list-style: none;
+  margin: 0.55rem 0 0;
+  max-height: 9rem;
+  overflow-y: auto;
+  padding: 0;
+}
+
+// ── Faits ──
+.facts {
+  display: grid;
+  gap: 0.55rem 0.8rem;
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
+}
+
+.facts .wide {
+  grid-column: 1 / -1;
+}
+
+.facts dt {
+  color: var(--text-3);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.facts dd {
+  color: var(--text);
+  font-size: 0.84rem;
+  margin: 0.1rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.warn {
+  color: var(--warning-text);
+  font-weight: 600;
+}
+
+.muted-text {
+  color: var(--text-3);
+  font-size: 0.8rem;
+  margin: 0;
+}
+
+// ── Absences ──
+.conflicts,
+.notes {
+  display: grid;
+  gap: 0.45rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.conflicts li {
+  align-items: center;
+  display: flex;
+  gap: 0.55rem;
+}
+
+.conflicts li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.conflicts strong,
+.notes strong {
+  display: block;
+  font-size: 0.82rem;
+}
+
+.conflicts small,
+.notes small {
+  color: var(--text-3);
+  display: block;
+  font-size: 0.74rem;
+}
+
+.dot {
+  background: #10b981;
+  border-radius: 50%;
+  flex: none;
+  height: 0.6rem;
+  width: 0.6rem;
+}
+
+.dot-pending {
+  background: #f59e0b;
+}
+
+.mini-tag {
+  background: color-mix(in srgb, #10b981 15%, var(--surface));
+  border-radius: 999px;
+  color: color-mix(in srgb, #10b981 65%, var(--text));
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.15rem 0.45rem;
+}
+
+.mini-tag.mini-pending {
+  background: color-mix(in srgb, #f59e0b 16%, var(--surface));
+  color: color-mix(in srgb, #f59e0b 65%, var(--text));
+}
+
+.notes li {
+  border-left: 3px solid #ec4899;
+  padding-left: 0.55rem;
+}
+
+.notes li.note-project {
+  border-left-color: #0ea5e9;
+}
+
+// ── Pied ──
+// Toujours visible en bas de la fenêtre, même quand le calendrier est long.
+.review-footer {
+  align-items: flex-end;
+  background: var(--surface);
+  border-top: 1px solid var(--divider, var(--line));
+  bottom: -1.4rem;
+  box-shadow: 0 -10px 18px -14px rgb(15 23 42 / 0.35);
+  margin: 0 -1.5rem -1.4rem;
+  padding: 0.9rem 1.5rem 1.2rem;
+  position: sticky;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  justify-content: space-between;
+}
+
+.note-field {
+  flex: 1 1 380px;
+  margin: 0;
+}
+
+.note-field small {
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.footer-actions {
+  display: flex;
+  gap: 0.6rem;
+  margin-left: auto;
+}
+
+.button-approve {
+  background: #10b981;
+  border: 1px solid #0e9f6e;
+  color: #fff;
+}
+
+.button-approve:hover:not(:disabled) {
+  background: #0e9f6e;
+}
+
+@media (max-width: 1100px) {
+  .review-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

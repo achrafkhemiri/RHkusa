@@ -188,8 +188,9 @@ export class LeavesApiService {
     });
   }
 
-  cancelRequest(id: string): Observable<LeaveRequest> {
-    return this.http.patch<LeaveRequest>(`${this.baseUrl}/requests/${id}/cancel`, {});
+  /** Annulation par l'employé ; le motif (facultatif) est transmis à ses responsables. */
+  cancelRequest(id: string, reason?: string): Observable<LeaveRequest> {
+    return this.http.patch<LeaveRequest>(`${this.baseUrl}/requests/${id}/cancel`, reason ? { reason } : {});
   }
 
   calendar(year: number, month: number): Observable<LeaveRequest[]> {

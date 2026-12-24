@@ -199,4 +199,69 @@ describe('LeavesService', () => {
       expect.objectContaining({ entityId: 'request-id' }),
     );
   });
+
+  it('prévient les responsables (chef d’équipe et RH) quand un employé annule sa demande', async () => {
+    const step = (
+      role: string,
+      status: string,
+      extra: Partial<ApprovalStepState> = {},
+    ) =>
+      ({
+        role,
+        status,
+        approverUserId: null,
+        decidedById: null,
+        decidedAt: null,
+        note: null,
+        ...extra,
+      }) as ApprovalStepState;
+    transactionMock.leaveRequest.findUnique.mockResolvedValue({
+      id: 'request-id',
+      status: 'PENDING',
+      startDate: new Date('2027-01-12T00:00:00.000Z'),
+      endDate: new Date('2027-01-14T00:00:00.000Z'),
+      employeeId: 'employee-id',
+      leaveTypeId: 'leave-type-id',
+      approvalSteps: [
+        step('TEAM_LEAD', 'APPROVED', {
+          approverUserId: 'lead-user',
+          decidedById: 'lead-user',
+        }),
+        step('HR', 'PENDING'),
+        step('ADMIN', 'PENDING'),
+      ],
+      employee: {
+        userId: 'employee-user',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+      },
+      leaveType: { tracksBalance: false, name: 'Congé annuel' },
+    });
+    transactionMock.leaveRequest.updateMany.mockResolvedValue({ count: 1 });
+
+    await service.cancelRequest(
+      'request-id',
+      'employee-user',
+      ' Projet urgent ',
+    );
+
+    const text =
+      'Ada Lovelace a annulé sa demande de Congé annuel du 12/01/2027 au 14/01/2027. Motif : Projet urgent';
+    const userCalls = notificationsMock.notifyUser.mock.calls as [
+      unknown,
+      string,
+      { type: string; message: string },
+    ][];
+    expect(userCalls.map((call) => call[1])).toEqual(['lead-user']);
+    expect(userCalls[0][2].type).toBe('LEAVE_REQUEST_CANCELLED');
+    expect(userCalls[0][2].message).toContain(text);
+    // RH (étape en cours) prévenus ; l'étape administrateur n'est pas encore atteinte.
+    const roleCalls = notificationsMock.notifyRole.mock.calls as [
+      unknown,
+      string,
+      { message: string },
+    ][];
+    expect(roleCalls.map((call) => call[1])).toEqual(['HR_MANAGER']);
+    expect(roleCalls[0][2].message).toContain(text);
+  });
 });

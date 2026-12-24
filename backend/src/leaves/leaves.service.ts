@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  ApprovalStepStatus,
   EmployeeStatus,
   LeaveAccrualMethod,
   LeaveRequestStatus,
@@ -13,6 +14,7 @@ import {
   NotificationType,
   Prisma,
   WorkflowRequestType,
+  WorkflowStepRole,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { WorkCalendarService } from '../configuration/work-calendar.service';
@@ -810,13 +812,15 @@ export class LeavesService {
     });
   }
 
-  async cancelRequest(requestId: string, userId: string) {
+  async cancelRequest(requestId: string, userId: string, reason?: string) {
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.leaveRequest.findUnique({
         where: { id: requestId },
         include: {
-          employee: { select: { userId: true } },
-          leaveType: { select: { tracksBalance: true } },
+          employee: {
+            select: { userId: true, firstName: true, lastName: true },
+          },
+          leaveType: { select: { tracksBalance: true, name: true } },
         },
       });
       if (!request) {
@@ -859,17 +863,80 @@ export class LeavesService {
           'This request changed while being cancelled; reload and try again',
         );
       }
-      await this.notifications.notifyRole(transaction, 'HR_MANAGER', {
-        type: NotificationType.LEAVE_REQUEST_CANCELLED,
-        title: 'Demande de congé annulée',
-        message: 'Un employé a annulé une demande de congé.',
-        entityId: requestId,
-      });
+      await this.notifyCancellation(transaction, request, userId, reason);
       return transaction.leaveRequest.findUniqueOrThrow({
         where: { id: requestId },
         include: requestInclude,
       });
     });
+  }
+
+  /**
+   * Prévient les responsables de la demande annulée : ceux qui l'ont déjà validée,
+   * et les valideurs de l'étape en cours (chef d'équipe, manager, RH…), sans doublon.
+   */
+  private async notifyCancellation(
+    transaction: Prisma.TransactionClient,
+    request: {
+      id: string;
+      status: LeaveRequestStatus;
+      startDate: Date;
+      endDate: Date;
+      approvalSteps?: ApprovalStepState[] | null;
+      employee: { firstName: string; lastName: string };
+      leaveType: { name: string };
+    },
+    requesterUserId: string,
+    reason?: string,
+  ): Promise<void> {
+    const steps = this.workflows.stepsOf(request);
+    const current = currentStepIndex(steps);
+    const reached =
+      request.status === LeaveRequestStatus.APPROVED || current < 0
+        ? steps
+        : steps.slice(0, current + 1);
+    const users = new Set<string>();
+    const roles = new Set<string>();
+    for (const step of reached) {
+      if (step.status === ApprovalStepStatus.SKIPPED) continue;
+      const userOfStep =
+        step.status === ApprovalStepStatus.APPROVED && step.decidedById
+          ? step.decidedById
+          : step.approverUserId;
+      if (userOfStep) {
+        users.add(userOfStep);
+      } else {
+        roles.add(
+          step.role === WorkflowStepRole.ADMIN ? 'ADMIN' : 'HR_MANAGER',
+        );
+      }
+    }
+    users.delete(requesterUserId);
+    if (!users.size && !roles.size) roles.add('HR_MANAGER');
+
+    const day = (date: Date) =>
+      date.toISOString().slice(0, 10).split('-').reverse().join('/');
+    const period =
+      day(request.startDate) === day(request.endDate)
+        ? `le ${day(request.startDate)}`
+        : `du ${day(request.startDate)} au ${day(request.endDate)}`;
+    const trimmed = reason?.trim();
+    const notification = {
+      type: NotificationType.LEAVE_REQUEST_CANCELLED,
+      title: 'Demande de congé annulée',
+      message: `${request.employee.firstName} ${request.employee.lastName} a annulé sa demande de ${request.leaveType.name} ${period}${
+        request.status === LeaveRequestStatus.APPROVED
+          ? ' (elle était approuvée)'
+          : ''
+      }.${trimmed ? ` Motif : ${trimmed}` : ''}`,
+      entityId: request.id,
+    };
+    for (const role of roles) {
+      await this.notifications.notifyRole(transaction, role, notification);
+    }
+    for (const user of users) {
+      await this.notifications.notifyUser(transaction, user, notification);
+    }
   }
 
   async calendar(

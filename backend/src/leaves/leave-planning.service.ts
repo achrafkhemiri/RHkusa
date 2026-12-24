@@ -1,0 +1,767 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  CalendarAudience,
+  CalendarEvent,
+  EmployeeStatus,
+  LeaveRequestStatus,
+  NotificationType,
+  Prisma,
+} from '@prisma/client';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  ROLE_LABELS,
+  canActOnStep,
+  currentStepIndex,
+} from '../workflows/approval-flow';
+import { WorkflowsService } from '../workflows/workflows.service';
+import { CalendarEventDto } from './dto/calendar.dto';
+
+const LEAVE_MANAGE = 'leave.manage';
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Au-delà, l'analyse jour par jour d'une demande est tronquée (demandes très longues). */
+const MAX_ANALYSED_DAYS = 120;
+
+const VISIBLE_STATUSES = [
+  LeaveRequestStatus.APPROVED,
+  LeaveRequestStatus.PENDING,
+];
+
+const leaveSelect = {
+  id: true,
+  status: true,
+  startDate: true,
+  endDate: true,
+  requestedDays: true,
+  employee: {
+    select: {
+      id: true,
+      employeeNumber: true,
+      firstName: true,
+      lastName: true,
+      team: { select: { name: true } },
+    },
+  },
+  leaveType: { select: { name: true } },
+} satisfies Prisma.LeaveRequestSelect;
+
+interface MonthRange {
+  year: number;
+  month: number;
+  start: Date;
+  end: Date;
+}
+
+/** « 2026-12-24 » (dates stockées à minuit UTC). */
+export function isoDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function parseDay(value: string): Date {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || isoDay(date) !== value) {
+    throw new BadRequestException('Invalid date');
+  }
+  return date;
+}
+
+/** Ce qui situe un employé dans l'organisation (pour savoir quels événements le concernent). */
+interface Viewer {
+  id: string;
+  branchId: string | null;
+  departmentId: string | null;
+  teamId: string | null;
+}
+
+/** Un événement sans public (créé avant le ciblage) concerne tout le personnel. */
+function audienceOf(event: {
+  audience: CalendarAudience | null;
+}): CalendarAudience {
+  return event.audience ?? CalendarAudience.ALL;
+}
+
+/**
+ * L'événement concerne-t-il cet employé ? Le public ciblé mélange branches, départements,
+ * équipes et personnes (identifiants uniques) : l'employé est concerné si lui-même, son équipe,
+ * son département ou sa branche fait partie de la sélection.
+ */
+export function eventConcerns(
+  event: { audience: CalendarAudience | null; targetIds: string[] },
+  viewer: Viewer,
+): boolean {
+  if (audienceOf(event) === CalendarAudience.ALL) return true;
+  const keys = [viewer.id, viewer.teamId, viewer.departmentId, viewer.branchId];
+  const targets = event.targetIds ?? [];
+  return keys.some((key) => !!key && targets.includes(key));
+}
+
+function fullName(person: { firstName: string; lastName: string }): string {
+  return `${person.firstName} ${person.lastName}`.trim();
+}
+
+/**
+ * Calendrier des congés : congés validés et souhaités, événements d'entreprise, début et fin
+ * des projets, jours fériés. Pour une demande à valider : absences de l'équipe sur la période.
+ */
+@Injectable()
+export class LeavePlanningService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly workflows: WorkflowsService,
+  ) {}
+
+  /** Mois du calendrier : tout pour les RH ; pour un employé, ses congés et ses projets. */
+  async planning(user: AuthenticatedUser, year: number, month: number) {
+    const range = this.monthRange(year, month);
+    if (user.permissions.includes(LEAVE_MANAGE)) {
+      return this.month(range, {}, {});
+    }
+    const employee = await this.prisma.employee.findUnique({
+      where: { userId: user.id },
+      select: {
+        id: true,
+        teamId: true,
+        departmentId: true,
+        branchId: true,
+        team: { select: { departmentId: true } },
+      },
+    });
+    if (!employee) {
+      return this.month(range, { id: { in: [] } }, { id: { in: [] } }, false);
+    }
+    const departmentId =
+      employee.departmentId ?? employee.team?.departmentId ?? null;
+    const department = departmentId
+      ? await this.prisma.department.findUnique({
+          where: { id: departmentId },
+          select: { branchId: true },
+        })
+      : null;
+    return this.month(
+      range,
+      { employeeId: employee.id },
+      this.projectsOf(employee.id, employee.teamId),
+      {
+        id: employee.id,
+        teamId: employee.teamId,
+        departmentId,
+        branchId: employee.branchId ?? department?.branchId ?? null,
+      },
+    );
+  }
+
+  /**
+   * Calendrier d'une demande à valider : le mois (celui du début par défaut), la demande mise
+   * en avant, et les absences des collègues de la même équipe (ou du département) sur la période.
+   */
+  async reviewCalendar(
+    requestId: string,
+    user: AuthenticatedUser,
+    year?: number,
+    month?: number,
+  ) {
+    const request = await this.prisma.leaveRequest.findUnique({
+      where: { id: requestId },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            employeeNumber: true,
+            firstName: true,
+            lastName: true,
+            userId: true,
+            teamId: true,
+            departmentId: true,
+            team: { select: { name: true } },
+            department: { select: { name: true } },
+          },
+        },
+        leaveType: { select: { name: true, isPaid: true } },
+      },
+    });
+    if (!request) {
+      throw new NotFoundException('Leave request not found');
+    }
+    const steps = this.workflows.stepsOf(request);
+    const step =
+      request.status === LeaveRequestStatus.PENDING
+        ? steps[currentStepIndex(steps)]
+        : undefined;
+    const canDecide = canActOnStep(
+      step,
+      user,
+      request.employee.userId ?? '',
+      LEAVE_MANAGE,
+    );
+    if (!user.permissions.includes(LEAVE_MANAGE) && !canDecide) {
+      throw new ForbiddenException(
+        'Vous ne pouvez pas consulter le calendrier de cette demande.',
+      );
+    }
+
+    const { employee } = request;
+    // Collègues : même équipe, sinon même département.
+    const groupKind = employee.teamId
+      ? 'TEAM'
+      : employee.departmentId
+        ? 'DEPARTMENT'
+        : null;
+    const peers = groupKind
+      ? await this.prisma.employee.findMany({
+          where: {
+            status: EmployeeStatus.ACTIVE,
+            id: { not: employee.id },
+            ...(groupKind === 'TEAM'
+              ? { teamId: employee.teamId }
+              : { departmentId: employee.departmentId }),
+          },
+          select: { id: true, firstName: true, lastName: true },
+        })
+      : [];
+    const peerIds = peers.map((peer) => peer.id);
+
+    const startMonth = new Date(request.startDate);
+    const range = this.monthRange(
+      year ?? startMonth.getUTCFullYear(),
+      month ?? startMonth.getUTCMonth() + 1,
+    );
+    const data = await this.month(
+      range,
+      { employeeId: { in: [employee.id, ...peerIds] } },
+      this.projectsOf(employee.id, employee.teamId),
+    );
+
+    // Congés des collègues qui chevauchent la demande (validés ou souhaités).
+    const overlapping = peerIds.length
+      ? await this.prisma.leaveRequest.findMany({
+          where: {
+            employeeId: { in: peerIds },
+            status: { in: VISIBLE_STATUSES },
+            startDate: { lte: request.endDate },
+            endDate: { gte: request.startDate },
+          },
+          select: leaveSelect,
+          orderBy: { startDate: 'asc' },
+        })
+      : [];
+
+    return {
+      ...data,
+      focus: {
+        request: {
+          id: request.id,
+          status: request.status,
+          startDate: request.startDate,
+          endDate: request.endDate,
+          requestedDays: request.requestedDays,
+          overBalanceDays: request.overBalanceDays,
+          reason: request.reason,
+          leaveType: request.leaveType,
+          employee: {
+            id: employee.id,
+            employeeNumber: employee.employeeNumber,
+            firstName: employee.firstName,
+            lastName: employee.lastName,
+          },
+          currentStepLabel: step ? ROLE_LABELS[step.role] : null,
+          canDecide,
+        },
+        group: {
+          kind: groupKind,
+          name:
+            groupKind === 'TEAM'
+              ? (employee.team?.name ?? null)
+              : (employee.department?.name ?? null),
+          /** Effectif du groupe, demandeur compris. */
+          size: peers.length + 1,
+        },
+        conflicts: overlapping.map((leave) => ({
+          id: leave.id,
+          status: leave.status,
+          startDate: leave.startDate,
+          endDate: leave.endDate,
+          employeeName: fullName(leave.employee),
+          leaveType: leave.leaveType.name,
+        })),
+        days: this.analyseDays(
+          request.startDate,
+          request.endDate,
+          peers.length,
+          overlapping,
+        ),
+      },
+    };
+  }
+
+  // ── Événements ──
+
+  async listEvents(year: number, month: number) {
+    const range = this.monthRange(year, month);
+    const events = await this.prisma.calendarEvent.findMany({
+      where: { startDate: { lte: range.end }, endDate: { gte: range.start } },
+      orderBy: { startDate: 'asc' },
+    });
+    return this.withAudienceLabels(events);
+  }
+
+  /** Organisation pour choisir le public : branches > départements > équipes > employés. */
+  async audiences() {
+    const [branches, departments, teams, employees] = await Promise.all([
+      this.prisma.branch.findMany({
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.department.findMany({
+        select: { id: true, name: true, branchId: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.team.findMany({
+        select: { id: true, name: true, departmentId: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.employee.findMany({
+        where: { status: EmployeeStatus.ACTIVE },
+        select: {
+          id: true,
+          employeeNumber: true,
+          firstName: true,
+          lastName: true,
+          branchId: true,
+          departmentId: true,
+          teamId: true,
+          team: { select: { name: true } },
+          department: { select: { name: true } },
+        },
+        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+      }),
+    ]);
+    return {
+      branches,
+      departments: departments.map((item) => ({
+        ...item,
+        branchId: item.branchId ?? null,
+      })),
+      teams,
+      employees: employees.map((employee) => ({
+        id: employee.id,
+        employeeNumber: employee.employeeNumber,
+        name: fullName(employee),
+        group: employee.team?.name ?? employee.department?.name ?? null,
+        branchId: employee.branchId ?? null,
+        departmentId: employee.departmentId ?? null,
+        teamId: employee.teamId ?? null,
+      })),
+    };
+  }
+
+  async createEvent(dto: CalendarEventDto, user: AuthenticatedUser) {
+    const data = await this.eventData(dto);
+    const [event] = await this.withAudienceLabels([
+      await this.prisma.calendarEvent.create({
+        data: { ...data, createdById: user.id },
+      }),
+    ]);
+    const notified =
+      dto.notify === false ? 0 : await this.notifyAudience(event, user.id);
+    return { ...event, notified };
+  }
+
+  async updateEvent(id: string, dto: CalendarEventDto) {
+    await this.findEvent(id);
+    const event = await this.prisma.calendarEvent.update({
+      where: { id },
+      data: await this.eventData(dto),
+    });
+    return (await this.withAudienceLabels([event]))[0];
+  }
+
+  async deleteEvent(id: string) {
+    await this.findEvent(id);
+    await this.prisma.calendarEvent.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  // ── Interne ──
+
+  /**
+   * Pour chaque jour de la demande : collègues absents (congé validé), collègues ayant demandé
+   * (en attente), et nombre de collègues encore présents. « critical » : plus personne.
+   */
+  analyseDays(
+    start: Date,
+    end: Date,
+    peerCount: number,
+    leaves: {
+      status: LeaveRequestStatus;
+      startDate: Date;
+      endDate: Date;
+      employee: { id: string; firstName: string; lastName: string };
+    }[],
+  ) {
+    const days: {
+      date: string;
+      absent: string[];
+      pending: string[];
+      present: number;
+      critical: boolean;
+    }[] = [];
+    const total = Math.min(
+      Math.floor((end.getTime() - start.getTime()) / DAY_MS) + 1,
+      MAX_ANALYSED_DAYS,
+    );
+    for (let index = 0; index < total; index += 1) {
+      const day = new Date(start.getTime() + index * DAY_MS);
+      const covering = leaves.filter(
+        (leave) => leave.startDate <= day && leave.endDate >= day,
+      );
+      const absentIds = new Set(
+        covering
+          .filter((leave) => leave.status === LeaveRequestStatus.APPROVED)
+          .map((leave) => leave.employee.id),
+      );
+      const absent = covering
+        .filter((leave) => leave.status === LeaveRequestStatus.APPROVED)
+        .map((leave) => fullName(leave.employee));
+      const pending = covering
+        .filter(
+          (leave) =>
+            leave.status === LeaveRequestStatus.PENDING &&
+            !absentIds.has(leave.employee.id),
+        )
+        .map((leave) => fullName(leave.employee));
+      const present = Math.max(peerCount - absentIds.size, 0);
+      days.push({
+        date: isoDay(day),
+        absent: [...new Set(absent)],
+        pending: [...new Set(pending)],
+        present,
+        critical: peerCount > 0 && present === 0,
+      });
+    }
+    return days;
+  }
+
+  private async month(
+    range: MonthRange,
+    leavesWhere: Prisma.LeaveRequestWhereInput,
+    projectsWhere: Prisma.ProjectWhereInput,
+    /** Employé qui consulte : seulement les événements qui le concernent. Absent : tous. */
+    viewer?: Viewer | false,
+  ) {
+    const [leaves, events, projects, holidays] = await Promise.all([
+      this.prisma.leaveRequest.findMany({
+        where: {
+          ...leavesWhere,
+          status: { in: VISIBLE_STATUSES },
+          startDate: { lte: range.end },
+          endDate: { gte: range.start },
+        },
+        select: leaveSelect,
+        orderBy: [{ startDate: 'asc' }],
+      }),
+      this.prisma.calendarEvent.findMany({
+        where: {
+          startDate: { lte: range.end },
+          endDate: { gte: range.start },
+        },
+        orderBy: { startDate: 'asc' },
+      }),
+      // Seuls le début et la fin d'un projet sont marqués au calendrier.
+      this.prisma.project.findMany({
+        where: {
+          AND: [
+            projectsWhere,
+            { OR: [{ archivedAt: null }, { archivedAt: { isSet: false } }] },
+            {
+              OR: [
+                { startDate: { gte: range.start, lte: range.end } },
+                { endDate: { gte: range.start, lte: range.end } },
+              ],
+            },
+          ],
+        },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          startDate: true,
+          endDate: true,
+        },
+        orderBy: { startDate: 'asc' },
+      }),
+      this.prisma.publicHoliday.findMany({
+        where: { isActive: true },
+        select: { name: true, date: true, isRecurring: true },
+      }),
+    ]);
+    return {
+      year: range.year,
+      month: range.month,
+      leaves: leaves.map((leave) => ({
+        id: leave.id,
+        status: leave.status,
+        startDate: leave.startDate,
+        endDate: leave.endDate,
+        requestedDays: leave.requestedDays,
+        leaveType: leave.leaveType.name,
+        employee: {
+          id: leave.employee.id,
+          employeeNumber: leave.employee.employeeNumber,
+          name: fullName(leave.employee),
+          team: leave.employee.team?.name ?? null,
+        },
+      })),
+      events: await this.withAudienceLabels(
+        viewer === undefined
+          ? events
+          : viewer
+            ? events.filter((event) => eventConcerns(event, viewer))
+            : events.filter(
+                (event) => audienceOf(event) === CalendarAudience.ALL,
+              ),
+      ),
+      projects,
+      holidays: this.holidaysIn(range, holidays),
+    };
+  }
+
+  /** Jours fériés du mois : annuels (même jour chaque année) ou à date unique. */
+  private holidaysIn(
+    range: MonthRange,
+    holidays: { name: string; date: Date; isRecurring: boolean }[],
+  ) {
+    return holidays
+      .map((holiday) => {
+        const date = holiday.isRecurring
+          ? new Date(
+              Date.UTC(
+                range.year,
+                holiday.date.getUTCMonth(),
+                holiday.date.getUTCDate(),
+              ),
+            )
+          : holiday.date;
+        return { name: holiday.name, date };
+      })
+      .filter(
+        (holiday) => holiday.date >= range.start && holiday.date <= range.end,
+      )
+      .map((holiday) => ({ name: holiday.name, date: isoDay(holiday.date) }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  /** Projets d'un employé : ceux de son équipe et ceux dont il est membre. */
+  private projectsOf(
+    employeeId: string,
+    teamId: string | null,
+  ): Prisma.ProjectWhereInput {
+    return {
+      OR: [
+        { members: { some: { employeeId } } },
+        ...(teamId ? [{ teamId }] : []),
+      ],
+    };
+  }
+
+  private monthRange(year: number, month: number): MonthRange {
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      throw new BadRequestException('Year must be between 2000 and 2100');
+    }
+    if (!Number.isInteger(month) || month < 1 || month > 12) {
+      throw new BadRequestException('Month must be between 1 and 12');
+    }
+    return {
+      year,
+      month,
+      start: new Date(Date.UTC(year, month - 1, 1)),
+      end: new Date(Date.UTC(year, month, 0, 23, 59, 59, 999)),
+    };
+  }
+
+  private async eventData(dto: CalendarEventDto) {
+    const startDate = parseDay(dto.startDate);
+    const endDate = parseDay(dto.endDate);
+    if (endDate < startDate) {
+      throw new BadRequestException('The event must end on or after its start');
+    }
+    const description = dto.description?.trim();
+    const audience = dto.audience ?? CalendarAudience.ALL;
+    const targetIds =
+      audience === CalendarAudience.ALL
+        ? []
+        : [...new Set(dto.targetIds ?? [])];
+    if (audience !== CalendarAudience.ALL) {
+      if (!targetIds.length) {
+        throw new BadRequestException(
+          'Choose at least one recipient for the event',
+        );
+      }
+      if ((await this.countTargets(targetIds)) !== targetIds.length) {
+        throw new BadRequestException(
+          'Some recipients of the event were not found',
+        );
+      }
+    }
+    return {
+      title: dto.title.trim(),
+      type: dto.type,
+      startDate,
+      endDate,
+      description: description || null,
+      audience,
+      targetIds,
+    };
+  }
+
+  /** Tous les éléments choisis existent-ils (branches, départements, équipes, employés) ? */
+  private async countTargets(ids: string[]): Promise<number> {
+    const where = { id: { in: ids } };
+    const counts = await Promise.all([
+      this.prisma.branch.count({ where }),
+      this.prisma.department.count({ where }),
+      this.prisma.team.count({ where }),
+      this.prisma.employee.count({ where }),
+    ]);
+    return counts.reduce((sum, count) => sum + count, 0);
+  }
+
+  /** Public lisible : « Branche : Tunis · Département : Ventes · Équipe web · Personnes : … ». */
+  private async withAudienceLabels(events: CalendarEvent[]) {
+    const ids = [
+      ...new Set(
+        events
+          .filter((event) => audienceOf(event) !== CalendarAudience.ALL)
+          .flatMap((event) => event.targetIds ?? []),
+      ),
+    ];
+    const where = { id: { in: ids } };
+    const [branches, departments, teams, employees] = ids.length
+      ? await Promise.all([
+          this.prisma.branch.findMany({
+            where,
+            select: { id: true, name: true },
+          }),
+          this.prisma.department.findMany({
+            where,
+            select: { id: true, name: true },
+          }),
+          this.prisma.team.findMany({
+            where,
+            select: { id: true, name: true },
+          }),
+          this.prisma.employee.findMany({
+            where,
+            select: { id: true, firstName: true, lastName: true },
+          }),
+        ])
+      : [[], [], [], []];
+    const kinds: [string, Map<string, string>][] = [
+      ['Branche', new Map(branches.map((item) => [item.id, item.name]))],
+      ['Département', new Map(departments.map((item) => [item.id, item.name]))],
+      ['Équipe', new Map(teams.map((item) => [item.id, item.name]))],
+      [
+        'Personnes',
+        new Map(employees.map((item) => [item.id, fullName(item)])),
+      ],
+    ];
+    return events.map((event) => {
+      const audience = audienceOf(event);
+      const targetIds = event.targetIds ?? [];
+      const segments = kinds
+        .map(([prefix, names]) => {
+          const list = targetIds
+            .map((id) => names.get(id))
+            .filter((name): name is string => !!name);
+          if (!list.length) return '';
+          // « Équipe web » plutôt que « Équipe : Équipe web ».
+          return list.every((name) =>
+            name.toLowerCase().startsWith(prefix.toLowerCase()),
+          )
+            ? list.join(', ')
+            : `${prefix} : ${list.join(', ')}`;
+        })
+        .filter(Boolean);
+      const audienceLabel =
+        audience === CalendarAudience.ALL
+          ? 'Tout le personnel'
+          : segments.join(' · ') || 'Personne';
+      return { ...event, audience, targetIds, audienceLabel };
+    });
+  }
+
+  /**
+   * Notifie les comptes actifs des employés concernés (sauf l'auteur) : ceux choisis, et ceux
+   * des branches, départements et équipes choisis (avec leurs sous-niveaux).
+   */
+  private async notifyAudience(
+    event: CalendarEvent & { audience: CalendarAudience },
+    authorUserId: string,
+  ): Promise<number> {
+    const targets = event.targetIds ?? [];
+    let scope: Prisma.EmployeeWhereInput = {};
+    if (event.audience !== CalendarAudience.ALL) {
+      const departments = await this.prisma.department.findMany({
+        where: { OR: [{ id: { in: targets } }, { branchId: { in: targets } }] },
+        select: { id: true },
+      });
+      const departmentIds = departments.map((item) => item.id);
+      const teams = await this.prisma.team.findMany({
+        where: {
+          OR: [
+            { id: { in: targets } },
+            { departmentId: { in: departmentIds } },
+          ],
+        },
+        select: { id: true },
+      });
+      scope = {
+        OR: [
+          { id: { in: targets } },
+          { branchId: { in: targets } },
+          { departmentId: { in: departmentIds } },
+          { teamId: { in: teams.map((item) => item.id) } },
+        ],
+      };
+    }
+    const employees = await this.prisma.employee.findMany({
+      where: { ...scope, status: EmployeeStatus.ACTIVE, userId: { not: null } },
+      select: { userId: true },
+    });
+    const userIds = [
+      ...new Set(
+        employees
+          .map((employee) => employee.userId)
+          .filter((id): id is string => !!id && id !== authorUserId),
+      ),
+    ];
+    if (!userIds.length) return 0;
+    const start = isoDay(event.startDate).split('-').reverse().join('/');
+    const end = isoDay(event.endDate).split('-').reverse().join('/');
+    const period = start === end ? `le ${start}` : `du ${start} au ${end}`;
+    await this.prisma.notification.createMany({
+      data: userIds.map((userId) => ({
+        userId,
+        type: NotificationType.CALENDAR_EVENT,
+        title: 'Nouvel événement au calendrier',
+        message: `${event.title} ${period}.${event.description ? ` ${event.description}` : ''}`,
+        entityId: event.id,
+      })),
+    });
+    return userIds.length;
+  }
+
+  private async findEvent(id: string) {
+    const event = await this.prisma.calendarEvent.findUnique({
+      where: { id },
+    });
+    if (!event) {
+      throw new NotFoundException('Event not found');
+    }
+    return event;
+  }
+}

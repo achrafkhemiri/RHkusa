@@ -127,6 +127,14 @@ export class ReviewLeaveRequestDto {
   reviewerNote?: string;
 }
 
+/** Annulation par l'employé : un motif facultatif, transmis à ses responsables. */
+export class CancelLeaveRequestDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
 export class SetLeaveBalanceDto {
   @IsUUID('4')
   employeeId!: string;

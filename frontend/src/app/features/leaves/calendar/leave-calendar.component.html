@@ -1,0 +1,107 @@
+<div class="cal" [class.is-loading]="loading()">
+  <header class="cal-head">
+    <div class="cal-nav">
+      <button class="nav-button" type="button" (click)="shift.emit(-1)" aria-label="Mois précédent" title="Mois précédent">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
+      </button>
+      <h3>{{ label() }}</h3>
+      <button class="nav-button" type="button" (click)="shift.emit(1)" aria-label="Mois suivant" title="Mois suivant">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+      </button>
+      @if (loading()) { <span class="loading-dot" aria-label="Chargement"></span> }
+    </div>
+    <ng-content select="[calActions]" />
+  </header>
+
+  <ul class="legend" aria-label="Légende">
+    @if (review()) {
+      <li><span class="swatch chip-focus"></span>Demande examinée</li>
+    }
+    <li><span class="swatch chip-approved"></span>Congé validé</li>
+    <li><span class="swatch chip-pending"></span>Congé souhaité (en attente)</li>
+    @if (review()) {
+      <li><span class="swatch swatch-conflict"></span>Collègue déjà absent</li>
+      <li><span class="swatch swatch-critical"></span>Équipe vide</li>
+    }
+    <li><span class="swatch chip-event"></span>Événement / livraison</li>
+    <li><span class="swatch chip-project-start"></span>Début de projet</li>
+    <li><span class="swatch chip-project-end"></span>Fin de projet</li>
+    <li><span class="swatch swatch-holiday"></span>Jour férié</li>
+  </ul>
+
+  <div class="cal-scroll">
+    <div class="cal-grid" role="grid" [attr.aria-label]="'Calendrier ' + label()">
+      @for (weekday of weekdays; track weekday; let index = $index) {
+        <div class="weekday" [class.weekend]="index >= 5" role="columnheader">{{ weekday }}</div>
+      }
+      @for (cell of cells(); track $index) {
+        <div [class]="cellClass(cell)" [title]="cell.alertLabel" role="gridcell" (click)="onDay(cell)">
+          @if (cell.day !== null) {
+            <div class="cell-top">
+              <span class="num">{{ cell.day }}</span>
+              @if (cell.alert !== 'none') {
+                <span class="alert-badge">
+                  @if (cell.alert !== 'pending') {
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>
+                  }
+                  {{ alertText(cell) }}
+                </span>
+              }
+            </div>
+            <div class="chips">
+              @for (item of visible(cell); track $index) {
+                <span [class]="chipClass(item)" [title]="item.title" (click)="onChip(item, $event)">{{ item.label }}</span>
+              }
+              @if (hidden(cell).length) {
+                <button class="more" type="button" [title]="hiddenTitle(cell)" (click)="openDay(cell, $event)">+{{ hidden(cell).length }} autre{{ hidden(cell).length > 1 ? 's' : '' }}</button>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+  </div>
+</div>
+
+<dialog #dayDialog class="app-dialog archive-dialog day-dialog" aria-labelledby="day-title" (close)="openedDay.set(null)">
+  @if (openedDay(); as cell) {
+    <div class="dialog-card day-card">
+      <header class="dialog-heading">
+        <div>
+          <p class="section-kicker">Détail du jour</p>
+          <h2 id="day-title">{{ dayTitle(cell.date!) }}</h2>
+          <p class="day-sub">{{ cell.items.length }} élément(s) au calendrier</p>
+        </div>
+        <button class="icon-button" type="button" (click)="closeDay()" aria-label="Fermer" title="Fermer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+      @if (cell.alert !== 'none') {
+        <div [class]="'day-alert day-alert-' + cell.alert" role="status">
+          <strong>{{ alertText(cell) }}</strong> · {{ cell.alertLabel }}
+        </div>
+      }
+      <ul class="day-list">
+        @for (item of cell.items; track $index) {
+          <li [class]="'day-item item-' + item.kind">
+            <span class="day-bar" aria-hidden="true"></span>
+            <div class="day-text">
+              <small>{{ kindLabel(item) }}</small>
+              <strong>{{ item.label }}</strong>
+              <span>{{ item.title }}</span>
+            </div>
+            @if (editable() && item.event) {
+              <button class="button button-secondary small" type="button" (click)="editFromDay(item)">Modifier</button>
+            }
+          </li>
+        }
+      </ul>
+      <footer class="dialog-footer">
+        @if (editable()) {
+          <button class="button button-secondary" type="button" (click)="addFromDay(cell.date!)">Ajouter un événement ce jour</button>
+        }
+        <button class="button button-primary" type="button" (click)="closeDay()">Fermer</button>
+      </footer>
+    </div>
+  }
+</dialog>

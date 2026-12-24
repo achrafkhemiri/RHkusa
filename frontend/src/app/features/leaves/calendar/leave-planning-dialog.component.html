@@ -1,0 +1,149 @@
+<dialog #dialog class="app-dialog planning-dialog" aria-labelledby="planning-title">
+  <div class="dialog-card planning-card">
+    <header class="dialog-heading">
+      <div>
+        <p class="section-kicker">Temps &amp; absences</p>
+        <h2 id="planning-title">Calendrier</h2>
+        <p class="heading-sub">
+          {{ approvedCount() }} congé(s) validé(s) · {{ pendingCount() }} souhaité(s) · {{ data()?.events?.length ?? 0 }} événement(s) ce mois-ci
+          @if (canManage()) { — cliquez sur un jour pour ajouter un événement, sur un événement pour le modifier. }
+        </p>
+      </div>
+      <button class="icon-button" type="button" (click)="close()" aria-label="Fermer le calendrier" title="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+
+    @if (error()) {
+      <div class="notice notice-error" role="alert">{{ error() }}</div>
+    }
+    @if (success()) {
+      <div class="notice notice-success" role="status">{{ success() }}</div>
+    }
+
+    <app-leave-calendar
+      [data]="shown()"
+      [options]="options"
+      [loading]="loading()"
+      [editable]="canManage()"
+      [maxItems]="4"
+      (shift)="shift($event)"
+      (dayClick)="newEvent($event)"
+      (eventClick)="editEvent($event)"
+    >
+      <div calActions class="cal-actions">
+        @if (canManage() && teams().length) {
+          <select class="team-filter" aria-label="Filtrer les congés par équipe" (change)="teamFilter.set($any($event.target).value)">
+            <option value="" [selected]="teamFilter() === ''">Toutes les équipes</option>
+            @for (team of teams(); track team) {
+              <option [value]="team" [selected]="teamFilter() === team">{{ team }}</option>
+            }
+          </select>
+        }
+        @if (canManage()) {
+          <button class="button button-primary" type="button" (click)="newEvent()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            Ajouter un événement
+          </button>
+        }
+      </div>
+    </app-leave-calendar>
+
+    @if (data()?.events?.length) {
+      <section class="event-list">
+        <h3>Événements du mois</h3>
+        <ul>
+          @for (event of data()!.events; track event.id) {
+            <li>
+              <span class="event-type" [class]="'event-type type-' + event.type">{{ eventLabels[event.type] }}</span>
+              <div class="event-text">
+                <strong>{{ event.title }}</strong>
+                <small>{{ range(event.startDate, event.endDate) }}{{ event.description ? ' · ' + event.description : '' }}</small>
+                <small class="event-audience">Pour : {{ event.audienceLabel || 'Tout le personnel' }}</small>
+              </div>
+              @if (canManage()) {
+                <button class="button button-secondary small" type="button" (click)="editEvent(event)">Modifier</button>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  </div>
+
+  <dialog #eventDialog class="app-dialog archive-dialog event-dialog" aria-labelledby="event-title">
+    <form class="dialog-card event-card" (ngSubmit)="saveEvent()">
+      <header class="dialog-heading">
+        <div>
+          <p class="section-kicker">Calendrier</p>
+          <h2 id="event-title">{{ draft.id ? 'Modifier l’événement' : 'Nouvel événement' }}</h2>
+        </div>
+        <button class="icon-button" type="button" (click)="closeEvent()" aria-label="Fermer la fenêtre" title="Fermer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+      @if (eventError()) {
+        <div class="notice notice-error" role="alert">{{ eventError() }}</div>
+      }
+      <div class="event-form">
+        <label class="field">
+          <span>Titre *</span>
+          <input name="title" [(ngModel)]="draft.title" maxlength="120" placeholder="ex. Livraison client Alpha" />
+        </label>
+        <div class="field">
+          <span>Type</span>
+          <div class="type-picker" role="radiogroup" aria-label="Type d’événement">
+            @for (type of eventTypes; track type) {
+              <button type="button" role="radio" [attr.aria-checked]="draft.type === type" [class]="'type-option type-' + type + (draft.type === type ? ' active' : '')" (click)="draft.type = type">
+                {{ eventLabels[type] }}
+              </button>
+            }
+          </div>
+        </div>
+        <div class="date-row">
+          <label class="field">
+            <span>Du *</span>
+            <input name="startDate" type="date" [ngModel]="draft.startDate" (ngModelChange)="onStartChange($event)" />
+          </label>
+          <label class="field">
+            <span>Au *</span>
+            <input name="endDate" type="date" [(ngModel)]="draft.endDate" [min]="draft.startDate" />
+          </label>
+        </div>
+        <div class="field">
+          <span>Destinataires</span>
+          <div class="type-picker" role="radiogroup" aria-label="Destinataires de l’événement">
+            <button type="button" role="radio" [attr.aria-checked]="draft.audience === 'ALL'" [class]="'type-option audience-option' + (draft.audience === 'ALL' ? ' active' : '')" (click)="setAudience('ALL')">
+              Tout le personnel
+            </button>
+            <button type="button" role="radio" [attr.aria-checked]="draft.audience !== 'ALL'" [class]="'type-option audience-option' + (draft.audience !== 'ALL' ? ' active' : '')" (click)="setAudience('GROUPS')">
+              Choisir dans l’organisation
+            </button>
+          </div>
+          @if (draft.audience === 'ALL') {
+            <small class="audience-hint">Visible par tous les employés.</small>
+          } @else {
+            <app-audience-tree [lists]="audienceLists()" [selected]="draftTargets()" (selectedChange)="onTargets($event)" />
+          }
+        </div>
+        <label class="field">
+          <span>Description</span>
+          <textarea name="description" rows="3" maxlength="1000" [(ngModel)]="draft.description" placeholder="Détails utiles (client, lieu, équipe concernée…)"></textarea>
+        </label>
+        @if (!draft.id) {
+          <label class="notify-row">
+            <input type="checkbox" name="notify" [(ngModel)]="draft.notify" />
+            <span>Prévenir les personnes concernées par une notification</span>
+          </label>
+        }
+      </div>
+      <footer class="dialog-footer">
+        @if (draft.id) {
+          <button class="button button-danger delete-button" type="button" (click)="deleteEvent()" [disabled]="saving()">Supprimer</button>
+        }
+        <button class="button button-secondary" type="button" (click)="closeEvent()">Annuler</button>
+        <button class="button button-primary" type="submit" [disabled]="saving()">{{ draft.id ? 'Enregistrer' : 'Ajouter' }}</button>
+      </footer>
+    </form>
+  </dialog>
+</dialog>

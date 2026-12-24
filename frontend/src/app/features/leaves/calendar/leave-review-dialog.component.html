@@ -1,0 +1,172 @@
+<dialog #dialog class="app-dialog review-dialog" aria-labelledby="review-title" (close)="onClosed()">
+  @if (request(); as current) {
+    <div class="dialog-card review-card">
+      <header class="dialog-heading">
+        <div>
+          <p class="section-kicker">Validation d’un congé</p>
+          <h2 id="review-title">Demande de {{ current.employee.firstName }} {{ current.employee.lastName }}</h2>
+          <p class="heading-sub">
+            {{ current.leaveType.name }} · {{ range(current.startDate, current.endDate) }} · {{ current.requestedDays }} j
+          </p>
+        </div>
+        <button class="icon-button" type="button" (click)="close()" aria-label="Fermer la fenêtre" title="Fermer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+
+      @if (error()) {
+        <div class="notice notice-error" role="alert">{{ error() }}</div>
+      }
+      @if (done() === 'APPROVE') {
+        <div class="notice notice-success" role="status">
+          Congé approuvé : il apparaît maintenant en vert, comme les autres congés validés. L’employé est notifié.
+        </div>
+      } @else if (done() === 'REJECT') {
+        <div class="notice notice-success" role="status">Demande refusée : l’employé est notifié avec votre motif.</div>
+      }
+
+      <div class="review-layout">
+        <app-leave-calendar
+          [data]="data()"
+          [options]="options()"
+          [loading]="loading()"
+          [review]="true"
+          (shift)="shift($event)"
+        />
+
+        <aside class="review-aside">
+          @if (focus(); as info) {
+            <section [class]="'aside-card verdict verdict-' + verdict()">
+              <div class="verdict-head">
+                <span class="verdict-icon" aria-hidden="true">
+                  @if (verdict() === 'ok') {
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg>
+                  } @else {
+                    <svg viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>
+                  }
+                </span>
+                <div>
+                  <strong>
+                    @switch (verdict()) {
+                      @case ('critical') { Attention : l’équipe serait vide }
+                      @case ('conflict') { Des collègues sont déjà absents }
+                      @case ('pending') { D’autres demandes en attente }
+                      @default { Aucun conflit dans l’équipe }
+                    }
+                  </strong>
+                  <small>
+                    @if (info.group.kind) {
+                      {{ groupLabel(info.group) }} · {{ info.group.size }} personne(s)
+                    } @else {
+                      L’employé n’est rattaché à aucune équipe ni département.
+                    }
+                  </small>
+                </div>
+              </div>
+              @if (verdict() === 'critical') {
+                <p>Plus personne de l’équipe ne serait présent ces jours-là :</p>
+                <ul class="day-list">
+                  @for (day of criticalDays(); track day.date) {
+                    <li><strong>{{ formatDate(day.date) }}</strong> · {{ absentText(day) }}</li>
+                  }
+                </ul>
+              } @else if (verdict() === 'conflict') {
+                <ul class="day-list">
+                  @for (day of conflictDays(); track day.date) {
+                    <li><strong>{{ formatDate(day.date) }}</strong> · absent(s) : {{ absentText(day) }} — {{ day.present }} présent(s)</li>
+                  }
+                </ul>
+              } @else if (verdict() === 'pending') {
+                <ul class="day-list">
+                  @for (day of pendingDays(); track day.date) {
+                    <li><strong>{{ formatDate(day.date) }}</strong> · demande aussi : {{ absentText(day) }}</li>
+                  }
+                </ul>
+              } @else {
+                <p>Personne d’autre n’est absent ou n’a demandé ces jours-là.</p>
+              }
+            </section>
+
+            <section class="aside-card">
+              <h3>La demande</h3>
+              <dl class="facts">
+                <div><dt>Type</dt><dd>{{ info.request.leaveType.name }}{{ info.request.leaveType.isPaid ? '' : ' (non payé)' }}</dd></div>
+                <div><dt>Période</dt><dd>{{ range(info.request.startDate, info.request.endDate) }}</dd></div>
+                <div><dt>Durée</dt><dd>{{ info.request.requestedDays }} jour(s) ouvré(s)</dd></div>
+                @if (info.request.currentStepLabel) {
+                  <div><dt>Étape</dt><dd>{{ info.request.currentStepLabel }}</dd></div>
+                }
+                <div class="wide"><dt>Motif</dt><dd>{{ info.request.reason }}</dd></div>
+              </dl>
+              @if (info.request.overBalanceDays) {
+                <p class="warn">⚠ {{ info.request.overBalanceDays }} j au-delà du solde disponible.</p>
+              }
+            </section>
+
+            <section class="aside-card">
+              <h3>Absences de l’équipe sur la période</h3>
+              @if (info.conflicts.length) {
+                <ul class="conflicts">
+                  @for (conflict of info.conflicts; track conflict.id) {
+                    <li>
+                      <span class="dot" [class.dot-pending]="conflict.status === 'PENDING'"></span>
+                      <div>
+                        <strong>{{ conflict.employeeName }}</strong>
+                        <small>{{ conflict.leaveType }} · {{ range(conflict.startDate, conflict.endDate) }}</small>
+                      </div>
+                      <span class="mini-tag" [class.mini-pending]="conflict.status === 'PENDING'">
+                        {{ conflict.status === 'APPROVED' ? 'Validé' : 'Souhaité' }}
+                      </span>
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <p class="muted-text">Aucune absence ni demande d’un collègue sur ces dates.</p>
+              }
+            </section>
+
+            <section class="aside-card">
+              <h3>À noter pendant la période</h3>
+              @if (noticeable().length) {
+                <ul class="notes">
+                  @for (item of noticeable(); track $index) {
+                    <li [class]="'note-' + item.kind"><strong>{{ item.label }}</strong><small>{{ item.when }}</small></li>
+                  }
+                </ul>
+              } @else {
+                <p class="muted-text">Aucun événement ni jalon de projet sur ces dates (mois affiché).</p>
+              }
+            </section>
+          } @else if (loading()) {
+            <section class="aside-card"><p class="muted-text">Chargement de l’analyse…</p></section>
+          }
+        </aside>
+      </div>
+
+      <footer class="review-footer">
+        @if (!done() && focus()?.request?.canDecide) {
+          <label class="field note-field">
+            <span>Commentaire <small>(obligatoire pour un refus, visible par l’employé)</small></span>
+            <textarea name="note" rows="2" maxlength="1000" [(ngModel)]="note" placeholder="ex. Livraison prévue le 12 : merci de décaler d’une semaine."></textarea>
+          </label>
+          <div class="footer-actions">
+            <button class="button button-secondary" type="button" (click)="close()">Annuler</button>
+            <button class="button button-danger" type="button" (click)="decide('REJECT')" [disabled]="saving()">Refuser</button>
+            <button class="button button-approve" type="button" (click)="decide('APPROVE')" [disabled]="saving() || loading()">
+              {{ verdict() === 'critical' || verdict() === 'conflict' ? 'Approuver quand même' : 'Approuver' }}
+            </button>
+          </div>
+        } @else {
+          @if (!done() && focus() && !focus()!.request.canDecide) {
+            <p class="muted-text">
+              {{ focus()!.request.status === 'PENDING' ? 'Cette étape revient à : ' + focus()!.request.currentStepLabel : 'Cette demande est déjà traitée.' }}
+            </p>
+          }
+          <div class="footer-actions">
+            <button class="button button-primary" type="button" (click)="close()">Fermer</button>
+          </div>
+        }
+      </footer>
+    </div>
+  }
+</dialog>

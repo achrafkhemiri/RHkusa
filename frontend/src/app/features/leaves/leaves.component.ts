@@ -18,17 +18,15 @@ import {
   LeaveType,
 } from '../../core/leaves/leaves-api.service';
 import { formatDays } from './leave-type-settings/leave-accrual-format';
-
-interface CalendarCell {
-  day: number | null;
-  date: string | null;
-}
+import { LeavePlanningDialogComponent } from './calendar/leave-planning-dialog.component';
+import { LeaveReviewDialogComponent } from './calendar/leave-review-dialog.component';
+import { LeaveCancelDialogComponent } from './cancel-dialog/leave-cancel-dialog.component';
 
 import { PaginatorComponent, pager } from '../../shared/pagination';
 
 @Component({
   selector: 'app-leaves',
-  imports: [PaginatorComponent, ReactiveFormsModule],
+  imports: [PaginatorComponent, ReactiveFormsModule, LeavePlanningDialogComponent, LeaveReviewDialogComponent, LeaveCancelDialogComponent],
   template: `
     <section class="leaves-page">
       <header class="page-heading">
@@ -42,9 +40,9 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.8-3L4 10m0-5v5h5m-5 3a8 8 0 0 0 14.8 3L20 14m0 5v-5h-5" /></svg>
             Actualiser
           </button>
-          <button class="button button-outline" type="button" (click)="openCalendarDialog()" aria-controls="leave-calendar-dialog">
+          <button class="button button-outline" type="button" (click)="planning.open()">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v3m8-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Z"/></svg>
-            Calendrier des congés
+            Calendrier
           </button>
           @if (canConfigure()) {
             <button class="button button-outline" type="button" (click)="openAdminDialog()" [disabled]="loading()">
@@ -148,8 +146,8 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                       <td>{{ request.reason }}</td>
                       <td>{{ request.currentStepLabel }}</td>
                       <td class="actions">
-                        <button class="approve" type="button" (click)="decide(request, 'APPROVE')" [disabled]="saving()">Approuver</button>
-                        <button class="danger" type="button" (click)="decide(request, 'REJECT')" [disabled]="saving()">Refuser</button>
+                        <button class="approve" type="button" (click)="decide(request)" [disabled]="saving()">Approuver</button>
+                        <button class="danger" type="button" (click)="decide(request)" [disabled]="saving()">Refuser</button>
                       </td>
                     </tr>
                   }
@@ -217,10 +215,10 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     </td>
                     <td class="actions">
                       @if (isManager() && request.status === 'PENDING' && request.canDecide) {
-                        <button class="approve" type="button" (click)="decide(request, 'APPROVE')" [disabled]="saving()">
+                        <button class="approve" type="button" (click)="decide(request)" [disabled]="saving()">
                           Approuver
                         </button>
-                        <button class="danger" type="button" (click)="decide(request, 'REJECT')" [disabled]="saving()">
+                        <button class="danger" type="button" (click)="decide(request)" [disabled]="saving()">
                           Refuser
                         </button>
                       } @else if (
@@ -241,44 +239,6 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
         }
       </section>
 
-      <dialog #calendarDialog class="leave-dialog calendar-dialog" id="leave-calendar-dialog" aria-labelledby="calendar-dialog-title" (click)="onCalendarDialogBackdropClick($event)">
-        <div class="calendar-dialog-body">
-        <div class="section-heading">
-          <div>
-            <h2 id="calendar-dialog-title">Calendrier des congés</h2>
-            <p class="helper-text">{{ calendarLabel() }}</p>
-          </div>
-          <div class="calendar-controls">
-            <button class="secondary" type="button" (click)="changeMonth(-1)" aria-label="Mois précédent">
-              ‹
-            </button>
-            <button class="secondary" type="button" (click)="changeMonth(1)" aria-label="Mois suivant">
-              ›
-            </button>
-            <button class="icon-button" type="button" (click)="closeCalendarDialog()" aria-label="Fermer le calendrier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-          </div>
-        </div>
-        <div class="calendar-grid">
-          @for (weekday of weekdays; track weekday) {
-            <strong class="weekday">{{ weekday }}</strong>
-          }
-          @for (cell of calendarCells(); track $index) {
-            <div class="calendar-cell" [class.outside]="cell.day === null">
-              @if (cell.day !== null) {
-                <strong>{{ cell.day }}</strong>
-                @for (request of requestsForDate(cell.date!); track request.id) {
-                  <span class="calendar-event" [title]="request.reason">
-                    {{ isManager() ? request.employee.firstName : request.leaveType.name }}
-                    @if (isManager()) { {{ request.employee.lastName }} }
-                    · {{ request.leaveType.name }}
-                  </span>
-                }
-              }
-            </div>
-          }
-        </div>
-        </div>
-      </dialog>
 
       <section class="panel balance-panel">
         <header class="section-heading">
@@ -361,6 +321,10 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
         </dialog>
       }
     }
+
+    <app-leave-planning-dialog #planning [canManage]="isManager()" />
+    <app-leave-review-dialog [request]="reviewing()" (decided)="load()" (closed)="reviewing.set(null)" />
+    <app-leave-cancel-dialog [request]="cancelling()" (cancelled)="load()" (closed)="cancelling.set(null)" />
     </section>
   `,
   styles: `
@@ -519,53 +483,6 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
       flex-wrap: wrap;
       gap: 0.35rem;
     }
-    .calendar-controls {
-      display: flex;
-      gap: 0.4rem;
-    }
-    .calendar-controls button {
-      font-size: 1.15rem;
-      min-width: 2.5rem;
-    }
-    .calendar-grid {
-      display: grid;
-      gap: 1px;
-      grid-template-columns: repeat(7, minmax(90px, 1fr));
-      overflow-x: auto;
-    }
-    .weekday {
-      color: var(--text-2);
-      font-size: 0.78rem;
-      padding: 0.5rem;
-      text-align: center;
-    }
-    .calendar-cell {
-      background: var(--surface);
-      border: 1px solid var(--divider);
-      min-height: 100px;
-      padding: 0.4rem;
-    }
-    .calendar-cell.outside {
-      background: var(--surface-2);
-    }
-    .calendar-cell > strong {
-      color: var(--text-2);
-      display: block;
-      font-size: 0.8rem;
-      margin-bottom: 0.3rem;
-    }
-    .calendar-event {
-      background: var(--accent-soft);
-      border-radius: 0.25rem;
-      color: var(--accent-text);
-      display: block;
-      font-size: 0.68rem;
-      margin-top: 0.25rem;
-      overflow: hidden;
-      padding: 0.2rem;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
     .empty-state {
       padding: 0.75rem 0;
     }
@@ -656,8 +573,6 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
     .actions { align-items: center; }
     .leave-dialog { background: var(--surface); border: 0; border-radius: 1rem; box-shadow: var(--shadow-lg); color: inherit; margin: auto; max-height: calc(100dvh - 2rem); max-width: none; overflow: auto; padding: 0; scrollbar-color: var(--surface-4) var(--surface); scrollbar-width: thin; width: min(680px, calc(100vw - 2rem)); }
     .employee-code { background: #eef2fb; border: 1px solid #dce5fb; border-radius: 0.4rem; color: #3b4fd0; display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.74rem; font-weight: 700; padding: 0.15rem 0.45rem; white-space: nowrap; }
-    .calendar-dialog { width: min(1100px, calc(100vw - 2rem)); }
-    .calendar-dialog-body { display: grid; gap: 1rem; padding: 1.4rem 1.5rem 1.5rem; }
     .leave-dialog::backdrop { backdrop-filter: blur(3px); background: rgb(17 28 50 / 52%); }
     .leave-admin-dialog { background: var(--surface); border: 0; border-radius: 1rem; box-shadow: var(--shadow-lg); color: inherit; margin: auto; max-height: calc(100dvh - 2rem); max-width: none; overflow: auto; padding: 0; scrollbar-color: var(--surface-4) var(--surface); scrollbar-width: thin; width: min(1040px, calc(100vw - 2rem)); }
     .leave-admin-dialog::backdrop { backdrop-filter: blur(3px); background: rgb(17 28 50 / 52%); }
@@ -698,14 +613,6 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
     .admin-form button { border-radius: 0.65rem; font-size: 0.84rem; font-weight: 650; min-height: 2.55rem; padding: 0.58rem 0.85rem; }
     .admin-form .secondary { background: var(--surface); border-color: var(--line); color: var(--text-2); }
     .balance-detail { color: var(--text-3); display: block; font-size: 0.72rem; margin-top: 0.15rem; }
-    .calendar-controls button { border-radius: 0.6rem; color: var(--text-2); font-size: 1.1rem; height: 2.35rem; min-width: 2.35rem; }
-    .calendar-controls { align-items: center; flex-direction: row; flex: 0 0 auto; white-space: nowrap; }
-    .calendar-grid { border: 1px solid var(--divider); border-radius: 0.8rem; gap: 1px; overflow: auto; }
-    .weekday { background: var(--surface-2); color: var(--text-3); font-size: 0.68rem; font-weight: 720; letter-spacing: 0.06em; padding: 0.7rem 0.4rem; text-transform: uppercase; }
-    .calendar-cell { background: var(--surface); min-height: 112px; padding: 0.5rem; }
-    .calendar-cell.outside { background: var(--surface-2); }
-    .calendar-cell > strong { align-items: center; background: var(--surface-2); border-radius: 999px; color: var(--text-2); display: inline-flex; height: 1.65rem; justify-content: center; margin-bottom: 0.35rem; width: 1.65rem; }
-    .calendar-event { background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 0.45rem; color: var(--accent-text); font-size: 0.67rem; line-height: 1.35; padding: 0.25rem 0.35rem; }
     .notice { border-radius: 0.7rem; margin: 0; padding: 0.85rem 1rem; }
     .notice.error { background: var(--danger-soft); border: 1px solid var(--danger-line); color: var(--danger-text); }
     .empty-state { color: var(--text-3); line-height: 1.5; padding: 2rem 1rem; text-align: center; }
@@ -717,7 +624,6 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
       .balance-panel .table-wrap, .request-toolbar + .table-wrap { margin-left: -1rem; margin-right: -1rem; }
       .request-toolbar { overflow-x: auto; width: 100%; }
       .filter-tab { flex: 0 0 auto; }
-      .calendar-grid { grid-template-columns: repeat(7, minmax(92px, 1fr)); }
     }
     @media (max-width: 560px) {
       .panel { padding: 1rem; }
@@ -747,7 +653,6 @@ export class LeavesComponent implements OnInit {
   readonly balancesPager = pager(() => this.balances());
   @ViewChild('requestDialog') private requestDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('adminDialog') private adminDialog?: ElementRef<HTMLDialogElement>;
-  @ViewChild('calendarDialog') private calendarDialog?: ElementRef<HTMLDialogElement>;
 
   private readonly api = inject(LeavesApiService);
   readonly auth = inject(AuthService);
@@ -756,7 +661,6 @@ export class LeavesComponent implements OnInit {
   readonly canConfigure = () => this.auth.hasPermission('leave.configure');
   readonly seesAllBalances = () => this.isManager() || this.canConfigure();
   readonly formatDays = formatDays;
-  readonly weekdays = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 
   readonly types = signal<LeaveType[]>([]);
   readonly balances = signal<LeaveBalance[]>([]);
@@ -764,12 +668,13 @@ export class LeavesComponent implements OnInit {
   readonly requests = signal<LeaveRequest[]>([]);
   /** Pour un chef d'équipe ou un manager : les demandes qui attendent sa validation. */
   readonly toApprove = signal<LeaveRequest[]>([]);
-  readonly calendarRequests = signal<LeaveRequest[]>([]);
+  /** Demande ouverte dans la fenêtre d’examen (calendrier + décision). */
+  readonly reviewing = signal<LeaveRequest | null>(null);
+  /** Demande ouverte dans la fenêtre de confirmation d’annulation. */
+  readonly cancelling = signal<LeaveRequest | null>(null);
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly error = signal('');
-  readonly calendarYear = signal(new Date().getFullYear());
-  readonly calendarMonth = signal(new Date().getMonth() + 1);
   readonly selectedYear = signal(new Date().getFullYear());
   readonly requestFilter = signal<'ALL' | LeaveRequest['status']>('ALL');
   readonly adminTab = signal<'balances' | 'types'>('balances');
@@ -854,23 +759,6 @@ export class LeavesComponent implements OnInit {
     if (dialog && !dialog.open) dialog.showModal();
   }
 
-  /** Le calendrier s'ouvre à la demande, dans une fenêtre. */
-  openCalendarDialog(): void {
-    const dialog = this.calendarDialog?.nativeElement;
-    if (dialog && !dialog.open) dialog.showModal();
-  }
-
-  closeCalendarDialog(): void {
-    const dialog = this.calendarDialog?.nativeElement;
-    if (dialog?.open) dialog.close();
-  }
-
-  onCalendarDialogBackdropClick(event: MouseEvent): void {
-    if (event.target === this.calendarDialog?.nativeElement) {
-      this.closeCalendarDialog();
-    }
-  }
-
   closeAdminDialog(): void {
     const dialog = this.adminDialog?.nativeElement;
     if (dialog?.open) dialog.close();
@@ -899,7 +787,6 @@ export class LeavesComponent implements OnInit {
       requests: manager ? this.api.listRequests() : this.api.myRequests(),
       toApprove: manager ? of([] as LeaveRequest[]) : this.api.requestsToApprove(),
       employees: allBalances ? this.api.listEmployees() : of([] as LeaveEmployee[]),
-      calendar: this.api.calendar(this.calendarYear(), this.calendarMonth()),
     }).subscribe({
       next: (result) => {
         this.types.set(result.types);
@@ -912,7 +799,6 @@ export class LeavesComponent implements OnInit {
         this.requests.set(result.requests);
         this.toApprove.set(result.toApprove);
         this.employees.set(result.employees);
-        this.calendarRequests.set(result.calendar);
       },
       error: () => {
         this.error.set(
@@ -1020,64 +906,17 @@ export class LeavesComponent implements OnInit {
     );
   }
 
-  decide(request: LeaveRequest, decision: 'APPROVE' | 'REJECT'): void {
-    const action = decision === 'APPROVE' ? 'approuver' : 'refuser';
-    if (!window.confirm(`Confirmer : ${action} cette demande de congé ?`)) return;
-    this.run(
-      this.api.decideRequest(request.id, decision),
-      'La décision a échoué. Vérifiez le solde et assurez-vous que la demande est encore en attente.',
-    );
+  /**
+   * Approuver ou Refuser ouvre d’abord la fenêtre d’examen : calendrier du mois avec la demande,
+   * les congés de l’équipe, les événements et les projets ; la décision se prend là.
+   */
+  decide(request: LeaveRequest): void {
+    this.reviewing.set(request);
   }
 
+  /** Ouvre la fenêtre de confirmation (motif facultatif ; les responsables sont prévenus). */
   cancelRequest(request: LeaveRequest): void {
-    if (!window.confirm('Annuler cette demande de congé ?')) return;
-    this.run(
-      this.api.cancelRequest(request.id),
-      'La demande ne peut pas être annulée.',
-    );
-  }
-
-  changeMonth(offset: number): void {
-    const date = new Date(
-      Date.UTC(this.calendarYear(), this.calendarMonth() - 1 + offset, 1),
-    );
-    this.calendarYear.set(date.getUTCFullYear());
-    this.calendarMonth.set(date.getUTCMonth() + 1);
-    this.loadCalendar();
-  }
-
-  calendarLabel(): string {
-    return new Intl.DateTimeFormat('fr-FR', {
-      month: 'long',
-      year: 'numeric',
-      timeZone: 'UTC',
-    }).format(new Date(Date.UTC(this.calendarYear(), this.calendarMonth() - 1, 1)));
-  }
-
-  calendarCells(): CalendarCell[] {
-    const year = this.calendarYear();
-    const month = this.calendarMonth();
-    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    const firstWeekday = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
-    const cells: CalendarCell[] = Array.from({ length: firstWeekday }, () => ({
-      day: null,
-      date: null,
-    }));
-    for (let day = 1; day <= daysInMonth; day += 1) {
-      cells.push({
-        day,
-        date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
-      });
-    }
-    while (cells.length % 7 !== 0) cells.push({ day: null, date: null });
-    return cells;
-  }
-
-  requestsForDate(date: string | null): LeaveRequest[] {
-    if (!date) return [];
-    return this.calendarRequests().filter(
-      (request) => request.startDate.slice(0, 10) <= date && request.endDate.slice(0, 10) >= date,
-    );
+    this.cancelling.set(request);
   }
 
   /** Règle automatique du type (« 1,5 j / mois »), vide si saisie manuelle. */
@@ -1121,13 +960,6 @@ export class LeavesComponent implements OnInit {
 
   statusClass(status: LeaveRequest['status']): string {
     return `status ${status.toLowerCase()}`;
-  }
-
-  private loadCalendar(): void {
-    this.api.calendar(this.calendarYear(), this.calendarMonth()).subscribe({
-      next: (requests) => this.calendarRequests.set(requests),
-      error: () => this.error.set('Impossible de charger le calendrier des congés.'),
-    });
   }
 
   private run(

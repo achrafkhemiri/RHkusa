@@ -63,6 +63,7 @@ enum NotificationType {
   PROJECT_TASK_ASSIGNED
   TRAINING_REQUEST_UPDATED
   TRAINING_ENROLLED
+  CALENDAR_EVENT
 }
 
 // Suivi d'une formation hors catalogue après son approbation
@@ -1118,12 +1119,12 @@ model CourseEnrollment {
 
 // Demande de formation : pour une formation du catalogue ou une formation libre
 model CourseRequest {
-  id                      String              @id @default(uuid()) @map("_id")
+  id                      String                  @id @default(uuid()) @map("_id")
   courseId                String?
   userId                  String
-  status                  CourseRequestStatus @default(PENDING)
+  status                  CourseRequestStatus     @default(PENDING)
   justification           String?
-  isCustomRequest         Boolean             @default(false)
+  isCustomRequest         Boolean                 @default(false)
   customCourseTitle       String?
   customCourseDescription String?
   // Hors catalogue, saisi par l'employé : organisme ou plateforme, lien, montant estimé (millimes ; null = gratuite)
@@ -1141,12 +1142,12 @@ model CourseRequest {
   reviewComment           String?
   reviewedAt              DateTime?
   approvalSteps           ApprovalStep[]
-  currentStep             Int                 @default(0)
-  course                  Course?             @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  requester               User                @relation("CourseRequester", fields: [userId], references: [id])
-  reviewer                User?               @relation("CourseRequestReviewer", fields: [reviewerId], references: [id])
-  createdAt               DateTime            @default(now())
-  updatedAt               DateTime            @updatedAt
+  currentStep             Int                     @default(0)
+  course                  Course?                 @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  requester               User                    @relation("CourseRequester", fields: [userId], references: [id])
+  reviewer                User?                   @relation("CourseRequestReviewer", fields: [reviewerId], references: [id])
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
 
   @@index([userId, status])
   @@index([status, createdAt])
@@ -1155,6 +1156,44 @@ model CourseRequest {
 // ── Configuration (reprise de kusa-erp, réservée à l'administrateur) ──
 
 // Jour férié : annuel (même jour chaque année) ou à date unique (fêtes religieuses)
+// Événement d'entreprise affiché au calendrier des congés (livraison, réunion, fermeture…)
+enum CalendarEventType {
+  EVENT
+  DELIVERY
+  MEETING
+  CLOSURE
+}
+
+/// Public d'un événement : tout le personnel, ou une sélection (GROUPS) mêlant branches,
+/// départements, équipes et personnes. BRANCH/DEPARTMENT/TEAM/EMPLOYEES : anciens événements.
+enum CalendarAudience {
+  ALL
+  GROUPS
+  BRANCH
+  DEPARTMENT
+  TEAM
+  EMPLOYEES
+}
+
+model CalendarEvent {
+  id          String            @id @default(uuid()) @map("_id")
+  title       String
+  type        CalendarEventType @default(EVENT)
+  // Minuit UTC, fin incluse
+  startDate   DateTime
+  endDate     DateTime
+  description String?
+  // Absent (événements créés avant le ciblage) = tout le personnel
+  audience    CalendarAudience?
+  // Branches, départements, équipes ou employés visés selon audience
+  targetIds   String[]
+  createdById String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([startDate, endDate])
+}
+
 model PublicHoliday {
   id          String   @id @default(uuid()) @map("_id")
   name        String

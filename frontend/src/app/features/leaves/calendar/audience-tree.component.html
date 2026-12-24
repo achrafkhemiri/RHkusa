@@ -1,0 +1,74 @@
+<div class="tree-box">
+  <p class="tree-help">
+    Cochez à n’importe quel niveau{{ hasBranches() ? ' : branche,' : ' :' }} département, équipe ou personne — tout ce qui est
+    dessous est inclus. Dépliez (›) pour aller plus loin, et mêlez des éléments de groupes différents.
+  </p>
+
+  @if (chosen().length) {
+    <div class="chosen">
+      @for (node of chosen(); track node.id) {
+        <button type="button" [class]="'chosen-chip kind-' + node.kind" (click)="remove(node)" [attr.aria-label]="'Retirer ' + node.name" title="Retirer">
+          <small>{{ kindLabels[node.kind] }}</small> {{ node.name }} <span aria-hidden="true">×</span>
+        </button>
+      }
+    </div>
+  }
+
+  <div class="tree-tools">
+    <input type="search" [value]="search()" (input)="search.set($any($event.target).value)" placeholder="Rechercher une branche, un département, une équipe, une personne…" aria-label="Rechercher dans l’organisation" />
+    <button type="button" class="link-button" (click)="expandAll()">Tout déplier</button>
+    <button type="button" class="link-button" (click)="collapseAll()">Replier</button>
+  </div>
+
+  <ul class="tree" role="tree" aria-label="Organisation">
+    @if (!lists()) {
+      <li class="tree-empty">Chargement…</li>
+    }
+    @for (row of rows(); track row.node.id) {
+      <li
+        role="treeitem"
+        [attr.aria-expanded]="row.node.children.length ? row.expanded : null"
+        [attr.aria-selected]="row.state === 'checked'"
+        [class]="'tree-row kind-' + row.node.kind + ' state-' + row.state"
+        [style.padding-left]="indent(row.depth)"
+        [title]="stateTitle(row)"
+      >
+        @if (row.node.children.length) {
+          <button type="button" class="caret" [class.open]="row.expanded" (click)="toggleOpen(row.node)" [attr.aria-label]="(row.expanded ? 'Replier ' : 'Déplier ') + row.node.name">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+          </button>
+        } @else {
+          <span class="caret-space" aria-hidden="true"></span>
+        }
+        <label class="row-label">
+          @if (row.node.kind !== 'GROUP') {
+            <input
+              type="checkbox"
+              [checked]="row.state === 'checked' || row.state === 'covered'"
+              [indeterminate]="row.state === 'partial'"
+              [disabled]="row.state === 'covered'"
+              (change)="toggle(row.node)"
+            />
+          }
+          <span class="kind-pill">{{ kindLabels[row.node.kind] }}</span>
+          <span class="row-name">{{ row.node.name }}</span>
+          @if (row.node.detail) { <small class="row-detail">{{ row.node.detail }}</small> }
+        </label>
+        @if (row.node.kind !== 'EMPLOYEE') {
+          <small class="row-count">{{ row.node.people }} pers.</small>
+        }
+      </li>
+    } @empty {
+      @if (lists()) {
+        <li class="tree-empty">{{ search() ? 'Aucun résultat.' : 'Aucune organisation enregistrée.' }}</li>
+      }
+    }
+  </ul>
+
+  <div class="tree-footer">
+    <span><strong>{{ people() }}</strong> personne(s) concernée(s) · {{ chosen().length }} élément(s) choisi(s)</span>
+    @if (chosen().length) {
+      <button type="button" class="link-button" (click)="clear()">Tout effacer</button>
+    }
+  </div>
+</div>

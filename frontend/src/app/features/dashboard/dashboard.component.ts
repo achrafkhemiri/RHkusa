@@ -1,6 +1,7 @@
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
+import { LeavePlanningDialogComponent } from '../leaves/calendar/leave-planning-dialog.component';
 
 interface ModuleLink {
   path: string;
@@ -81,7 +82,7 @@ const MODULES: ModuleLink[] = [
 
 @Component({
   selector: 'app-dashboard',
-  imports: [RouterLink],
+  imports: [RouterLink, LeavePlanningDialogComponent],
   template: `
     <section class="hero">
       <div class="hero-text">
@@ -89,8 +90,17 @@ const MODULES: ModuleLink[] = [
         <h1>{{ greeting }}, {{ firstName() }}</h1>
         <p>Vous êtes connecté avec le compte {{ auth.user()?.email }}.</p>
       </div>
+      @if (auth.hasPermission('leave.read')) {
+        <button class="hero-action" type="button" (click)="planning.open()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v3m8-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Z" /><path d="M8 13h2m4 0h2m-8 4h2" /></svg>
+          Calendrier
+        </button>
+      }
       <div class="hero-orb" aria-hidden="true"></div>
     </section>
+
+    <!-- Congés, événements, projets et jours fériés ; les RH y gèrent les événements. -->
+    <app-leave-planning-dialog #planning [canManage]="auth.hasPermission('leave.manage')" />
 
     <section class="welcome-card">
       <div class="stat">
@@ -214,9 +224,51 @@ const MODULES: ModuleLink[] = [
       mask-image: linear-gradient(90deg, transparent 30%, #000 100%);
       position: absolute;
     }
+    .hero {
+      align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.25rem;
+      justify-content: space-between;
+    }
     .hero-text {
       position: relative;
       z-index: 1;
+    }
+    .hero-action {
+      align-items: center;
+      backdrop-filter: blur(6px);
+      background: rgb(255 255 255 / 14%);
+      border: 1px solid rgb(255 255 255 / 30%);
+      border-radius: 999px;
+      color: #fff;
+      cursor: pointer;
+      display: inline-flex;
+      font: inherit;
+      font-size: 0.92rem;
+      font-weight: 680;
+      gap: 0.55rem;
+      padding: 0.7rem 1.25rem;
+      position: relative;
+      transition: background 0.15s, transform 0.15s;
+      z-index: 1;
+    }
+    .hero-action:hover {
+      background: rgb(255 255 255 / 24%);
+      transform: translateY(-1px);
+    }
+    .hero-action:focus-visible {
+      outline: 2px solid #fff;
+      outline-offset: 2px;
+    }
+    .hero-action svg {
+      fill: none;
+      height: 1.15rem;
+      stroke: currentColor;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-width: 2;
+      width: 1.15rem;
     }
     .eyebrow {
       color: #c7d2fe;

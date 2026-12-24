@@ -1,0 +1,512 @@
+// Palette du calendrier : une teinte par nature d'information (reprise dans la légende).
+:host {
+  --c-approved: #10b981;
+  --c-pending: #f59e0b;
+  --c-focus: var(--accent, #6366f1);
+  --c-event: #ec4899;
+  --c-project-start: #0ea5e9;
+  --c-project-end: #8b5cf6;
+  --c-holiday: #64748b;
+  --c-alert: #ef4444;
+  display: block;
+}
+
+.cal {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.cal.is-loading .cal-grid {
+  opacity: 0.6;
+}
+
+.cal-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+
+.cal-nav {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+}
+
+.cal-nav h3 {
+  color: var(--text);
+  font-size: 1.08rem;
+  font-weight: 720;
+  letter-spacing: -0.01em;
+  margin: 0;
+  min-width: 10.5rem;
+  text-align: center;
+  text-transform: capitalize;
+}
+
+.nav-button {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  color: var(--text-2);
+  cursor: pointer;
+  display: inline-flex;
+  height: 2.2rem;
+  justify-content: center;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  width: 2.2rem;
+}
+
+.nav-button:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-text);
+}
+
+.nav-button svg {
+  fill: none;
+  height: 1.1rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.2;
+  width: 1.1rem;
+}
+
+.loading-dot {
+  animation: pulse 1s ease-in-out infinite;
+  background: var(--accent);
+  border-radius: 50%;
+  height: 0.5rem;
+  width: 0.5rem;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+// ── Légende ──
+.legend {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1.1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0.6rem 0.85rem;
+}
+
+.legend li {
+  align-items: center;
+  color: var(--text-2);
+  display: inline-flex;
+  font-size: 0.76rem;
+  font-weight: 560;
+  gap: 0.45rem;
+}
+
+.swatch {
+  border-radius: 0.3rem;
+  display: inline-block;
+  height: 0.85rem;
+  padding: 0;
+  width: 1.4rem;
+}
+
+.swatch-conflict {
+  background: color-mix(in srgb, var(--c-alert) 16%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--c-alert) 55%, transparent);
+  border-top: 3px solid var(--c-alert);
+}
+
+.swatch-critical {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--c-alert) 40%, var(--surface)) 0 4px,
+    color-mix(in srgb, var(--c-alert) 18%, var(--surface)) 4px 8px
+  );
+  border: 1px solid var(--c-alert);
+}
+
+.swatch-holiday {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--c-holiday) 22%, var(--surface)) 0 3px,
+    var(--surface) 3px 6px
+  );
+  border: 1px solid color-mix(in srgb, var(--c-holiday) 40%, transparent);
+}
+
+// ── Grille ──
+.cal-scroll {
+  overflow-x: auto;
+}
+
+.cal-grid {
+  background: var(--divider, var(--line));
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  display: grid;
+  gap: 1px;
+  grid-template-columns: repeat(7, minmax(108px, 1fr));
+  min-width: 760px;
+  overflow: hidden;
+  transition: opacity 0.15s;
+}
+
+.weekday {
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.55rem 0.6rem;
+  text-transform: uppercase;
+}
+
+.weekday.weekend {
+  color: var(--text-4, var(--text-3));
+}
+
+.cell {
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-height: 108px;
+  min-width: 0;
+  padding: 0.4rem 0.45rem 0.5rem;
+  position: relative;
+  transition: background 0.15s;
+}
+
+.cell.outside {
+  background: var(--surface-2);
+}
+
+.cell.weekend {
+  background: color-mix(in srgb, var(--surface-2) 70%, var(--surface));
+}
+
+.cell.holiday {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--c-holiday) 9%, var(--surface)) 0 6px,
+    var(--surface) 6px 12px
+  );
+}
+
+.cell.clickable {
+  cursor: pointer;
+}
+
+.cell.clickable:hover {
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+
+// Jours de la demande examinée
+.cell.in-focus {
+  background: color-mix(in srgb, var(--c-focus) 8%, var(--surface));
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c-focus) 45%, transparent);
+}
+
+.cell.alert-pending {
+  background: color-mix(in srgb, var(--c-pending) 10%, var(--surface));
+  box-shadow: inset 0 3px 0 var(--c-pending), inset 0 0 0 1px color-mix(in srgb, var(--c-pending) 45%, transparent);
+}
+
+.cell.alert-conflict {
+  background: color-mix(in srgb, var(--c-alert) 12%, var(--surface));
+  box-shadow: inset 0 3px 0 var(--c-alert), inset 0 0 0 1px color-mix(in srgb, var(--c-alert) 50%, transparent);
+}
+
+.cell.alert-critical {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--c-alert) 22%, var(--surface)) 0 8px,
+    color-mix(in srgb, var(--c-alert) 12%, var(--surface)) 8px 16px
+  );
+  box-shadow: inset 0 0 0 2px var(--c-alert);
+}
+
+.cell-top {
+  align-items: center;
+  display: flex;
+  gap: 0.3rem;
+  justify-content: space-between;
+  min-height: 1.6rem;
+}
+
+.num {
+  align-items: center;
+  border-radius: 999px;
+  color: var(--text-2);
+  display: inline-flex;
+  font-size: 0.8rem;
+  font-weight: 650;
+  height: 1.6rem;
+  justify-content: center;
+  width: 1.6rem;
+}
+
+.today .num {
+  background: var(--accent);
+  color: #fff;
+}
+
+.alert-badge {
+  align-items: center;
+  background: var(--c-alert);
+  border-radius: 999px;
+  color: #fff;
+  display: inline-flex;
+  font-size: 0.6rem;
+  font-weight: 700;
+  gap: 0.2rem;
+  line-height: 1;
+  overflow: hidden;
+  padding: 0.22rem 0.42rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alert-pending .alert-badge {
+  background: var(--c-pending);
+}
+
+.alert-badge svg {
+  fill: none;
+  flex: none;
+  height: 0.7rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.4;
+  width: 0.7rem;
+}
+
+// ── Pastilles ──
+.chips {
+  display: grid;
+  gap: 0.22rem;
+}
+
+.chip,
+.swatch.chip-approved,
+.swatch.chip-pending,
+.swatch.chip-focus,
+.swatch.chip-event,
+.swatch.chip-project-start,
+.swatch.chip-project-end {
+  background: color-mix(in srgb, var(--c) 15%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  border-left: 3px solid var(--c);
+}
+
+.chip {
+  --c: var(--c-approved);
+  border-radius: 0.4rem;
+  color: color-mix(in srgb, var(--c) 62%, var(--text));
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 620;
+  line-height: 1.3;
+  overflow: hidden;
+  padding: 0.16rem 0.38rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip-approved {
+  --c: var(--c-approved);
+}
+
+.chip-pending {
+  --c: var(--c-pending);
+  border-style: dashed;
+  border-left-style: solid;
+}
+
+.chip-focus {
+  --c: var(--c-focus);
+}
+
+.chip.chip-focus,
+.swatch.chip-focus {
+  background: var(--c-focus);
+  border-color: var(--c-focus);
+  color: #fff;
+}
+
+.chip-event {
+  --c: var(--c-event);
+}
+
+.chip-project-start {
+  --c: var(--c-project-start);
+}
+
+.chip-project-end {
+  --c: var(--c-project-end);
+}
+
+.chip-holiday {
+  background: color-mix(in srgb, var(--c-holiday) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--c-holiday) 30%, transparent);
+  border-left: 3px solid var(--c-holiday);
+  color: color-mix(in srgb, var(--c-holiday) 70%, var(--text));
+}
+
+// La demande examinée garde un anneau, même une fois validée.
+.chip.highlight {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-focus) 55%, transparent);
+}
+
+.chip.clickable {
+  cursor: pointer;
+}
+
+.chip.clickable:hover {
+  filter: brightness(0.97);
+  text-decoration: underline;
+}
+
+// « +N autres » : ouvre la fenêtre du jour.
+.more {
+  background: var(--surface-2, transparent);
+  border: 1px dashed var(--line);
+  border-radius: 0.4rem;
+  color: var(--accent-text, var(--accent));
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.12rem 0.38rem;
+  text-align: left;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.more:hover {
+  background: var(--accent-soft, var(--surface-2));
+  border-color: var(--accent);
+}
+
+// ── Fenêtre du jour ──
+.day-dialog {
+  max-width: min(560px, calc(100vw - 2rem));
+}
+
+.day-card {
+  display: grid;
+  gap: 0.85rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+.day-card .dialog-heading {
+  margin-bottom: 0;
+}
+
+.day-sub {
+  color: var(--text-3);
+  font-size: 0.82rem;
+  margin: 0.2rem 0 0;
+}
+
+.day-alert {
+  background: color-mix(in srgb, var(--c-alert) 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--c-alert) 40%, transparent);
+  border-radius: 0.6rem;
+  color: color-mix(in srgb, var(--c-alert) 75%, var(--text));
+  font-size: 0.82rem;
+  padding: 0.55rem 0.75rem;
+}
+
+.day-alert-pending {
+  background: color-mix(in srgb, var(--c-pending) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--c-pending) 40%, transparent);
+  color: color-mix(in srgb, var(--c-pending) 70%, var(--text));
+}
+
+.day-list {
+  display: grid;
+  gap: 0.45rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.day-item {
+  --c: var(--c-approved);
+  align-items: center;
+  background: color-mix(in srgb, var(--c) 9%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--c) 28%, transparent);
+  border-radius: 0.65rem;
+  display: flex;
+  gap: 0.7rem;
+  padding: 0.55rem 0.7rem;
+}
+
+.item-pending {
+  --c: var(--c-pending);
+  border-style: dashed;
+}
+
+.item-focus {
+  --c: var(--c-focus);
+}
+
+.item-event {
+  --c: var(--c-event);
+}
+
+.item-project-start {
+  --c: var(--c-project-start);
+}
+
+.item-project-end {
+  --c: var(--c-project-end);
+}
+
+.item-holiday {
+  --c: var(--c-holiday);
+}
+
+.day-bar {
+  align-self: stretch;
+  background: var(--c);
+  border-radius: 999px;
+  flex: none;
+  width: 4px;
+}
+
+.day-text {
+  display: grid;
+  flex: 1;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.day-text small {
+  color: color-mix(in srgb, var(--c) 70%, var(--text));
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.day-text strong {
+  font-size: 0.88rem;
+}
+
+.day-text span {
+  color: var(--text-2);
+  font-size: 0.78rem;
+}
+
