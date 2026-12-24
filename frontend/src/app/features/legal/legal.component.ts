@@ -144,29 +144,17 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     @if (isManager()) {
                       <td class="actions">
                         @if (deadline.status === 'OPEN') {
-                          <button
-                            class="secondary"
-                            type="button"
-                            (click)="beginDeadlineEdit(deadline)"
-                            [disabled]="saving()"
-                          >
-                            Modifier
-                          </button>
-                          <button
-                            type="button"
-                            (click)="updateDeadlineStatus(deadline, 'COMPLETED')"
-                            [disabled]="saving()"
-                          >
-                            Terminer
-                          </button>
-                          <button
-                            class="danger"
-                            type="button"
-                            (click)="updateDeadlineStatus(deadline, 'CANCELLED')"
-                            [disabled]="saving()"
-                          >
-                            Annuler
-                          </button>
+                          <span class="action-icons">
+                            <button class="action-icon" type="button" (click)="beginDeadlineEdit(deadline)" [disabled]="saving()" aria-label="Modifier l’échéance" title="Modifier">
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
+                            </button>
+                            <button class="action-icon is-success" type="button" (click)="updateDeadlineStatus(deadline, 'COMPLETED')" [disabled]="saving()" aria-label="Marquer l’échéance comme terminée" title="Terminer">
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12.5 3 3 5-6" /></svg>
+                            </button>
+                            <button class="action-icon is-danger" type="button" (click)="updateDeadlineStatus(deadline, 'CANCELLED')" [disabled]="saving()" aria-label="Annuler l’échéance" title="Annuler l’échéance">
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></svg>
+                            </button>
+                          </span>
                         }
                       </td>
                     }
@@ -237,41 +225,21 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     </p>
                   </div>
                   @if (isManager()) {
-                    <div class="actions">
-                      <button
-                        class="secondary"
-                        type="button"
-                        (click)="beginRecordEdit(record)"
-                        [disabled]="saving()"
-                      >
-                        Modifier
+                    <div class="actions action-icons">
+                      <button class="action-icon" type="button" (click)="beginRecordEdit(record)" [disabled]="saving()" [attr.aria-label]="'Modifier ' + record.title" title="Modifier">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
                       </button>
                       @if (record.status !== 'ACTIVE') {
-                        <button
-                          class="secondary"
-                          type="button"
-                          (click)="updateRecordStatus(record, 'ACTIVE')"
-                          [disabled]="saving()"
-                        >
-                          Réactiver
+                        <button class="action-icon is-success" type="button" (click)="updateRecordStatus(record, 'ACTIVE')" [disabled]="saving()" [attr.aria-label]="'Réactiver ' + record.title" title="Réactiver">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m10 8.5 5 3.5-5 3.5z" /></svg>
                         </button>
                       }
                       @if (record.status === 'ACTIVE') {
-                        <button
-                          class="secondary"
-                          type="button"
-                          (click)="updateRecordStatus(record, 'CLOSED')"
-                          [disabled]="saving()"
-                        >
-                          Clôturer
+                        <button class="action-icon" type="button" (click)="updateRecordStatus(record, 'CLOSED')" [disabled]="saving()" [attr.aria-label]="'Clôturer ' + record.title" title="Clôturer">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
                         </button>
-                        <button
-                          class="secondary"
-                          type="button"
-                          (click)="updateRecordStatus(record, 'ARCHIVED')"
-                          [disabled]="saving()"
-                        >
-                          Archiver
+                        <button class="action-icon" type="button" (click)="updateRecordStatus(record, 'ARCHIVED')" [disabled]="saving()" [attr.aria-label]="'Archiver ' + record.title" title="Archiver">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4" /></svg>
                         </button>
                       }
                     </div>

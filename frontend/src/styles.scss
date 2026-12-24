@@ -356,3 +356,104 @@ body:has(app-leaves dialog.leave-dialog[open]),
 body:has(app-leaves dialog.leave-admin-dialog[open]) {
   overflow: hidden;
 }
+
+/*
+ * Boutons d'action d'une ligne ou d'une carte : icône seule.
+ * Le libellé reste dans title (infobulle) et aria-label (lecteurs d'écran).
+ * Les !important passent devant les styles de bouton propres à chaque écran.
+ */
+.action-icon {
+  align-items: center !important;
+  background: var(--surface) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 9px !important;
+  box-shadow: none !important;
+  color: var(--text-3) !important;
+  cursor: pointer;
+  display: inline-flex !important;
+  flex: 0 0 auto;
+  height: 2.1rem !important;
+  justify-content: center !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  transition:
+    background var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+  vertical-align: middle;
+  width: 2.1rem !important;
+}
+
+.action-icon svg {
+  fill: none;
+  flex: none;
+  height: 1rem !important;
+  margin: 0 !important;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.9;
+  width: 1rem !important;
+}
+
+.action-icon:hover:not(:disabled) {
+  background: var(--accent-soft) !important;
+  border-color: var(--accent-line) !important;
+  color: var(--accent-text) !important;
+}
+
+.action-icon.is-success {
+  color: var(--success-text) !important;
+}
+
+.action-icon.is-success:hover:not(:disabled) {
+  background: var(--success-soft) !important;
+  border-color: var(--success-line) !important;
+  color: var(--success-text) !important;
+}
+
+.action-icon.is-danger {
+  color: var(--danger-text) !important;
+}
+
+.action-icon.is-danger:hover:not(:disabled) {
+  background: var(--danger-soft) !important;
+  border-color: var(--danger-line) !important;
+  color: var(--danger-text) !important;
+}
+
+.action-icon.is-add {
+  background: var(--surface-2) !important;
+  border-color: var(--accent-line) !important;
+  border-style: dashed !important;
+  color: var(--accent-text) !important;
+}
+
+.action-icon:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.action-icon:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  outline-offset: 2px;
+}
+
+.action-icons {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+}
+
+.action-icon.is-small {
+  border-radius: 7px !important;
+  height: 1.6rem !important;
+  width: 1.6rem !important;
+}
+
+.action-icon.is-small svg {
+  height: 0.85rem !important;
+  width: 0.85rem !important;
+}

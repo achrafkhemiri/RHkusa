@@ -10,6 +10,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
@@ -807,26 +808,19 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                         }}</span>
                       </td>
                       <td class="actions">
-                        <button
-                          class="secondary"
-                          type="button"
-                          (click)="selectEmployee(employee.id)"
-                        >
-                          Dossier
-                        </button>
-                        <button class="secondary" type="button" (click)="editEmployee(employee)">
-                          Modifier
-                        </button>
-                        @if (employee.status === 'ACTIVE') {
-                          <button
-                            class="danger"
-                            type="button"
-                            (click)="deactivateEmployee(employee)"
-                            [disabled]="saving()"
-                          >
-                            Désactiver
+                        <span class="action-icons">
+                          <button class="action-icon" type="button" (click)="selectEmployee(employee.id)" [attr.aria-label]="'Dossier de ' + employee.firstName + ' ' + employee.lastName" title="Dossier">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="11" r="2" /><path d="M6 16a3 3 0 0 1 6 0M15 10h3M15 14h2" /></svg>
                           </button>
-                        }
+                          <button class="action-icon" type="button" (click)="editEmployee(employee)" [attr.aria-label]="'Modifier ' + employee.firstName + ' ' + employee.lastName" title="Modifier">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
+                          </button>
+                          @if (employee.status === 'ACTIVE') {
+                            <button class="action-icon is-danger" type="button" (click)="deactivateEmployee(employee)" [disabled]="saving()" [attr.aria-label]="'Désactiver ' + employee.firstName + ' ' + employee.lastName" title="Désactiver">
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg>
+                            </button>
+                          }
+                        </span>
                       </td>
                     </tr>
                   }
@@ -1009,12 +1003,14 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                       <td>{{ contractStatusLabel(contract.status) }}</td>
                       @if (isManager()) {
                         <td class="actions">
-                          <button class="secondary" type="button" (click)="editContract(contract)">
-                            Modifier
-                          </button>
-                          <button class="danger" type="button" (click)="deleteContract(contract)">
-                            Supprimer
-                          </button>
+                          <span class="action-icons">
+                            <button class="action-icon" type="button" (click)="editContract(contract)" [attr.aria-label]="'Modifier le contrat ' + contract.reference" title="Modifier">
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
+                            </button>
+                            <button class="action-icon is-danger" type="button" (click)="deleteContract(contract)" [attr.aria-label]="'Supprimer le contrat ' + contract.reference" title="Supprimer">
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+                            </button>
+                          </span>
                         </td>
                       }
                     </tr>
@@ -1065,18 +1061,16 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     {{ displayDate(document.createdAt) }})</small
                   ></span
                 >
-                <button
-                  class="secondary"
-                  type="button"
-                  (click)="downloadDocument(document.id, document.originalName)"
-                >
-                  Télécharger
-                </button>
-                @if (isManager()) {
-                  <button class="danger" type="button" (click)="deleteDocument(document.id)">
-                    Supprimer
+                <span class="action-icons">
+                  <button class="action-icon" type="button" (click)="downloadDocument(document.id, document.originalName)" [attr.aria-label]="'Télécharger ' + document.originalName" title="Télécharger">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
                   </button>
-                }
+                  @if (isManager()) {
+                    <button class="action-icon is-danger" type="button" (click)="deleteDocument(document.id)" [attr.aria-label]="'Supprimer ' + document.originalName" title="Supprimer">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+                    </button>
+                  }
+                </span>
               </div>
             }
           }
@@ -1211,9 +1205,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
       font-size: 0.86rem;
     }
     .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.35rem;
+      white-space: nowrap;
     }
     .status {
       border-radius: 999px;
@@ -1537,6 +1529,8 @@ export class EmployeesComponent implements OnInit {
   @ViewChild('profileDialog') private profileDialog?: ElementRef<HTMLDialogElement>;
 
   private readonly api = inject(EmployeesApiService);
+
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -2436,10 +2430,20 @@ export class EmployeesComponent implements OnInit {
   }
 
   /** Remet le mot de passe par défaut : l'employé devra le changer à sa prochaine connexion. */
-  resetPassword(employee: EmployeeRecord): void {
+  async resetPassword(employee: EmployeeRecord): Promise<void> {
     const username = employee.user?.username;
     if (!username) return;
-    if (!window.confirm(`Réinitialiser le mot de passe de ${employee.firstName} ${employee.lastName} ?`)) return;
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Réinitialiser le mot de passe ?',
+      message: 'Le mot de passe par défaut est remis : l’employé devra le changer à sa prochaine connexion.',
+      details: [
+        { label: 'Employé', value: `${employee.firstName} ${employee.lastName}` },
+        { label: 'Nom d’utilisateur', value: username },
+      ],
+      confirmLabel: 'Réinitialiser',
+      tone: 'warning',
+    });
+    if (!confirmed) return;
     this.saving.set(true);
     this.api.resetPassword(employee.id).subscribe({
       next: ({ temporaryPassword }) => {
@@ -2548,10 +2552,17 @@ export class EmployeesComponent implements OnInit {
     });
   }
 
-  deactivateEmployee(employee: EmployeeRecord): void {
-    if (!window.confirm(`Désactiver la fiche de ${employee.firstName} ${employee.lastName} ?`)) {
-      return;
-    }
+  async deactivateEmployee(employee: EmployeeRecord): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Désactiver cette fiche ?',
+      details: [
+        { label: 'Employé', value: `${employee.firstName} ${employee.lastName}` },
+        { label: 'Matricule', value: employee.employeeNumber },
+      ],
+      confirmLabel: 'Désactiver',
+      tone: 'warning',
+    });
+    if (!confirmed) return;
     this.run(
       this.api.update(employee.id, { status: 'INACTIVE' }),
       'La fiche employé n’a pas pu être désactivée.',
@@ -2562,12 +2573,18 @@ export class EmployeesComponent implements OnInit {
     );
   }
 
-  deleteEmployee(): void {
+  async deleteEmployee(): Promise<void> {
     const employee = this.selectedEmployee();
     if (!employee || !this.editingEmployeeId()) return;
-    if (!window.confirm(`Supprimer définitivement la fiche ${employee.employeeNumber} ?`)) {
-      return;
-    }
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer définitivement cette fiche ?',
+      message: 'Cette action est irréversible. Si la fiche a un historique, désactivez-la plutôt.',
+      details: [
+        { label: 'Employé', value: `${employee.firstName} ${employee.lastName}` },
+        { label: 'Matricule', value: employee.employeeNumber },
+      ],
+    });
+    if (!confirmed) return;
     this.run(
       this.api.delete(employee.id),
       'Cette fiche contient des éléments liés; désactivez-la plutôt que de la supprimer.',
@@ -2637,9 +2654,17 @@ export class EmployeesComponent implements OnInit {
     });
   }
 
-  deleteContract(contract: EmploymentContract): void {
+  async deleteContract(contract: EmploymentContract): Promise<void> {
     const employee = this.selectedEmployee();
-    if (!employee || !window.confirm(`Supprimer le contrat ${contract.reference} ?`)) return;
+    if (!employee) return;
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer ce contrat ?',
+      details: [
+        { label: 'Contrat', value: contract.reference },
+        { label: 'Employé', value: `${employee.firstName} ${employee.lastName}` },
+      ],
+    });
+    if (!confirmed) return;
     this.run(
       this.api.deleteContract(employee.id, contract.id),
       'Le contrat n’a pas pu être supprimé.',
@@ -2687,9 +2712,15 @@ export class EmployeesComponent implements OnInit {
     });
   }
 
-  deleteDocument(documentId: string): void {
+  async deleteDocument(documentId: string): Promise<void> {
     const employee = this.selectedEmployee();
-    if (!employee || !window.confirm('Supprimer ce document du dossier ?')) return;
+    if (!employee) return;
+    const document = employee.documents?.find((item) => item.id === documentId);
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer ce document du dossier ?',
+      details: document ? [{ label: 'Document', value: document.originalName }] : undefined,
+    });
+    if (!confirmed) return;
     this.run(
       this.api.deleteDocument(employee.id, documentId),
       'Le document n’a pas pu être supprimé.',

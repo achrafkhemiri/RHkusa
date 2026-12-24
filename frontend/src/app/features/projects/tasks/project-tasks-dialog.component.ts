@@ -1,4 +1,5 @@
 import { DatePipe } from '@angular/common';
+import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { Component, ElementRef, inject, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { apiErrorMessage } from '../../../core/http-error';
@@ -135,8 +136,8 @@ function emptyTaskForm(): TaskForm {
                         </select>
                       }
                       @if (data.canEdit) {
-                        <button class="link-button" type="button" (click)="edit(task)">Modifier</button>
-                        <button class="link-button danger" type="button" (click)="remove(task)">Supprimer</button>
+                        <button class="action-icon" type="button" (click)="edit(task)" [attr.aria-label]="'Modifier ' + task.title" title="Modifier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg></button>
+                        <button class="action-icon is-danger" type="button" (click)="remove(task)" [attr.aria-label]="'Supprimer ' + task.title" title="Supprimer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg></button>
                       }
                     </div>
                   </article>
@@ -153,6 +154,7 @@ function emptyTaskForm(): TaskForm {
 })
 export class ProjectTasksDialogComponent {
   private readonly api = inject(ProjectsApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 
   /** Émis à la fermeture si des tâches ont changé (pour rafraîchir la page). */
@@ -280,8 +282,12 @@ export class ProjectTasksDialogComponent {
     });
   }
 
-  remove(task: ProjectTask): void {
-    if (!confirm(`Supprimer la tâche « ${task.title} » ?`)) return;
+  async remove(task: ProjectTask): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer cette tâche ?',
+      details: [{ label: 'Tâche', value: task.title }],
+    });
+    if (!confirmed) return;
     this.api.deleteTask(task.id).subscribe({
       next: () => {
         this.dirty = true;

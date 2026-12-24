@@ -62,7 +62,7 @@
                 <small class="event-audience">Pour : {{ event.audienceLabel || 'Tout le personnel' }}</small>
               </div>
               @if (canManage()) {
-                <button class="button button-secondary small" type="button" (click)="editEvent(event)">Modifier</button>
+                <button class="action-icon" type="button" (click)="editEvent(event)" [attr.aria-label]="'Modifier ' + event.title" title="Modifier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg></button>
               }
             </li>
           }

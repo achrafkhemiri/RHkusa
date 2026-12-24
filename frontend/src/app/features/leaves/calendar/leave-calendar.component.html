@@ -91,7 +91,7 @@
               <span>{{ item.title }}</span>
             </div>
             @if (editable() && item.event) {
-              <button class="button button-secondary small" type="button" (click)="editFromDay(item)">Modifier</button>
+              <button class="action-icon" type="button" (click)="editFromDay(item)" [attr.aria-label]="'Modifier ' + item.label" title="Modifier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg></button>
             }
           </li>
         }

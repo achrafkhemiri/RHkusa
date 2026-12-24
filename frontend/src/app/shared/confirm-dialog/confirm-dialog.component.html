@@ -1,0 +1,45 @@
+<dialog #dialog class="app-dialog confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message" (close)="onClose()" (click)="onBackdropClick($event)">
+  @if (service.current(); as request) {
+    <form [class]="'dialog-card confirm-card tone-' + (request.tone ?? 'danger')" (ngSubmit)="confirm()">
+      <div class="confirm-icon" aria-hidden="true">
+        @switch (request.tone ?? 'danger') {
+          @case ('primary') {
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="m8 12.5 3 3 5-6" /></svg>
+          }
+          @case ('warning') {
+            <svg viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>
+          }
+          @default {
+            <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+          }
+        }
+      </div>
+      <h2 id="confirm-title">{{ request.title }}</h2>
+      @if (request.message) {
+        <p id="confirm-message" class="confirm-message">{{ request.message }}</p>
+      }
+
+      @if (request.details?.length) {
+        <dl class="confirm-details">
+          @for (detail of request.details; track detail.label) {
+            <div><dt>{{ detail.label }}</dt><dd>{{ detail.value }}</dd></div>
+          }
+        </dl>
+      }
+
+      @if (request.input; as input) {
+        <label class="field">
+          <span>{{ input.inputLabel }} @if (!input.required) { <small>(facultatif)</small> }</span>
+          <textarea #field name="confirm-text" rows="3" [attr.maxlength]="input.maxLength ?? 500" [(ngModel)]="text" [placeholder]="input.placeholder ?? ''" [required]="!!input.required"></textarea>
+        </label>
+      }
+
+      <footer class="dialog-footer">
+        <button class="button button-secondary confirm-cancel" type="button" (click)="cancel()">{{ request.cancelLabel ?? 'Annuler' }}</button>
+        <button class="button" [class.button-danger]="(request.tone ?? 'danger') === 'danger'" [class.button-primary]="(request.tone ?? 'danger') !== 'danger'" type="submit" [disabled]="blocked">
+          {{ request.confirmLabel ?? 'Supprimer' }}
+        </button>
+      </footer>
+    </form>
+  }
+</dialog>

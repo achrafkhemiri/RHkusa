@@ -1,4 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
+import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { CertificatesApiService } from '../../../core/certificates/certificates-api.service';
@@ -338,6 +339,7 @@ const ORDER = WORKFLOW_ROLES.map((item) => item.role);
 })
 export class WorkflowsComponent implements OnInit {
   private readonly api = inject(ConfigurationApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly leavesApi = inject(LeavesApiService);
   private readonly certificatesApi = inject(CertificatesApiService);
 
@@ -481,19 +483,30 @@ export class WorkflowsComponent implements OnInit {
       });
   }
 
-  reset(chain: WorkflowChain): void {
-    if (!confirm('Rétablir le workflow par défaut (validation par les RH uniquement) ?')) return;
+  async reset(chain: WorkflowChain): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Rétablir le workflow par défaut ?',
+      message: 'Les demandes seront validées par les RH uniquement.',
+      confirmLabel: 'Rétablir',
+      tone: 'warning',
+    });
+    if (!confirmed) return;
     this.callReset(chain, 'Workflow global rétabli par défaut.');
   }
 
-  removeOverride(chain: WorkflowChain): void {
+  async removeOverride(chain: WorkflowChain): Promise<void> {
     const name = this.subTypeName(chain.subTypeCode);
     if (this.isUnsaved(chain)) {
       this.forget(chain);
       this.expanded.set(null);
       return;
     }
-    if (!confirm(`Supprimer le workflow propre à « ${name} » ? Ce type suivra le workflow global.`)) return;
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer ce workflow ?',
+      message: 'Ce type suivra de nouveau le workflow global.',
+      details: [{ label: 'Type', value: name }],
+    });
+    if (!confirmed) return;
     this.callReset(chain, `Workflow « ${name} » supprimé.`);
   }
 

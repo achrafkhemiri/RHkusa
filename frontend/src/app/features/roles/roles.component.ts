@@ -1,4 +1,5 @@
 import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ManagedRole, PermissionSummary, RolesApiService } from '../../core/roles/roles-api.service';
 import { AuthService } from '../../core/auth/auth.service';
@@ -17,6 +18,7 @@ export class RolesComponent implements OnInit {
   /** Pagination du tableau (rôles). */
   readonly rolesPager = pager(() => this.filteredRoles());
   private readonly api = inject(RolesApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   readonly auth = inject(AuthService);
 
   @ViewChild('createDialog') private createDialog?: ElementRef<HTMLDialogElement>;
@@ -275,9 +277,14 @@ export class RolesComponent implements OnInit {
       : `Supprimer le rôle ${role.name}`;
   }
 
-  deleteRole(role: ManagedRole): void {
+  async deleteRole(role: ManagedRole): Promise<void> {
     if (this.saving() || role.isSystem || (role.userCount ?? 0) > 0) return;
-    if (!confirm(`Supprimer définitivement le rôle « ${role.name} » ?`)) return;
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer définitivement ce rôle ?',
+      message: 'Cette action est irréversible.',
+      details: [{ label: 'Rôle', value: role.name }],
+    });
+    if (!confirmed) return;
 
     this.saving.set(true);
     this.error.set('');

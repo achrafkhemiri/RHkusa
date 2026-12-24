@@ -1,4 +1,5 @@
 import { Component, ElementRef, OnInit, ViewChild, inject, signal, computed } from '@angular/core';
+import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { forkJoin, Observable, of } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
@@ -62,6 +63,7 @@ const previewValues: Record<string, string> = {
 })
 export class CertificatesComponent implements OnInit {
   private readonly api = inject(CertificatesApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly employeesApi = inject(EmployeesApiService);
   @ViewChild('templateDialog') private templateDialog?: ElementRef<HTMLDialogElement>;
   readonly auth = inject(AuthService);
@@ -270,9 +272,15 @@ export class CertificatesComponent implements OnInit {
     );
   }
 
-  deleteTemplate(): void {
+  async deleteTemplate(): Promise<void> {
     const id = this.editingTemplateId();
-    if (!id || !window.confirm('Supprimer définitivement ce modèle ?')) return;
+    if (!id) return;
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer ce modèle ?',
+      message: 'Le modèle sera supprimé définitivement.',
+      details: [{ label: 'Modèle', value: this.templateForm.controls.name.value }],
+    });
+    if (!confirmed) return;
     this.run(this.api.deleteTemplate(id), 'Le modèle n’a pas pu être supprimé.', () => {
       this.newTemplate();
       this.closeTemplateDialog();

@@ -1,4 +1,5 @@
 import { DatePipe } from '@angular/common';
+import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { Component, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Observable, forkJoin } from 'rxjs';
@@ -284,6 +285,7 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
 })
 export class WorkSchedulesComponent implements OnInit {
   private readonly api = inject(ConfigurationApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('scheduleDialog');
 
   readonly weekDays = WEEK_DAYS;
@@ -441,8 +443,12 @@ export class WorkSchedulesComponent implements OnInit {
     );
   }
 
-  remove(schedule: WorkSchedule): void {
-    if (!window.confirm(`Supprimer l’horaire « ${schedule.name} » ?`)) return;
+  async remove(schedule: WorkSchedule): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer cet horaire ?',
+      details: [{ label: 'Horaire', value: schedule.name }],
+    });
+    if (!confirmed) return;
     this.run(this.api.deleteSchedule(schedule.id), `« ${schedule.name} » a été supprimé.`);
   }
 

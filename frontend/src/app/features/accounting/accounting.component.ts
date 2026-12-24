@@ -1,4 +1,5 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { forkJoin, Observable } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
@@ -128,24 +129,20 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     <td>{{ account.isActive ? 'Actif' : 'Inactif' }}</td>
                     @if (isManager()) {
                       <td>
-                        @if (editingAccountId() !== account.id) {
-                          <button
-                            class="secondary"
-                            type="button"
-                            (click)="beginAccountEdit(account)"
-                            [disabled]="saving()"
-                          >
-                            Modifier
+                        <div class="action-icons">
+                          @if (editingAccountId() !== account.id) {
+                            <button class="action-icon" type="button" (click)="beginAccountEdit(account)" [disabled]="saving()" [attr.aria-label]="'Modifier ' + account.name" title="Modifier">
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
+                            </button>
+                          }
+                          <button class="action-icon" [class.is-success]="!account.isActive" type="button" (click)="toggleAccount(account)" [disabled]="saving()" [attr.aria-label]="(account.isActive ? 'Désactiver ' : 'Réactiver ') + account.name" [title]="account.isActive ? 'Désactiver' : 'Réactiver'">
+                            @if (account.isActive) {
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg>
+                            } @else {
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m10 8.5 5 3.5-5 3.5z" /></svg>
+                            }
                           </button>
-                        }
-                        <button
-                          class="secondary"
-                          type="button"
-                          (click)="toggleAccount(account)"
-                          [disabled]="saving()"
-                        >
-                          {{ account.isActive ? 'Désactiver' : 'Réactiver' }}
-                        </button>
+                        </div>
                       </td>
                     }
                   </tr>
@@ -206,24 +203,20 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                 }
                 <span class="helper-text">{{ journal.isActive ? 'Actif' : 'Inactif' }}</span>
                 @if (isManager()) {
-                  @if (editingJournalId() !== journal.id) {
-                    <button
-                      class="secondary"
-                      type="button"
-                      (click)="beginJournalEdit(journal)"
-                      [disabled]="saving()"
-                    >
-                      Modifier
+                  <span class="action-icons">
+                    @if (editingJournalId() !== journal.id) {
+                      <button class="action-icon" type="button" (click)="beginJournalEdit(journal)" [disabled]="saving()" [attr.aria-label]="'Modifier ' + journal.name" title="Modifier">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
+                      </button>
+                    }
+                    <button class="action-icon" [class.is-success]="!journal.isActive" type="button" (click)="toggleJournal(journal)" [disabled]="saving()" [attr.aria-label]="(journal.isActive ? 'Désactiver ' : 'Réactiver ') + journal.name" [title]="journal.isActive ? 'Désactiver' : 'Réactiver'">
+                      @if (journal.isActive) {
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg>
+                      } @else {
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m10 8.5 5 3.5-5 3.5z" /></svg>
+                      }
                     </button>
-                  }
-                  <button
-                    class="secondary"
-                    type="button"
-                    (click)="toggleJournal(journal)"
-                    [disabled]="saving()"
-                  >
-                    {{ journal.isActive ? 'Désactiver' : 'Réactiver' }}
-                  </button>
+                  </span>
                 }
               </div>
             }
@@ -389,17 +382,14 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     @if (isManager()) {
                       <td class="actions">
                         @if (entry.status === 'DRAFT') {
-                          <button type="button" (click)="postEntry(entry)" [disabled]="saving()">
-                            Valider
-                          </button>
-                          <button
-                            class="danger"
-                            type="button"
-                            (click)="deleteEntry(entry)"
-                            [disabled]="saving()"
-                          >
-                            Supprimer
-                          </button>
+                          <span class="action-icons">
+                            <button class="action-icon is-success" type="button" (click)="postEntry(entry)" [disabled]="saving()" aria-label="Valider l’écriture" title="Valider">
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12.5 3 3 5-6" /></svg>
+                            </button>
+                            <button class="action-icon is-danger" type="button" (click)="deleteEntry(entry)" [disabled]="saving()" aria-label="Supprimer l’écriture" title="Supprimer">
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+                            </button>
+                          </span>
                         } @else {
                           <small>{{ entry.postedBy?.email ?? '' }}</small>
                         }
@@ -591,8 +581,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
       font-size: 0.86rem;
     }
     .actions {
-      display: flex;
-      gap: 0.35rem;
+      white-space: nowrap;
     }
     details summary {
       cursor: pointer;
@@ -635,6 +624,7 @@ export class AccountingComponent implements OnInit {
   /** Pagination du tableau (mouvements). */
   readonly movementsPager = pager(() => this.movements());
   private readonly api = inject(AccountingApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   readonly auth = inject(AuthService);
   readonly isManager = () => this.auth.hasPermission('accounting.manage');
 
@@ -992,16 +982,28 @@ export class AccountingComponent implements OnInit {
     );
   }
 
-  postEntry(entry: JournalEntry): void {
-    if (!window.confirm(`Valider l’écriture ${entry.reference} ?`)) return;
+  async postEntry(entry: JournalEntry): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Valider cette écriture ?',
+      message: 'Une fois validée, l’écriture ne pourra plus être supprimée.',
+      details: [{ label: 'Référence', value: entry.reference }],
+      confirmLabel: 'Valider',
+      tone: 'warning',
+    });
+    if (!confirmed) return;
     this.run(this.api.postEntry(entry.id), 'L’écriture n’a pas pu être validée.', () => {
       this.success.set(`L’écriture ${entry.reference} a été validée.`);
       this.load();
     });
   }
 
-  deleteEntry(entry: JournalEntry): void {
-    if (!window.confirm(`Supprimer le brouillon ${entry.reference} ?`)) return;
+  async deleteEntry(entry: JournalEntry): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer ce brouillon ?',
+      message: 'Cette action est définitive.',
+      details: [{ label: 'Référence', value: entry.reference }],
+    });
+    if (!confirmed) return;
     this.run(
       this.api.deleteDraftEntry(entry.id),
       'Seules les écritures brouillon peuvent être supprimées.',

@@ -17,8 +17,10 @@
             @if (deadlineLabel(type); as deadline) { <span class="rule-badge deadline-badge">{{ deadline }}</span> }
           </button>
           <div class="type-actions">
-            <button type="button" (click)="setActive(type, !type.isActive)" [disabled]="saving()">{{ type.isActive ? 'Désactiver' : 'Réactiver' }}</button>
-            <button type="button" class="danger" (click)="remove(type)" [disabled]="saving()">Supprimer</button>
+            <button class="action-icon" [class.is-success]="!type.isActive" type="button" (click)="setActive(type, !type.isActive)" [disabled]="saving()" [attr.aria-label]="(type.isActive ? 'Désactiver ' : 'Réactiver ') + type.name" [title]="type.isActive ? 'Désactiver' : 'Réactiver'">
+              @if (type.isActive) { <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg> } @else { <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m10 8.5 5 3.5-5 3.5z" /></svg> }
+            </button>
+            <button class="action-icon is-danger" type="button" (click)="remove(type)" [disabled]="saving()" [attr.aria-label]="'Supprimer ' + type.name" title="Supprimer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg></button>
           </div>
         </article>
       } @empty {

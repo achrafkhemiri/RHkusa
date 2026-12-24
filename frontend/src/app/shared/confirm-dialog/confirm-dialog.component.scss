@@ -1,0 +1,99 @@
+.confirm-dialog {
+  max-width: min(460px, calc(100vw - 2rem));
+}
+
+.confirm-card {
+  display: grid;
+  gap: 0.85rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+.confirm-icon {
+  align-items: center;
+  background: var(--danger-soft);
+  border-radius: 999px;
+  color: var(--danger-text);
+  display: flex;
+  height: 3rem;
+  justify-content: center;
+  width: 3rem;
+}
+
+.tone-warning .confirm-icon {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+
+.tone-primary .confirm-icon {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.confirm-icon svg {
+  fill: none;
+  height: 1.5rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  width: 1.5rem;
+}
+
+.confirm-card h2 {
+  color: var(--text);
+  font-size: 1.12rem;
+  font-weight: 720;
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+
+.confirm-message {
+  color: var(--text-2);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  margin: -0.35rem 0 0;
+}
+
+.confirm-details {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+}
+
+.confirm-details div {
+  align-items: baseline;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.confirm-details dt {
+  color: var(--text-3);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.confirm-details dd {
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.field small {
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.confirm-card .dialog-footer {
+  margin: 0.2rem 0 0;
+}

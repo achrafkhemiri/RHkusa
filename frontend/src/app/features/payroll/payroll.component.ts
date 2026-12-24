@@ -1,4 +1,5 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { forkJoin, Observable } from 'rxjs';
 import {
@@ -224,22 +225,13 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                       </td>
                       <td class="actions">
                         @if (period.status === 'CALCULATED') {
-                          <button
-                            class="secondary"
-                            type="button"
-                            (click)="toggleItemForm(entry.id)"
-                          >
-                            Ajustements
+                          <button class="action-icon" type="button" (click)="toggleItemForm(entry.id)" aria-label="Primes et retenues de cet employé" title="Ajustements">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4" /></svg>
                           </button>
                         }
                         @if (period.status === 'VALIDATED') {
-                          <button
-                            class="secondary"
-                            type="button"
-                            (click)="downloadPayslip(entry.id)"
-                            [disabled]="saving()"
-                          >
-                            Bulletin PDF
+                          <button class="action-icon" type="button" (click)="downloadPayslip(entry.id)" [disabled]="saving()" aria-label="Télécharger le bulletin PDF" title="Bulletin PDF">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9.5 14.5 12 17l2.5-2.5" /></svg>
                           </button>
                         }
                       </td>
@@ -253,13 +245,8 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                               {{ item.type === 'EARNING' ? 'Prime' : 'Retenue' }} ·
                               {{ item.label }} · {{ formatMoney(item.amount) }}
                               @if (period.status === 'CALCULATED') {
-                                <button
-                                  class="text-button"
-                                  type="button"
-                                  (click)="deleteItem(entry.id, item.id)"
-                                  [disabled]="saving()"
-                                >
-                                  Supprimer
+                                <button class="action-icon is-small is-danger" type="button" (click)="deleteItem(entry.id, item.id)" [disabled]="saving()" [attr.aria-label]="'Supprimer ' + item.label" title="Supprimer">
+                                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
                                 </button>
                               }
                             </span>
@@ -454,8 +441,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
       font-size: 0.88rem;
     }
     .actions {
-      display: flex;
-      gap: 0.35rem;
+      white-space: nowrap;
     }
     .line-row td {
       background: var(--surface-2);
@@ -508,6 +494,7 @@ export class PayrollComponent implements OnInit {
   /** Pagination du tableau (salaires). */
   readonly salaryPager = pager(() => this.salarySettings());
   private readonly api = inject(PayrollApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
 
   readonly employees = signal<PayrollEmployee[]>([]);
   readonly salarySettings = signal<SalarySetting[]>([]);
@@ -669,10 +656,14 @@ export class PayrollComponent implements OnInit {
     );
   }
 
-  validatePeriod(period: PayrollPeriod): void {
-    if (!window.confirm('Valider cette période ? Les montants ne pourront plus être modifiés.')) {
-      return;
-    }
+  async validatePeriod(period: PayrollPeriod): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Valider cette période de paie ?',
+      message: 'Les montants ne pourront plus être modifiés.',
+      confirmLabel: 'Valider',
+      tone: 'warning',
+    });
+    if (!confirmed) return;
     this.run(
       this.api.validatePeriod(period.id),
       'La période n’a pas pu être validée.',
@@ -712,8 +703,9 @@ export class PayrollComponent implements OnInit {
     );
   }
 
-  deleteItem(entryId: string, itemId: string): void {
-    if (!window.confirm('Supprimer cet ajustement ?')) return;
+  async deleteItem(entryId: string, itemId: string): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({ title: 'Supprimer cet ajustement ?' });
+    if (!confirmed) return;
     this.run(
       this.api.deleteItem(entryId, itemId),
       'L’ajustement n’a pas pu être supprimé.',

@@ -176,20 +176,19 @@
               <td class="actions-col">
                 <div class="row-actions">
                   @if (hasAccess(request) && scope() === 'mine') {
-                    <button class="button button-primary small access-button" type="button" (click)="openDetails(request)">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5" /></svg>
-                      Mes accès
+                    <button class="action-icon is-success" type="button" (click)="openDetails(request)" aria-label="Mes accès à la formation" title="Mes accès">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m10.8 12.2 9.2-9.2M16 7l3 3M14 9l2 2" /></svg>
                     </button>
                   } @else {
-                    <button class="button button-secondary small" type="button" (click)="openDetails(request)">Détails</button>
+                    <button class="action-icon" type="button" (click)="openDetails(request)" aria-label="Détails de la demande" title="Détails"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg></button>
                   }
                   @if (scope() === 'pending' && request.canDecide) {
-                    <button class="button button-primary small" type="button" (click)="openDecision(request, 'APPROVE')">Approuver</button>
-                    <button class="button button-secondary small" type="button" (click)="openDecision(request, 'REJECT')">Refuser</button>
+                    <button class="action-icon is-success" type="button" (click)="openDecision(request, 'APPROVE')" aria-label="Approuver la demande" title="Approuver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></button>
+                    <button class="action-icon is-danger" type="button" (click)="openDecision(request, 'REJECT')" aria-label="Refuser la demande" title="Refuser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
                   } @else if (scope() === 'pending') {
                     <span class="muted">En attente : {{ request.currentStepLabel }}</span>
                   } @else if (request.status === 'PENDING') {
-                    <button class="button button-secondary small" type="button" (click)="cancel(request)">Annuler</button>
+                    <button class="action-icon is-danger" type="button" (click)="cancel(request)" aria-label="Annuler la demande" title="Annuler la demande"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></svg></button>
                   }
                 </div>
               </td>

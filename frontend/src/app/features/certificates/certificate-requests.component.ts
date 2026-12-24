@@ -1,4 +1,5 @@
 import { DatePipe } from '@angular/common';
+import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { Component, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -122,8 +123,8 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     <td>{{ request.reason || '—' }}</td>
                     <td>{{ request.createdAt | date: 'dd/MM/yyyy' }}</td>
                     <td><div class="actions">
-                      <button class="button button-primary small" type="button" [disabled]="saving()" (click)="decide(request, 'APPROVE')">Approuver</button>
-                      <button class="button button-secondary small" type="button" [disabled]="saving()" (click)="decide(request, 'REJECT')">Refuser</button>
+                      <button class="action-icon is-success" type="button" [disabled]="saving()" (click)="decide(request, 'APPROVE')" [attr.aria-label]="'Approuver la demande de ' + employeeName(request)" title="Approuver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></button>
+                      <button class="action-icon is-danger" type="button" [disabled]="saving()" (click)="decide(request, 'REJECT')" [attr.aria-label]="'Refuser la demande de ' + employeeName(request)" title="Refuser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
                     </div></td>
                   </tr>
                 }
@@ -163,10 +164,10 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     </td>
                     <td><div class="actions">
                       @if (request.canDecide) {
-                        <button class="button button-primary small" type="button" [disabled]="saving()" (click)="decide(request, 'APPROVE')">Approuver</button>
-                        <button class="button button-secondary small" type="button" [disabled]="saving()" (click)="decide(request, 'REJECT')">Refuser</button>
+                        <button class="action-icon is-success" type="button" [disabled]="saving()" (click)="decide(request, 'APPROVE')" [attr.aria-label]="'Approuver la demande de ' + employeeName(request)" title="Approuver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></button>
+                        <button class="action-icon is-danger" type="button" [disabled]="saving()" (click)="decide(request, 'REJECT')" [attr.aria-label]="'Refuser la demande de ' + employeeName(request)" title="Refuser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
                       } @else if (request.status === 'APPROVED') {
-                        <button class="button button-secondary small" type="button" (click)="download(request)">Télécharger</button>
+                        <button class="action-icon" type="button" (click)="download(request)" [attr.aria-label]="'Télécharger ' + request.template.name" title="Télécharger le PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg></button>
                       }
                     </div></td>
                   </tr>
@@ -202,9 +203,9 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     </td>
                     <td><div class="actions">
                       @if (request.status === 'APPROVED') {
-                        <button class="button button-primary small" type="button" (click)="download(request)">Télécharger le PDF</button>
+                        <button class="action-icon" type="button" (click)="download(request)" [attr.aria-label]="'Télécharger ' + request.template.name" title="Télécharger le PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg></button>
                       } @else if (request.status === 'PENDING') {
-                        <button class="button button-secondary small" type="button" [disabled]="saving()" (click)="cancel(request)">Annuler</button>
+                        <button class="action-icon is-danger" type="button" [disabled]="saving()" (click)="cancel(request)" [attr.aria-label]="'Annuler la demande ' + request.template.name" title="Annuler la demande"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></svg></button>
                       }
                     </div></td>
                   </tr>
@@ -299,6 +300,7 @@ export class CertificateRequestsComponent implements OnInit {
   /** Pagination du tableau (demandes). */
   readonly minePager = pager(() => this.mine());
   private readonly api = inject(CertificatesApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('requestDialog');
@@ -425,10 +427,19 @@ export class CertificateRequestsComponent implements OnInit {
     });
   }
 
-  decide(request: CertificateRequest, decision: 'APPROVE' | 'REJECT'): void {
+  async decide(request: CertificateRequest, decision: 'APPROVE' | 'REJECT'): Promise<void> {
     let note: string | undefined;
     if (decision === 'REJECT') {
-      const answer = window.prompt('Motif du refus (facultatif) :', '');
+      const answer = await this.confirmDialog.ask({
+        title: 'Refuser cette demande ?',
+        details: [
+          { label: 'Employé', value: this.employeeName(request) },
+          { label: 'Attestation', value: request.template.name },
+        ],
+        inputLabel: 'Motif du refus',
+        placeholder: 'ex. Informations manquantes…',
+        confirmLabel: 'Refuser',
+      });
       if (answer === null) return;
       note = answer.trim() || undefined;
     }
@@ -452,8 +463,15 @@ export class CertificateRequestsComponent implements OnInit {
     });
   }
 
-  cancel(request: CertificateRequest): void {
-    if (!window.confirm(`Annuler votre demande « ${request.template.name} » ?`)) return;
+  async cancel(request: CertificateRequest): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Annuler cette demande ?',
+      message: 'Pour obtenir cette attestation, il faudra faire une nouvelle demande.',
+      details: [{ label: 'Attestation', value: request.template.name }],
+      confirmLabel: 'Annuler la demande',
+      cancelLabel: 'Garder ma demande',
+    });
+    if (!confirmed) return;
     this.saving.set(true);
     this.api.cancelRequest(request.id).subscribe({
       next: () => {

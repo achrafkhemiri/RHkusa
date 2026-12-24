@@ -1,4 +1,5 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Observable, map } from 'rxjs';
@@ -24,6 +25,7 @@ import { accrualRuleLabel, deadlineLabel, formatDays, fullYearDays, MONTH_NAMES 
 })
 export class LeaveTypeSettingsComponent {
   private readonly api = inject(LeavesApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
 
   readonly types = input<LeaveType[]>([]);
   /** Émis après chaque modification pour recharger la page. */
@@ -207,8 +209,12 @@ export class LeaveTypeSettingsComponent {
     this.run(this.api.updateType(type.id, { isActive }), `« ${type.name} » est ${isActive ? 'réactivé' : 'désactivé'}.`);
   }
 
-  remove(type: LeaveType): void {
-    if (!window.confirm(`Supprimer le type de congé « ${type.name} » ?`)) return;
+  async remove(type: LeaveType): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer ce type de congé ?',
+      details: [{ label: 'Type', value: type.name }],
+    });
+    if (!confirmed) return;
     this.run(this.api.deleteType(type.id), `« ${type.name} » a été supprimé.`, () => {
       if (this.editing()?.id === type.id) this.startCreate();
     });

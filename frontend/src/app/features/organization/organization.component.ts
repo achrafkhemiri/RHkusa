@@ -1,4 +1,5 @@
 import { NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
+import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import {
   Component,
   ElementRef,
@@ -74,6 +75,7 @@ export interface CompanyCard {
 })
 export class OrganizationComponent implements OnInit, OnDestroy {
   private readonly api = inject(OrganizationApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   readonly auth = inject(AuthService);
   @ViewChild('entityDialog') private entityDialog?: ElementRef<HTMLDialogElement>;
@@ -605,29 +607,30 @@ export class OrganizationComponent implements OnInit, OnDestroy {
   // ─── Suppression ────────────────────────────────────────────────────────────
 
   deleteCompany(company: Company): void {
-    this.deleteEntity(
-      `Supprimer l’entreprise « ${company.name} » ?`,
-      this.api.deleteCompany(company.id),
-    );
+    void this.deleteEntity('Supprimer cette entreprise ?', 'Entreprise', company.name, this.api.deleteCompany(company.id));
   }
 
   deleteBranch(branch: Branch): void {
-    this.deleteEntity(`Supprimer la branche « ${branch.name} » ?`, this.api.deleteBranch(branch.id));
+    void this.deleteEntity('Supprimer cette branche ?', 'Branche', branch.name, this.api.deleteBranch(branch.id));
   }
 
   deleteDepartment(department: Department): void {
-    this.deleteEntity(
-      `Supprimer le département « ${department.name} » ?`,
+    void this.deleteEntity(
+      'Supprimer ce département ?',
+      'Département',
+      department.name,
       this.api.deleteDepartment(department.id),
     );
   }
 
   deleteTeam(team: Team): void {
-    this.deleteEntity(`Supprimer l’équipe « ${team.name} » ?`, this.api.deleteTeam(team.id));
+    void this.deleteEntity('Supprimer cette équipe ?', 'Équipe', team.name, this.api.deleteTeam(team.id));
   }
 
-  private deleteEntity(confirmation: string, request: Observable<unknown>): void {
-    if (this.saving() || !window.confirm(confirmation)) return;
+  private async deleteEntity(title: string, kind: string, name: string, request: Observable<unknown>): Promise<void> {
+    if (this.saving()) return;
+    const confirmed = await this.confirmDialog.confirm({ title, details: [{ label: kind, value: name }] });
+    if (!confirmed || this.saving()) return;
     this.saving.set(true);
     this.error.set('');
     this.success.set('');

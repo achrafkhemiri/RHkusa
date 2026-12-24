@@ -169,8 +169,8 @@
               </div>
               @if (canManage()) {
                 <div class="node-actions">
-                  <button class="add-button" type="button" (click)="openCreate('branch', { companyId: company.id })">+ Branche</button>
-                  <button class="add-button" type="button" (click)="openCreate('department', { companyId: company.id, branchId: null })">+ Département</button>
+                  <button class="action-icon is-add" type="button" (click)="openCreate('branch', { companyId: company.id })" [attr.aria-label]="'Ajouter une branche à ' + company.name" title="Ajouter une branche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 21s-5-4.4-5-8.5a5 5 0 0 1 10 0c0 4.1-5 8.5-5 8.5Z" /><circle cx="10" cy="12.5" r="1.7" /><path d="M19 3v6M16 6h6" /></svg></button>
+                  <button class="action-icon is-add" type="button" (click)="openCreate('department', { companyId: company.id, branchId: null })" [attr.aria-label]="'Ajouter un département à ' + company.name" title="Ajouter un département"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="6" height="6" rx="1.5" /><rect x="3" y="14" width="6" height="6" rx="1.5" /><rect x="13" y="14" width="6" height="6" rx="1.5" /><path d="M16 3v7M12.5 6.5h7" /></svg></button>
                   <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'company', item: company, name: company.name }" />
                 </div>
               }
@@ -184,7 +184,7 @@
                     <div class="node-copy"><span class="node-kind">Branche</span><strong>{{ branch.name }}</strong>@if (branch.address) { <small>{{ branch.address }}</small> }</div>
                     @if (canManage()) {
                       <div class="node-actions">
-                        <button class="add-button" type="button" (click)="openCreate('department', { companyId: company.id, branchId: branch.id })">+ Département</button>
+                        <button class="action-icon is-add" type="button" (click)="openCreate('department', { companyId: company.id, branchId: branch.id })" [attr.aria-label]="'Ajouter un département à ' + branch.name" title="Ajouter un département"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="6" height="6" rx="1.5" /><rect x="3" y="14" width="6" height="6" rx="1.5" /><rect x="13" y="14" width="6" height="6" rx="1.5" /><path d="M16 3v7M12.5 6.5h7" /></svg></button>
                         <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'branch', item: branch, name: branch.name }" />
                       </div>
                     }
@@ -216,7 +216,7 @@
         <div class="node-copy"><span class="node-kind">Département</span><strong>{{ department.name }}</strong>@if (responsibleName(department.managerEmployeeId); as manager) { <small>Manager : {{ manager }}</small> }</div>
         @if (canManage()) {
           <div class="node-actions">
-            <button class="add-button" type="button" (click)="openCreate('team', { departmentId: department.id })">+ Équipe</button>
+            <button class="action-icon is-add" type="button" (click)="openCreate('team', { departmentId: department.id })" [attr.aria-label]="'Ajouter une équipe à ' + department.name" title="Ajouter une équipe"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" /><path d="M3 20v-1.2a4.2 4.2 0 0 1 4.2-4.2h3.6a4.2 4.2 0 0 1 4.2 4.2V20M19 8v6M16 11h6" /></svg></button>
             <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'department', item: department, name: department.name }" />
           </div>
         }

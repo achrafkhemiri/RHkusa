@@ -1,4 +1,5 @@
 import { Component, computed, ElementRef, inject, input, signal, viewChild } from '@angular/core';
+import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { FormsModule } from '@angular/forms';
 import { apiErrorMessage } from '../../../core/http-error';
 import {
@@ -39,6 +40,7 @@ interface EventDraft {
 })
 export class LeavePlanningDialogComponent {
   private readonly api = inject(LeavePlanningApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
   private readonly eventDialog = viewChild<ElementRef<HTMLDialogElement>>('eventDialog');
 
@@ -198,9 +200,14 @@ export class LeavePlanningDialogComponent {
     });
   }
 
-  deleteEvent(): void {
+  async deleteEvent(): Promise<void> {
     const id = this.draft.id;
-    if (!id || !window.confirm(`Supprimer l’événement « ${this.draft.title} » ?`)) return;
+    if (!id) return;
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer cet événement ?',
+      details: [{ label: 'Événement', value: this.draft.title }],
+    });
+    if (!confirmed) return;
     this.saving.set(true);
     this.api.deleteEvent(id).subscribe({
       next: () => {

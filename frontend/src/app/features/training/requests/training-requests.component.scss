@@ -159,20 +159,6 @@
   overflow: hidden;
 }
 
-.access-button {
-  white-space: nowrap;
-}
-
-.access-button svg {
-  fill: none;
-  height: 0.95rem;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 2;
-  width: 0.95rem;
-}
-
 // Suivi d'une formation hors catalogue approuvée
 .follow-pill.follow-IN_PROGRESS {
   background: var(--accent-soft);

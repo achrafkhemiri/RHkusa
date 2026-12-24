@@ -1,4 +1,5 @@
 import { DatePipe } from '@angular/common';
+import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { Component, ElementRef, OnInit, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Observable } from 'rxjs';
@@ -94,11 +95,13 @@ import { PaginatorComponent, pager } from '../../../shared/pagination';
                   <td><span class="chip" [class.chip-green]="holiday.isActive" [class.chip-grey]="!holiday.isActive">{{ holiday.isActive ? 'Actif' : 'Désactivé' }}</span></td>
                   <td class="actions-col">
                     <div class="row-actions">
-                      <button class="icon-button" type="button" (click)="openEdit(holiday)" [attr.aria-label]="'Modifier ' + holiday.name" title="Modifier">
+                      <button class="action-icon" type="button" (click)="openEdit(holiday)" [attr.aria-label]="'Modifier ' + holiday.name" title="Modifier">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
                       </button>
-                      <button class="button button-secondary" type="button" (click)="toggleHoliday(holiday)" [disabled]="saving()">{{ holiday.isActive ? 'Désactiver' : 'Activer' }}</button>
-                      <button class="icon-button danger" type="button" (click)="deleteHoliday(holiday)" [disabled]="saving()" [attr.aria-label]="'Supprimer ' + holiday.name" title="Supprimer">
+                      <button class="action-icon" [class.is-success]="!holiday.isActive" type="button" (click)="toggleHoliday(holiday)" [disabled]="saving()" [attr.aria-label]="(holiday.isActive ? 'Désactiver ' : 'Activer ') + holiday.name" [title]="holiday.isActive ? 'Désactiver' : 'Activer'">
+                            @if (holiday.isActive) { <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg> } @else { <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m10 8.5 5 3.5-5 3.5z" /></svg> }
+                          </button>
+                      <button class="action-icon is-danger" type="button" (click)="deleteHoliday(holiday)" [disabled]="saving()" [attr.aria-label]="'Supprimer ' + holiday.name" title="Supprimer">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16m-10 4v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
                       </button>
                     </div>
@@ -154,6 +157,7 @@ export class LeaveConfigComponent implements OnInit {
   /** Pagination du tableau (jours fériés). */
   readonly holidaysPager = pager(() => this.holidays());
   private readonly api = inject(ConfigurationApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly leavesApi = inject(LeavesApiService);
   private readonly holidayDialog = viewChild<ElementRef<HTMLDialogElement>>('holidayDialog');
 
@@ -245,8 +249,12 @@ export class LeaveConfigComponent implements OnInit {
     );
   }
 
-  deleteHoliday(holiday: PublicHoliday): void {
-    if (!window.confirm(`Supprimer le jour férié « ${holiday.name} » ?`)) return;
+  async deleteHoliday(holiday: PublicHoliday): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer ce jour férié ?',
+      details: [{ label: 'Jour férié', value: holiday.name }],
+    });
+    if (!confirmed) return;
     this.run(this.api.deleteHoliday(holiday.id), `« ${holiday.name} » a été supprimé.`);
   }
 

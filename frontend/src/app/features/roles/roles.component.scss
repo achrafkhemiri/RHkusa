@@ -89,6 +89,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .roles-table td { border-top: 1px solid var(--divider); font-size: .86rem; padding: .75rem .8rem; vertical-align: middle; }
 .roles-table tbody tr:hover { background: var(--surface); }
 .role-cell { align-items: center; display: flex; gap: .7rem; }
+.actions-col { text-align: right; width: 1%; }
 .row-actions { display: flex; gap: .5rem; justify-content: flex-end; }
 .button-small { font-size: .78rem; min-height: 2.2rem; padding: .4rem .85rem; }
 .table-scroll { overflow-x: auto; }
@@ -211,8 +212,4 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
   color: var(--text-4);
   font-size: 0.72rem;
   font-weight: 500;
-}
-
-.rename-button {
-  vertical-align: middle;
 }

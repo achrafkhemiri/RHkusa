@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { FormsModule } from '@angular/forms';
 import { apiErrorMessage } from '../../../core/http-error';
 import {
@@ -129,14 +130,16 @@ import { PaginatorComponent, pager } from '../../../shared/pagination';
                     <td class="actions-col">
                       <div class="row-actions">
                         @if (editingId() === item.id) {
-                          <button class="button button-primary" type="button" (click)="saveEdit(item)" [disabled]="saving()">Enregistrer</button>
-                          <button class="button button-secondary" type="button" (click)="editingId.set(null)">Annuler</button>
+                          <button class="action-icon is-success" type="button" (click)="saveEdit(item)" [disabled]="saving()" aria-label="Enregistrer le nouveau nom" title="Enregistrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></button>
+                          <button class="action-icon" type="button" (click)="editingId.set(null)" aria-label="Annuler la modification" title="Annuler"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" /></svg></button>
                         } @else {
-                          <button class="icon-button" type="button" (click)="startEdit(item)" [attr.aria-label]="'Renommer ' + item.label" title="Renommer">
+                          <button class="action-icon" type="button" (click)="startEdit(item)" [attr.aria-label]="'Renommer ' + item.label" title="Renommer">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
                           </button>
-                          <button class="button button-secondary" type="button" (click)="toggleActive(item)" [disabled]="saving()">{{ item.isActive ? 'Désactiver' : 'Activer' }}</button>
-                          <button class="icon-button danger" type="button" (click)="remove(item)" [disabled]="saving() || item._count.employees > 0" [attr.aria-label]="'Supprimer ' + item.label" [title]="item._count.employees > 0 ? 'Utilisée : désactivez-la plutôt' : 'Supprimer'">
+                          <button class="action-icon" [class.is-success]="!item.isActive" type="button" (click)="toggleActive(item)" [disabled]="saving()" [attr.aria-label]="(item.isActive ? 'Désactiver ' : 'Activer ') + item.label" [title]="item.isActive ? 'Désactiver' : 'Activer'">
+                            @if (item.isActive) { <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg> } @else { <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m10 8.5 5 3.5-5 3.5z" /></svg> }
+                          </button>
+                          <button class="action-icon is-danger" type="button" (click)="remove(item)" [disabled]="saving() || item._count.employees > 0" [attr.aria-label]="'Supprimer ' + item.label" [title]="item._count.employees > 0 ? 'Utilisée : désactivez-la plutôt' : 'Supprimer'">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16m-10 4v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
                           </button>
                         }
@@ -159,6 +162,7 @@ export class ReferenceDataComponent implements OnInit {
   /** Pagination du tableau (valeurs). */
   readonly itemsPager = pager(() => this.items());
   private readonly api = inject(ConfigurationApiService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly rolesApi = inject(RolesApiService);
 
   readonly lists = REFERENCE_LISTS;
@@ -287,8 +291,12 @@ export class ReferenceDataComponent implements OnInit {
     );
   }
 
-  remove(item: ReferenceItem): void {
-    if (!window.confirm(`Supprimer « ${item.label} » ?`)) return;
+  async remove(item: ReferenceItem): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Supprimer cette valeur ?',
+      details: [{ label: 'Valeur', value: item.label }],
+    });
+    if (!confirmed) return;
     this.run(this.api.deleteReference(this.kind(), item.id), `« ${item.label} » a été supprimé.`);
   }
 

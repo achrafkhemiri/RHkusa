@@ -86,19 +86,21 @@
                     {{ role.permissions.length }} / {{ permissions().length }}
                   }
                 </td>
-                <td class="row-actions">
-                  <button class="button button-secondary button-small" type="button" (click)="openRole(role.id, 'view')">Détails</button>
-                  @if (auth.hasPermission('role.manage')) {
-                    <button class="icon-button rename-button" type="button" (click)="openRename(role)" [attr.aria-label]="'Renommer ' + role.name" title="Renommer">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
-                    </button>
-                  }
-                  @if (auth.hasPermission('role.manage') && role.code !== 'ADMIN') {
-                    <button class="button button-primary button-small" type="button" (click)="openRole(role.id, 'edit')">Modifier</button>
-                  }
-                  @if (auth.hasPermission('role.manage') && !role.isSystem) {
-                    <button class="button button-danger button-small" type="button" (click)="deleteRole(role)" [disabled]="saving() || (role.userCount ?? 0) > 0" [attr.title]="deleteTitle(role)" [attr.aria-label]="deleteTitle(role)">Supprimer</button>
-                  }
+                <td class="actions-col">
+                  <div class="row-actions">
+                    <button class="action-icon" type="button" (click)="openRole(role.id, 'view')" [attr.aria-label]="'Détails du rôle ' + role.name" title="Détails"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg></button>
+                    @if (auth.hasPermission('role.manage')) {
+                      <button class="action-icon" type="button" (click)="openRename(role)" [attr.aria-label]="'Renommer ' + role.name" title="Renommer">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
+                      </button>
+                    }
+                    @if (auth.hasPermission('role.manage') && role.code !== 'ADMIN') {
+                      <button class="action-icon" type="button" (click)="openRole(role.id, 'edit')" [attr.aria-label]="'Modifier les permissions de ' + role.name" title="Modifier les permissions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" /><path d="m9 12 2 2 4-4" /></svg></button>
+                    }
+                    @if (auth.hasPermission('role.manage') && !role.isSystem) {
+                      <button class="action-icon is-danger" type="button" (click)="deleteRole(role)" [disabled]="saving() || (role.userCount ?? 0) > 0" [attr.title]="deleteTitle(role)" [attr.aria-label]="deleteTitle(role)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg></button>
+                    }
+                  </div>
                 </td>
               </tr>
             } @empty {

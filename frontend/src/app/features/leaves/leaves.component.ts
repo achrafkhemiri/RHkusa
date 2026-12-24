@@ -153,8 +153,10 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                       <td>{{ request.reason }}</td>
                       <td>{{ request.currentStepLabel }}</td>
                       <td class="actions">
-                        <button class="approve" type="button" (click)="decide(request)" [disabled]="saving()">Approuver</button>
-                        <button class="danger" type="button" (click)="decide(request)" [disabled]="saving()">Refuser</button>
+                        <span class="action-icons">
+                          <button class="action-icon is-success" type="button" (click)="decide(request)" [disabled]="saving()" [attr.aria-label]="'Approuver la demande de ' + employeeName(request.employee)" title="Approuver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></button>
+                          <button class="action-icon is-danger" type="button" (click)="decide(request)" [disabled]="saving()" [attr.aria-label]="'Refuser la demande de ' + employeeName(request.employee)" title="Refuser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+                        </span>
                       </td>
                     </tr>
                   }
@@ -222,19 +224,15 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                     </td>
                     <td class="actions">
                       @if (isManager() && request.status === 'PENDING' && request.canDecide) {
-                        <button class="approve" type="button" (click)="decide(request)" [disabled]="saving()">
-                          Approuver
-                        </button>
-                        <button class="danger" type="button" (click)="decide(request)" [disabled]="saving()">
-                          Refuser
-                        </button>
+                        <span class="action-icons">
+                          <button class="action-icon is-success" type="button" (click)="decide(request)" [disabled]="saving()" [attr.aria-label]="'Approuver la demande de ' + employeeName(request.employee)" title="Approuver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></button>
+                          <button class="action-icon is-danger" type="button" (click)="decide(request)" [disabled]="saving()" [attr.aria-label]="'Refuser la demande de ' + employeeName(request.employee)" title="Refuser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+                        </span>
                       } @else if (
                         request.employee.userId === auth.user()?.id &&
                         (request.status === 'PENDING' || request.status === 'APPROVED')
                       ) {
-                        <button class="danger" type="button" (click)="cancelRequest(request)" [disabled]="saving()">
-                          Annuler
-                        </button>
+                        <button class="action-icon is-danger" type="button" (click)="cancelRequest(request)" [disabled]="saving()" aria-label="Annuler la demande de congé" title="Annuler la demande"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></svg></button>
                       }
                     </td>
                   </tr>
@@ -487,9 +485,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
       margin-top: 0.35rem;
     }
     .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.35rem;
+      white-space: nowrap;
     }
     .empty-state {
       padding: 0.75rem 0;
