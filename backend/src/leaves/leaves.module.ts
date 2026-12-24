@@ -4,6 +4,8 @@ import { LeavesController } from './leaves.controller';
 import { LeavesService } from './leaves.service';
 import { LeavePlanningController } from './leave-planning.controller';
 import { LeavePlanningService } from './leave-planning.service';
+import { LeaveExpiryController } from './leave-expiry.controller';
+import { LeaveExpiryService } from './leave-expiry.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConfigurationModule } from '../configuration/configuration.module';
 import { WorkflowsModule } from '../workflows/workflows.module';
@@ -15,7 +17,11 @@ import { WorkflowsModule } from '../workflows/workflows.module';
     ConfigurationModule,
     WorkflowsModule,
   ],
-  controllers: [LeavesController, LeavePlanningController],
-  providers: [LeavesService, LeavePlanningService],
+  controllers: [
+    LeavesController,
+    LeavePlanningController,
+    LeaveExpiryController,
+  ],
+  providers: [LeavesService, LeavePlanningService, LeaveExpiryService],
 })
 export class LeavesModule {}

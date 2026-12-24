@@ -16,7 +16,7 @@ export interface LeaveAccrualRule {
   carryOverMaxDays: number | null;
 }
 
-export interface LeaveType extends Partial<LeaveAccrualRule> {
+export interface LeaveType extends Partial<LeaveAccrualRule>, LeaveDeadlineRule {
   id: string;
   code: string;
   name: string;
@@ -24,13 +24,58 @@ export interface LeaveType extends Partial<LeaveAccrualRule> {
   isPaid: boolean;
   tracksBalance: boolean;
   isActive: boolean;
+  /** Alerte des RH déjà envoyée pour cette année. */
+  reminderSentYear?: number | null;
+  /** Dernier rappel envoyé aux employés. */
+  employeesRemindedAt?: string | null;
+}
+
+/** Échéance du solde : à prendre avant le JJ/MM de l'année du solde, rappel N jours avant. */
+export interface LeaveDeadlineRule {
+  balanceDeadlineDay?: number | null;
+  balanceDeadlineMonth?: number | null;
+  reminderDaysBefore?: number | null;
 }
 
 export type LeaveTypePayload = {
   name: string;
   description?: string;
   isPaid: boolean;
-} & LeaveAccrualRule;
+} & LeaveAccrualRule &
+  LeaveDeadlineRule;
+
+/** Employé qui a encore des jours avant l'échéance. */
+export interface ExpiringBalance {
+  employeeId: string;
+  employeeNumber: string;
+  name: string;
+  team: string | null;
+  userId: string | null;
+  remainingDays: number;
+  pendingDays: number;
+  unplannedDays: number;
+}
+
+/** Type de congé à échéance, vu par les RH. */
+export interface ExpiryType {
+  id: string;
+  code: string;
+  name: string;
+  deadline: string;
+  daysLeft: number;
+  reminderDaysBefore: number | null;
+  reminderFrom: string | null;
+  status: 'UPCOMING' | 'REMINDER' | 'PASSED';
+  hrAlertSent: boolean;
+  employeesRemindedAt: string | null;
+  totalRemainingDays: number;
+  employees: ExpiringBalance[];
+}
+
+export interface ExpiryOverview {
+  year: number;
+  types: ExpiryType[];
+}
 
 export interface LeaveEmployee {
   id: string;
@@ -191,6 +236,22 @@ export class LeavesApiService {
   /** Annulation par l'employé ; le motif (facultatif) est transmis à ses responsables. */
   cancelRequest(id: string, reason?: string): Observable<LeaveRequest> {
     return this.http.patch<LeaveRequest>(`${this.baseUrl}/requests/${id}/cancel`, reason ? { reason } : {});
+  }
+
+  /** Soldes à échéance (RH). */
+  expiry(year: number): Observable<ExpiryOverview> {
+    return this.http.get<ExpiryOverview>(`${this.baseUrl}/expiry`, { params: { year } });
+  }
+
+  /** Rappel aux employés concernés (tous, ou ceux choisis). */
+  remindBalances(
+    typeId: string,
+    payload: { employeeIds?: string[]; message?: string },
+  ): Observable<{ notified: number; withoutAccount: string[] }> {
+    return this.http.post<{ notified: number; withoutAccount: string[] }>(
+      `${this.baseUrl}/types/${typeId}/expiry-reminders`,
+      payload,
+    );
   }
 
   calendar(year: number, month: number): Observable<LeaveRequest[]> {

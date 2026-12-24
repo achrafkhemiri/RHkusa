@@ -76,6 +76,9 @@ describe('LeaveTypeSettingsComponent', () => {
       prorateOnHire: true,
       maxDaysPerYear: null,
       carryOverMaxDays: null,
+      balanceDeadlineDay: null,
+      balanceDeadlineMonth: null,
+      reminderDaysBefore: null,
     });
     request.flush({ ...ANNUAL, id: 'type-sick' });
 
@@ -161,6 +164,34 @@ describe('LeaveTypeSettingsComponent', () => {
     expect(component.saving()).toBeFalse();
     expect(changed).toBe(0);
   });
+
+  it('fixe une date limite du solde et un rappel automatique des RH', async () => {
+    component.edit(ANNUAL);
+    component.form.patchValue({ hasDeadline: true, deadlineDay: 31, deadlineMonth: 3, hasReminder: true, reminderDaysBefore: 15 });
+    await fixture.whenStable();
+
+    expect(component.deadlinePreview()).toContain('à prendre avant le 31 mars');
+    expect(component.deadlinePreview()).toContain('alerte 15 j avant');
+    expect(text()).toContain('Échéance du solde');
+
+    component.save();
+    const request = http.expectOne(`${TYPES_URL}/type-annual`);
+    expect(request.request.body).toEqual(
+      jasmine.objectContaining({ balanceDeadlineDay: 31, balanceDeadlineMonth: 3, reminderDaysBefore: 15 }),
+    );
+    request.flush(ANNUAL);
+  });
+
+  it('refuse une date limite qui n’existe pas', async () => {
+    component.edit(ANNUAL);
+    component.form.patchValue({ hasDeadline: true, deadlineDay: 31, deadlineMonth: 4 });
+    await fixture.whenStable();
+
+    component.save();
+
+    http.expectNone(`${TYPES_URL}/type-annual`);
+    expect(component.error()).toContain('n’existe pas');
+  });
 });
 
 describe('leave-accrual-format', () => {
@@ -178,4 +209,5 @@ describe('leave-accrual-format', () => {
     expect(fullYearDays(rule as Required<LeaveType>)).toBe(18);
     expect(fullYearDays({ ...rule, maxDaysPerYear: 15 } as Required<LeaveType>)).toBe(15);
   });
+
 });

@@ -14,6 +14,7 @@
             <strong>{{ type.name }}</strong>
             <small>{{ type.code }} · {{ type.isPaid ? 'Rémunéré' : 'Non rémunéré' }}{{ type.isActive ? '' : ' · Inactif' }}</small>
             <span class="rule-badge" [class.auto]="type.tracksBalance && type.accrualMethod && type.accrualMethod !== 'MANUAL'">{{ ruleLabel(type) }}</span>
+            @if (deadlineLabel(type); as deadline) { <span class="rule-badge deadline-badge">{{ deadline }}</span> }
           </button>
           <div class="type-actions">
             <button type="button" (click)="setActive(type, !type.isActive)" [disabled]="saving()">{{ type.isActive ? 'Désactiver' : 'Réactiver' }}</button>
@@ -94,6 +95,36 @@
                 Laissez vide pour saisir le solde de chaque employé dans l’onglet « Soldes ».
               }
             </p>
+          }
+        </fieldset>
+
+        <fieldset class="deadline-fieldset">
+          <legend>Échéance du solde</legend>
+          <label class="check"><input type="checkbox" formControlName="hasDeadline" /> Date limite d’utilisation du solde restant</label>
+          @if (form.controls.hasDeadline.value) {
+            <div class="deadline-row">
+              <span>À prendre avant le</span>
+              <select formControlName="deadlineDay" aria-label="Jour de la date limite">
+                @for (day of days; track day) { <option [ngValue]="day">{{ day === 1 ? '1er' : day }}</option> }
+              </select>
+              <select formControlName="deadlineMonth" aria-label="Mois de la date limite">
+                @for (month of months; track month; let index = $index) { <option [ngValue]="index + 1">{{ month }}</option> }
+              </select>
+              <span>de l’année du solde</span>
+            </div>
+            <div class="option">
+              <label class="check"><input type="checkbox" formControlName="hasReminder" /> Rappel automatique aux RH avant l’échéance</label>
+              @if (form.controls.hasReminder.value) {
+                <div class="deadline-row">
+                  <input class="small-number" type="number" formControlName="reminderDaysBefore" min="1" max="365" step="1" aria-label="Nombre de jours avant l’échéance" />
+                  <span>jours avant l’échéance</span>
+                </div>
+              }
+            </div>
+            @if (deadlinePreview()) { <p class="preview deadline-preview">{{ deadlinePreview() }}</p> }
+            <p class="muted">Les employés qui ont encore des jours apparaissent dans « Soldes à échéance », d’où les RH leur envoient un rappel.</p>
+          } @else {
+            <p class="muted">Sans date limite, le solde suit seulement les règles de calcul et de report ci-dessus.</p>
           }
         </fieldset>
       }

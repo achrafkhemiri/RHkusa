@@ -260,6 +260,10 @@ export class NotificationCenterComponent implements OnInit {
 
   /** Page a notification leads to, from its type. */
   private targetUrl(type: string): string {
+    // Alerte d'échéance des soldes : ouvre directement « Soldes à échéance » (RH).
+    if (type === 'LEAVE_BALANCE_EXPIRING') {
+      return '/requests/leaves?echeances=1';
+    }
     if (type === 'LEGAL_DEADLINE_DUE') {
       return '/administration/legal';
     }

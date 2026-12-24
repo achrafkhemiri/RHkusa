@@ -77,6 +77,9 @@ type AccrualFields = Pick<
   | 'prorateOnHire'
   | 'maxDaysPerYear'
   | 'carryOverMaxDays'
+  | 'balanceDeadlineDay'
+  | 'balanceDeadlineMonth'
+  | 'reminderDaysBefore'
 >;
 
 /** Ignore les champs absents du DTO (undefined) lors d'une fusion. */
@@ -93,6 +96,9 @@ const ACCRUAL_DEFAULTS = {
   prorateOnHire: true,
   maxDaysPerYear: null,
   carryOverMaxDays: null,
+  balanceDeadlineDay: null,
+  balanceDeadlineMonth: null,
+  reminderDaysBefore: null,
 } satisfies Omit<AccrualFields, 'tracksBalance'>;
 
 @Injectable()
@@ -145,6 +151,11 @@ export class LeavesService {
     }
     const next = { ...current, ...definedOnly(dto) };
     this.assertAccrualRule(next);
+    // Échéance ou rappel modifiés : l'alerte des RH pourra repartir pour la nouvelle date.
+    const deadlineChanged =
+      next.balanceDeadlineDay !== current.balanceDeadlineDay ||
+      next.balanceDeadlineMonth !== current.balanceDeadlineMonth ||
+      next.reminderDaysBefore !== current.reminderDaysBefore;
     try {
       const updated = await this.prisma.leaveType.update({
         where: { id },
@@ -154,6 +165,7 @@ export class LeavesService {
           ...(dto.description !== undefined
             ? { description: dto.description.trim() || null }
             : {}),
+          ...(deadlineChanged ? { reminderSentYear: null } : {}),
         },
       });
       await this.onAccrualMethodChange(
@@ -1229,6 +1241,7 @@ export class LeavesService {
   }
 
   private assertAccrualRule(rule: AccrualFields): void {
+    this.assertDeadline(rule);
     if (rule.accrualMethod === LeaveAccrualMethod.MANUAL) {
       // Droit annuel par défaut (facultatif, 0 = saisi employé par employé).
       if (rule.accrualDays < 0 || rule.accrualDays > 366) {
@@ -1254,6 +1267,33 @@ export class LeavesService {
     ) {
       throw new BadRequestException(
         'Un calcul mensuel ne peut pas dépasser 31 jours par mois.',
+      );
+    }
+  }
+
+  /** Date limite du solde : jour et mois ensemble, date existante, type à solde ; rappel lié. */
+  private assertDeadline(rule: AccrualFields): void {
+    const day = rule.balanceDeadlineDay ?? null;
+    const month = rule.balanceDeadlineMonth ?? null;
+    if ((day === null) !== (month === null)) {
+      throw new BadRequestException(
+        'Indiquez le jour et le mois de la date limite.',
+      );
+    }
+    if (day !== null && month !== null) {
+      if (!rule.tracksBalance) {
+        throw new BadRequestException(
+          "Une date limite ne s'applique qu'à un type déduit d'un solde.",
+        );
+      }
+      // 29 février accepté (ramené au 28 les années non bissextiles).
+      if (day > new Date(Date.UTC(2024, month, 0)).getUTCDate()) {
+        throw new BadRequestException("Cette date limite n'existe pas.");
+      }
+    }
+    if ((rule.reminderDaysBefore ?? null) !== null && day === null) {
+      throw new BadRequestException(
+        'Un rappel automatique nécessite une date limite.',
       );
     }
   }

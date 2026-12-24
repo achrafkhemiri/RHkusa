@@ -1,0 +1,289 @@
+.expiry-dialog {
+  max-width: min(980px, calc(100vw - 2rem));
+  width: 100%;
+}
+
+.expiry-card {
+  display: grid;
+  gap: 0.9rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 1.4rem 1.5rem;
+}
+
+.expiry-card .dialog-heading {
+  margin-bottom: 0;
+}
+
+.expiry-card .notice {
+  margin: 0;
+}
+
+.heading-sub {
+  color: var(--text-2);
+  font-size: 0.86rem;
+  margin: 0.25rem 0 0;
+}
+
+.empty {
+  background: var(--surface-2);
+  border: 1px dashed var(--line);
+  border-radius: 0.8rem;
+  color: var(--text-2);
+  display: grid;
+  font-size: 0.86rem;
+  gap: 0.25rem;
+  padding: 1.2rem;
+  text-align: center;
+}
+
+.all-good {
+  background: color-mix(in srgb, #10b981 8%, var(--surface));
+  border-color: color-mix(in srgb, #10b981 35%, transparent);
+}
+
+// ── Onglets des types ──
+.type-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.type-tabs button {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-2);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 650;
+  padding: 0.35rem 0.85rem;
+}
+
+.type-tabs button span {
+  background: var(--surface-3, var(--surface-2));
+  border-radius: 999px;
+  font-size: 0.72rem;
+  margin-left: 0.3rem;
+  padding: 0.05rem 0.45rem;
+}
+
+.type-tabs button.active {
+  background: var(--accent-soft, var(--surface-2));
+  border-color: var(--accent);
+  color: var(--accent-text, var(--accent));
+}
+
+// ── Résumé ──
+.summary {
+  --s: #0ea5e9;
+  align-items: center;
+  background: color-mix(in srgb, var(--s) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--s) 32%, transparent);
+  border-left: 4px solid var(--s);
+  border-radius: 0.8rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: space-between;
+  padding: 0.9rem 1rem;
+}
+
+.status-REMINDER {
+  --s: #f59e0b;
+}
+
+.status-PASSED {
+  --s: #ef4444;
+}
+
+.summary-main {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.status-pill {
+  background: var(--s);
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 750;
+  justify-self: start;
+  letter-spacing: 0.04em;
+  padding: 0.15rem 0.6rem;
+  text-transform: uppercase;
+}
+
+.summary h3 {
+  font-size: 1rem;
+  margin: 0.15rem 0 0;
+}
+
+.summary p {
+  color: var(--text-2);
+  font-size: 0.82rem;
+  margin: 0;
+}
+
+.summary-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+
+.summary-meta span {
+  color: #047857;
+  font-weight: 650;
+}
+
+.summary-stats {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.summary-stats div {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  display: grid;
+  min-width: 8rem;
+  padding: 0.55rem 0.8rem;
+  text-align: center;
+}
+
+.summary-stats strong {
+  color: var(--s);
+  font-size: 1.35rem;
+}
+
+.summary-stats small {
+  color: var(--text-3);
+  font-size: 0.72rem;
+}
+
+// ── Tableau ──
+.table-wrap {
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  max-height: 22rem;
+  overflow: auto;
+}
+
+table {
+  border-collapse: collapse;
+  font-size: 0.84rem;
+  width: 100%;
+}
+
+th {
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  padding: 0.55rem 0.7rem;
+  position: sticky;
+  text-align: left;
+  text-transform: uppercase;
+  top: 0;
+  z-index: 1;
+}
+
+td {
+  border-top: 1px solid var(--divider, var(--line));
+  padding: 0.55rem 0.7rem;
+  vertical-align: middle;
+}
+
+td strong {
+  display: block;
+}
+
+td small {
+  color: var(--text-3);
+  font-size: 0.72rem;
+}
+
+tr.selected td {
+  background: var(--accent-soft, var(--surface-2));
+}
+
+.num {
+  text-align: right;
+}
+
+.check-col {
+  width: 2.4rem;
+}
+
+.check-col input {
+  accent-color: var(--accent);
+  height: 1rem;
+  margin: 0;
+  width: 1rem;
+}
+
+.days {
+  border-radius: 999px;
+  font-weight: 700;
+  padding: 0.12rem 0.55rem;
+}
+
+.days-remaining {
+  background: color-mix(in srgb, #0ea5e9 13%, var(--surface));
+  color: #0369a1;
+}
+
+.days-unplanned {
+  background: color-mix(in srgb, #f59e0b 16%, var(--surface));
+  color: #b45309;
+}
+
+.days-ok {
+  background: color-mix(in srgb, #10b981 14%, var(--surface));
+  color: #047857;
+}
+
+// ── Envoi ──
+.send-box {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.8rem 0.9rem;
+}
+
+.send-box .field {
+  margin: 0;
+}
+
+.send-box .field small {
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.send-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  justify-content: space-between;
+}
+
+.send-actions small {
+  color: var(--text-3);
+  font-size: 0.78rem;
+}
+
+.send-actions .button svg {
+  fill: none;
+  height: 1rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  width: 1rem;
+}

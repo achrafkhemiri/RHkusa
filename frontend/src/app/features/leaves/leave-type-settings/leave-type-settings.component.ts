@@ -6,10 +6,11 @@ import { apiErrorMessage } from '../../../core/http-error';
 import {
   LeaveAccrualMethod,
   LeaveAccrualRule,
+  LeaveDeadlineRule,
   LeaveType,
   LeavesApiService,
 } from '../../../core/leaves/leaves-api.service';
-import { accrualRuleLabel, formatDays, fullYearDays } from './leave-accrual-format';
+import { accrualRuleLabel, deadlineLabel, formatDays, fullYearDays, MONTH_NAMES } from './leave-accrual-format';
 
 /**
  * Types de congés et calcul automatique de leur solde :
@@ -34,6 +35,9 @@ export class LeaveTypeSettingsComponent {
   readonly success = signal('');
   readonly formatDays = formatDays;
   readonly ruleLabel = accrualRuleLabel;
+  readonly deadlineLabel = deadlineLabel;
+  readonly months = MONTH_NAMES;
+  readonly days = Array.from({ length: 31 }, (_, index) => index + 1);
 
   readonly form = new FormGroup({
     code: new FormControl('', {
@@ -62,6 +66,15 @@ export class LeaveTypeSettingsComponent {
     carryOverMaxDays: new FormControl<number | null>(null, {
       validators: [Validators.min(0), Validators.max(366)],
     }),
+    /** Date limite d'utilisation du solde restant de l'année. */
+    hasDeadline: new FormControl(false, { nonNullable: true }),
+    deadlineDay: new FormControl(31, { nonNullable: true }),
+    deadlineMonth: new FormControl(12, { nonNullable: true }),
+    /** Alerte automatique des RH N jours avant l'échéance. */
+    hasReminder: new FormControl(true, { nonNullable: true }),
+    reminderDaysBefore: new FormControl<number | null>(30, {
+      validators: [Validators.min(1), Validators.max(365)],
+    }),
   });
 
   // Valeur brute : les champs désactivés en modification (code, solde) restent lisibles.
@@ -76,6 +89,8 @@ export class LeaveTypeSettingsComponent {
   /** Erreur de saisie de la règle, avant envoi. */
   readonly ruleError = computed(() => {
     const value = this.formValue();
+    const deadline = this.deadlineError();
+    if (deadline) return deadline;
     if (!this.isAutomatic()) return '';
     const days = value.accrualDays ?? 0;
     if (!(days > 0)) return 'Indiquez le nombre de jours acquis (supérieur à 0).';
@@ -96,6 +111,35 @@ export class LeaveTypeSettingsComponent {
     const year = `${formatDays(fullYearDays(rule))} sur une année complète`;
     const carry = rule.carryOverMaxDays !== null ? ` + report max. ${formatDays(rule.carryOverMaxDays)}` : '';
     return `${perPeriod} → ${year}${carry}.`;
+  });
+
+  /** Erreur de la date limite ou du rappel, avant envoi. */
+  readonly deadlineError = computed(() => {
+    const value = this.formValue();
+    if (!value.tracksBalance || !value.hasDeadline) return '';
+    const last = new Date(Date.UTC(2024, Number(value.deadlineMonth), 0)).getUTCDate();
+    if (Number(value.deadlineDay) > last) return 'Cette date limite n’existe pas.';
+    if (value.hasReminder) {
+      const days = value.reminderDaysBefore ?? 0;
+      if (!(days >= 1 && days <= 365)) return 'Le rappel doit être entre 1 et 365 jours avant l’échéance.';
+    }
+    return '';
+  });
+
+  /** « Solde de l'année à prendre avant le 31 décembre ; RH alertés 30 j avant (dès le 1er décembre). » */
+  readonly deadlinePreview = computed(() => {
+    const value = this.formValue();
+    if (!value.tracksBalance || !value.hasDeadline || this.deadlineError()) return '';
+    const rule = this.deadlineFrom(value);
+    const day = Number(value.deadlineDay);
+    const label = `${day === 1 ? '1er' : day} ${MONTH_NAMES[Number(value.deadlineMonth) - 1]}`;
+    const base = `Le solde restant de l’année est à prendre avant le ${label}.`;
+    if (!rule.reminderDaysBefore) return `${base} Pas d’alerte automatique.`;
+    const year = new Date().getFullYear();
+    const deadline = new Date(Date.UTC(year, Number(value.deadlineMonth) - 1, day));
+    const from = new Date(deadline.getTime() - rule.reminderDaysBefore * 86_400_000);
+    const fromLabel = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(from);
+    return `${base} Les RH reçoivent une alerte ${rule.reminderDaysBefore} j avant (le ${fromLabel}) et peuvent prévenir les employés concernés.`;
   });
 
   isEditing(type: LeaveType): boolean {
@@ -126,6 +170,11 @@ export class LeaveTypeSettingsComponent {
       maxDaysPerYear: type.maxDaysPerYear ?? null,
       carryOver: type.carryOverMaxDays !== null && type.carryOverMaxDays !== undefined,
       carryOverMaxDays: type.carryOverMaxDays ?? null,
+      hasDeadline: !!type.balanceDeadlineDay && !!type.balanceDeadlineMonth,
+      deadlineDay: type.balanceDeadlineDay ?? 31,
+      deadlineMonth: type.balanceDeadlineMonth ?? 12,
+      hasReminder: !type.balanceDeadlineDay || (type.reminderDaysBefore ?? null) !== null,
+      reminderDaysBefore: type.reminderDaysBefore ?? 30,
     });
     this.form.controls.code.disable();
     this.form.controls.tracksBalance.disable();
@@ -143,6 +192,7 @@ export class LeaveTypeSettingsComponent {
       description: value.description.trim(),
       isPaid: value.isPaid,
       ...this.ruleFrom(value),
+      ...this.deadlineFrom(value),
     };
     const editing = this.editing();
     const request: Observable<LeaveType> = editing
@@ -186,6 +236,18 @@ export class LeaveTypeSettingsComponent {
     };
   }
 
+  /** Échéance envoyée à l'API (rien si le type n'a pas de solde). */
+  private deadlineFrom(value: ReturnType<typeof this.form.getRawValue>): LeaveDeadlineRule {
+    if (!value.tracksBalance || !value.hasDeadline) {
+      return { balanceDeadlineDay: null, balanceDeadlineMonth: null, reminderDaysBefore: null };
+    }
+    return {
+      balanceDeadlineDay: Number(value.deadlineDay),
+      balanceDeadlineMonth: Number(value.deadlineMonth),
+      reminderDaysBefore: value.hasReminder ? Number(value.reminderDaysBefore ?? 30) : null,
+    };
+  }
+
   private resetForm(): void {
     this.form.reset({
       code: '',
@@ -202,6 +264,11 @@ export class LeaveTypeSettingsComponent {
       maxDaysPerYear: null,
       carryOver: false,
       carryOverMaxDays: null,
+      hasDeadline: false,
+      deadlineDay: 31,
+      deadlineMonth: 12,
+      hasReminder: true,
+      reminderDaysBefore: 30,
     });
     this.form.controls.code.enable();
     this.form.controls.tracksBalance.enable();

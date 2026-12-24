@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal, viewChild } from '@angular/core';
 import {
   FormControl,
   FormGroup,
@@ -18,6 +18,7 @@ import {
   LeaveType,
 } from '../../core/leaves/leaves-api.service';
 import { formatDays } from './leave-type-settings/leave-accrual-format';
+import { LeaveExpiryDialogComponent } from './expiry/leave-expiry-dialog.component';
 import { LeavePlanningDialogComponent } from './calendar/leave-planning-dialog.component';
 import { LeaveReviewDialogComponent } from './calendar/leave-review-dialog.component';
 import { LeaveCancelDialogComponent } from './cancel-dialog/leave-cancel-dialog.component';
@@ -26,7 +27,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
 
 @Component({
   selector: 'app-leaves',
-  imports: [PaginatorComponent, ReactiveFormsModule, LeavePlanningDialogComponent, LeaveReviewDialogComponent, LeaveCancelDialogComponent],
+  imports: [PaginatorComponent, ReactiveFormsModule, LeavePlanningDialogComponent, LeaveReviewDialogComponent, LeaveCancelDialogComponent, LeaveExpiryDialogComponent],
   template: `
     <section class="leaves-page">
       <header class="page-heading">
@@ -44,6 +45,12 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v3m8-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Z"/></svg>
             Calendrier
           </button>
+          @if (isManager()) {
+            <button class="button button-outline" type="button" (click)="expiry.open()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2"/><path d="M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9Z"/></svg>
+              Soldes à échéance
+            </button>
+          }
           @if (canConfigure()) {
             <button class="button button-outline" type="button" (click)="openAdminDialog()" [disabled]="loading()">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8.2 8.2 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8.2 8.2 0 0 1-1.5-.9l-1.7.6-1.4-2.4 1.4-1.1a7.6 7.6 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.6a8.2 8.2 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8.2 8.2 0 0 1 1.5.9l1.7-.6 1.4 2.4-1.4 1.1a7.6 7.6 0 0 1 0 1.8Z"/></svg>
@@ -273,7 +280,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                       <td><span class="employee-code">{{ balance.employee?.employeeNumber || '—' }}</span></td>
                       <td>{{ employeeName(balance.employee) }}</td>
                     }
-                    <td>{{ balance.leaveType.name }}@if (ruleLabel(balance.leaveType); as rule) { <small class="balance-detail">{{ rule }}</small> }</td>
+                    <td>{{ balance.leaveType.name }}@if (ruleLabel(balance.leaveType); as rule) { <small class="balance-detail">{{ rule }}</small> }@if (deadlineOf(balance); as deadline) { <small class="balance-deadline">{{ deadline }}</small> }</td>
                     <td>{{ formatDays(balance.entitledDays) }}@if (balanceDetail(balance); as detail) { <small class="balance-detail">{{ detail }}</small> }</td>
                     <td>{{ formatDays(balance.usedDays) }}</td>
                     <td><strong>{{ formatDays(balance.entitledDays - balance.usedDays) }}</strong></td>
@@ -325,6 +332,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
     <app-leave-planning-dialog #planning [canManage]="isManager()" />
     <app-leave-review-dialog [request]="reviewing()" (decided)="load()" (closed)="reviewing.set(null)" />
     <app-leave-cancel-dialog [request]="cancelling()" (cancelled)="load()" (closed)="cancelling.set(null)" />
+    <app-leave-expiry-dialog #expiry />
     </section>
   `,
   styles: `
@@ -613,6 +621,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
     .admin-form button { border-radius: 0.65rem; font-size: 0.84rem; font-weight: 650; min-height: 2.55rem; padding: 0.58rem 0.85rem; }
     .admin-form .secondary { background: var(--surface); border-color: var(--line); color: var(--text-2); }
     .balance-detail { color: var(--text-3); display: block; font-size: 0.72rem; margin-top: 0.15rem; }
+    .balance-deadline { background: color-mix(in srgb, #f59e0b 15%, var(--surface)); border-radius: 999px; color: #b45309; display: inline-block; font-size: 0.7rem; font-weight: 700; margin-top: 0.25rem; padding: 0.1rem 0.5rem; }
     .notice { border-radius: 0.7rem; margin: 0; padding: 0.85rem 1rem; }
     .notice.error { background: var(--danger-soft); border: 1px solid var(--danger-line); color: var(--danger-text); }
     .empty-state { color: var(--text-3); line-height: 1.5; padding: 2rem 1rem; text-align: center; }
@@ -700,6 +709,8 @@ export class LeavesComponent implements OnInit {
 
   private readonly route = inject(ActivatedRoute);
   private openedFromLink = false;
+  private openedExpiry = false;
+  private readonly expiryDialog = viewChild(LeaveExpiryDialogComponent);
 
   readonly requestForm = new FormGroup({
     leaveTypeId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
@@ -790,6 +801,11 @@ export class LeavesComponent implements OnInit {
     }).subscribe({
       next: (result) => {
         this.types.set(result.types);
+        // Arrivée depuis l'alerte « Soldes à échéance » : ouvrir la fenêtre des RH une fois.
+        if (this.route.snapshot.queryParamMap.has('echeances') && !this.openedExpiry && manager) {
+          this.openedExpiry = true;
+          setTimeout(() => this.expiryDialog()?.open());
+        }
         // Arrivée depuis « Demander un congé » du tableau de bord : ouvrir la fenêtre une fois.
         if (this.route.snapshot.queryParamMap.has('nouvelle') && !this.openedFromLink && this.auth.user()?.hasEmployee) {
           this.openedFromLink = true;
@@ -920,6 +936,16 @@ export class LeavesComponent implements OnInit {
   }
 
   /** Règle automatique du type (« 1,5 j / mois »), vide si saisie manuelle. */
+  /** « À prendre avant le 31/12/2026 » si le type a une date limite et qu'il reste des jours. */
+  deadlineOf(balance: LeaveBalance): string {
+    const type = balance.leaveType;
+    if (!type.balanceDeadlineDay || !type.balanceDeadlineMonth) return '';
+    if (balance.entitledDays - balance.usedDays <= 0) return '';
+    const last = new Date(Date.UTC(balance.year, type.balanceDeadlineMonth, 0)).getUTCDate();
+    const day = String(Math.min(type.balanceDeadlineDay, last)).padStart(2, '0');
+    return `À prendre avant le ${day}/${String(type.balanceDeadlineMonth).padStart(2, '0')}/${balance.year}`;
+  }
+
   ruleLabel(type: LeaveType): string {
     if (!type.tracksBalance || !type.accrualMethod || type.accrualMethod === 'MANUAL') return '';
     return `${formatDays(type.accrualDays)} / ${type.accrualMethod === 'MONTHLY' ? 'mois' : 'an'}`;

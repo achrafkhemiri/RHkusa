@@ -264,4 +264,36 @@ describe('LeavesService', () => {
     expect(roleCalls.map((call) => call[1])).toEqual(['HR_MANAGER']);
     expect(roleCalls[0][2].message).toContain(text);
   });
+
+  it('valide la date limite et le rappel d’un type de congé', async () => {
+    const base = {
+      code: 'CA',
+      name: 'Congé annuel',
+      isPaid: true,
+      tracksBalance: true,
+    };
+    await expect(
+      service.createType({ ...base, balanceDeadlineDay: 31 }),
+    ).rejects.toThrow('Indiquez le jour et le mois de la date limite.');
+    await expect(
+      service.createType({
+        ...base,
+        balanceDeadlineDay: 31,
+        balanceDeadlineMonth: 4,
+      }),
+    ).rejects.toThrow("Cette date limite n'existe pas.");
+    await expect(
+      service.createType({ ...base, reminderDaysBefore: 30 }),
+    ).rejects.toThrow('Un rappel automatique nécessite une date limite.');
+    await expect(
+      service.createType({
+        ...base,
+        tracksBalance: false,
+        balanceDeadlineDay: 31,
+        balanceDeadlineMonth: 12,
+      }),
+    ).rejects.toThrow(
+      "Une date limite ne s'applique qu'à un type déduit d'un solde.",
+    );
+  });
 });

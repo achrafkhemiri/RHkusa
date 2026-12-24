@@ -1,0 +1,109 @@
+<dialog #dialog class="app-dialog expiry-dialog" aria-labelledby="expiry-title">
+  <div class="dialog-card expiry-card">
+    <header class="dialog-heading">
+      <div>
+        <p class="section-kicker">Congés · {{ overview()?.year ?? '' }}</p>
+        <h2 id="expiry-title">Soldes à échéance</h2>
+        <p class="heading-sub">Jours restants avant la date limite de chaque type de congé, et rappel aux employés concernés.</p>
+      </div>
+      <button class="icon-button" type="button" (click)="close()" aria-label="Fermer" title="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+
+    @if (error()) { <div class="notice notice-error" role="alert">{{ error() }}</div> }
+    @if (success()) { <div class="notice notice-success" role="status">{{ success() }}</div> }
+
+    @if (loading() && !overview()) {
+      <p class="empty">Chargement…</p>
+    } @else if (!overview()?.types?.length) {
+      <div class="empty">
+        <strong>Aucun type de congé n’a de date limite.</strong>
+        <span>Ajoutez-en une dans « Paramètres » › type de congé › « Échéance du solde ».</span>
+      </div>
+    } @else {
+      @if (overview()!.types.length > 1) {
+        <div class="type-tabs" role="tablist" aria-label="Types de congés à échéance">
+          @for (type of overview()!.types; track type.id) {
+            <button type="button" role="tab" [attr.aria-selected]="active()?.id === type.id" [class.active]="active()?.id === type.id" (click)="choose(type)">
+              {{ type.name }} <span>{{ type.employees.length }}</span>
+            </button>
+          }
+        </div>
+      }
+
+      @if (active(); as type) {
+        <section [class]="'summary status-' + type.status">
+          <div class="summary-main">
+            <span class="status-pill">{{ statusLabel(type) }}</span>
+            <h3>{{ type.name }} — à prendre avant le {{ date(type.deadline) }}</h3>
+            <p>
+              Échéance {{ countdown(type) }}
+              @if (type.reminderFrom) { · alerte des RH à partir du {{ date(type.reminderFrom) }} ({{ type.reminderDaysBefore }} j avant) }
+              @else { · pas d’alerte automatique }
+            </p>
+            <p class="summary-meta">
+              @if (type.hrAlertSent) { <span>✓ Alerte RH envoyée</span> }
+              @if (type.employeesRemindedAt) { <span>✓ Dernier rappel aux employés le {{ date(type.employeesRemindedAt) }}</span> }
+            </p>
+          </div>
+          <div class="summary-stats">
+            <div><strong>{{ type.employees.length }}</strong><small>employé(s) concerné(s)</small></div>
+            <div><strong>{{ formatDays(type.totalRemainingDays) }}</strong><small>restants au total</small></div>
+          </div>
+        </section>
+
+        @if (type.employees.length) {
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="check-col"><input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" aria-label="Tout sélectionner" /></th>
+                  <th>Employé</th>
+                  <th>Équipe</th>
+                  <th class="num">Restants</th>
+                  <th class="num">En attente</th>
+                  <th class="num">À planifier</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of type.employees; track row.employeeId) {
+                  <tr [class.selected]="selected().has(row.employeeId)">
+                    <td class="check-col"><input type="checkbox" [checked]="selected().has(row.employeeId)" (change)="toggle(row.employeeId)" [attr.aria-label]="'Sélectionner ' + row.name" /></td>
+                    <td>
+                      <strong>{{ row.name }}</strong>
+                      <small>{{ row.employeeNumber }}{{ row.userId ? '' : ' · sans compte' }}</small>
+                    </td>
+                    <td>{{ row.team ?? '—' }}</td>
+                    <td class="num"><span class="days days-remaining">{{ formatDays(row.remainingDays) }}</span></td>
+                    <td class="num">{{ row.pendingDays ? formatDays(row.pendingDays) : '—' }}</td>
+                    <td class="num"><span [class]="'days ' + (row.unplannedDays > 0 ? 'days-unplanned' : 'days-ok')">{{ formatDays(row.unplannedDays) }}</span></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+
+          <div class="send-box">
+            <label class="field">
+              <span>Message des RH <small>(facultatif, ajouté à la notification)</small></span>
+              <textarea rows="2" maxlength="500" [(ngModel)]="message" placeholder="ex. Merci de poser vos congés avant la fin du mois."></textarea>
+            </label>
+            <div class="send-actions">
+              <small>{{ selected().size ? selected().size + ' employé(s) sélectionné(s)' : 'Aucune sélection : tous les employés concernés seront prévenus.' }}</small>
+              <button class="button button-primary" type="button" (click)="send()" [disabled]="sending()">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9m-4.3 13a2 2 0 0 1-3.4 0" /></svg>
+                {{ sending() ? 'Envoi…' : 'Envoyer un rappel (' + recipients() + ')' }}
+              </button>
+            </div>
+          </div>
+        } @else {
+          <div class="empty all-good">
+            <strong>Tout est pris.</strong>
+            <span>Aucun employé n’a de jours restants sur ce type de congé.</span>
+          </div>
+        }
+      }
+    }
+  </div>
+</dialog>

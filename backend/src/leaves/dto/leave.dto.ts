@@ -59,6 +59,29 @@ class LeaveAccrualRuleDto {
   @Min(0)
   @Max(366)
   carryOverMaxDays?: number | null;
+
+  /** Date limite d'utilisation du solde de l'année : jour (avec balanceDeadlineMonth) ; null = aucune. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(31)
+  balanceDeadlineDay?: number | null;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  balanceDeadlineMonth?: number | null;
+
+  /** Alerte automatique des RH N jours avant la date limite ; null = pas de rappel. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  reminderDaysBefore?: number | null;
 }
 
 export class CreateLeaveTypeDto extends LeaveAccrualRuleDto {
@@ -133,6 +156,18 @@ export class CancelLeaveRequestDto {
   @IsString()
   @MaxLength(500)
   reason?: string;
+}
+
+/** Rappel aux employés : tous les concernés par défaut, ou une sélection, avec un mot des RH. */
+export class RemindBalanceDto {
+  @IsOptional()
+  @IsUUID('4', { each: true })
+  employeeIds?: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  message?: string;
 }
 
 export class SetLeaveBalanceDto {

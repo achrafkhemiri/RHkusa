@@ -64,6 +64,8 @@ enum NotificationType {
   TRAINING_REQUEST_UPDATED
   TRAINING_ENROLLED
   CALENDAR_EVENT
+  LEAVE_BALANCE_EXPIRING
+  LEAVE_BALANCE_REMINDER
 }
 
 // Suivi d'une formation hors catalogue après son approbation
@@ -513,6 +515,15 @@ model LeaveType {
   maxDaysPerYear      Float?
   // Report maximal du reliquat de l'année précédente (null = pas de report)
   carryOverMaxDays    Float?
+  // ── Échéance du solde : à prendre avant le JJ/MM de l'année du solde (null = pas de date limite) ──
+  balanceDeadlineDay   Int?
+  balanceDeadlineMonth Int?
+  // Alerte automatique des RH N jours avant l'échéance (null = pas de rappel)
+  reminderDaysBefore   Int?
+  // Année pour laquelle l'alerte des RH a déjà été envoyée
+  reminderSentYear     Int?
+  // Dernier rappel envoyé aux employés concernés
+  employeesRemindedAt  DateTime?
   requests            LeaveRequest[]
   balances            LeaveBalance[]
   createdAt           DateTime           @default(now())

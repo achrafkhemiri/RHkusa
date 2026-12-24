@@ -27,3 +27,29 @@ export function fullYearDays(rule: LeaveAccrualRule): number {
   const capped = rule.maxDaysPerYear === null ? days : Math.min(days, rule.maxDaysPerYear);
   return Math.round(capped * 100) / 100;
 }
+
+export const MONTH_NAMES = [
+  'janvier',
+  'février',
+  'mars',
+  'avril',
+  'mai',
+  'juin',
+  'juillet',
+  'août',
+  'septembre',
+  'octobre',
+  'novembre',
+  'décembre',
+];
+
+/** « Échéance 31/12 · rappel 30 j », vide sans date limite. */
+export function deadlineLabel(type: {
+  balanceDeadlineDay?: number | null;
+  balanceDeadlineMonth?: number | null;
+  reminderDaysBefore?: number | null;
+}): string {
+  if (!type.balanceDeadlineDay || !type.balanceDeadlineMonth) return '';
+  const date = `${String(type.balanceDeadlineDay).padStart(2, '0')}/${String(type.balanceDeadlineMonth).padStart(2, '0')}`;
+  return `Échéance ${date}${type.reminderDaysBefore ? ` · rappel ${type.reminderDaysBefore} j` : ''}`;
+}
