@@ -201,7 +201,7 @@ export class OrganizationService {
     });
   }
 
-  async createDepartment(dto: CreateDepartmentDto) {
+  async createDepartment(dto: CreateDepartmentDto, actorId?: string) {
     await this.requireCompany(dto.companyId);
     const branchId = dto.branchId ?? null;
     if (branchId) {
@@ -219,9 +219,25 @@ export class OrganizationService {
       }
     }
     await this.assertDepartmentNameFree(dto.companyId, branchId, dto.name);
-    return this.prisma.department.create({
-      data: { companyId: dto.companyId, branchId, name: dto.name },
-      include: departmentInclude,
+    const manager = dto.managerEmployeeId
+      ? await this.requireManagerCandidate(dto.managerEmployeeId, dto.companyId)
+      : null;
+    if (!manager) {
+      return this.prisma.department.create({
+        data: { companyId: dto.companyId, branchId, name: dto.name },
+        include: departmentInclude,
+      });
+    }
+    return this.prisma.$transaction(async (transaction) => {
+      const department = await transaction.department.create({
+        data: { companyId: dto.companyId, branchId, name: dto.name },
+        select: { id: true, name: true, branchId: true },
+      });
+      await this.appointManager(transaction, department, manager, actorId);
+      return transaction.department.findUniqueOrThrow({
+        where: { id: department.id },
+        include: departmentInclude,
+      });
     });
   }
 
@@ -290,10 +306,20 @@ export class OrganizationService {
     });
   }
 
-  async updateDepartment(id: string, dto: UpdateDepartmentDto) {
+  async updateDepartment(
+    id: string,
+    dto: UpdateDepartmentDto,
+    actorId?: string,
+  ) {
     const department = await this.prisma.department.findUnique({
       where: { id },
-      select: { companyId: true, branchId: true },
+      select: {
+        id: true,
+        name: true,
+        companyId: true,
+        branchId: true,
+        managerEmployeeId: true,
+      },
     });
     if (!department) {
       throw new NotFoundException('Département introuvable.');
@@ -306,22 +332,105 @@ export class OrganizationService {
         id,
       );
     }
-    if (dto.managerEmployeeId) {
-      await this.assertActiveMember(
-        dto.managerEmployeeId,
-        { departmentId: id },
-        'Le manager doit être un employé actif de ce département.',
+    // Chef inchangé : rien à refaire (ni rattachement, ni historique).
+    const manager =
+      dto.managerEmployeeId &&
+      dto.managerEmployeeId !== department.managerEmployeeId
+        ? await this.requireManagerCandidate(
+            dto.managerEmployeeId,
+            department.companyId,
+          )
+        : null;
+    return this.prisma.$transaction(async (transaction) => {
+      await transaction.department.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name } : {}),
+          ...(dto.managerEmployeeId === null
+            ? { managerEmployeeId: null }
+            : {}),
+        },
+      });
+      if (manager) {
+        await this.appointManager(
+          transaction,
+          { ...department, name: dto.name ?? department.name },
+          manager,
+          actorId,
+        );
+      }
+      return transaction.department.findUniqueOrThrow({
+        where: { id },
+        include: departmentInclude,
+      });
+    });
+  }
+
+  /** Chef de département : un employé actif de l'entreprise (rattaché ou non à un département). */
+  private async requireManagerCandidate(employeeId: string, companyId: string) {
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: employeeId, companyId, status: 'ACTIVE' },
+      select: { id: true, branchId: true, departmentId: true },
+    });
+    if (!employee) {
+      throw new BadRequestException(
+        'Le chef de département doit être un employé actif de cette entreprise.',
       );
     }
-    return this.prisma.department.update({
-      where: { id },
+    return employee;
+  }
+
+  /**
+   * Nomme le chef et le rattache au département (et à sa branche). S'il venait d'ailleurs,
+   * il quitte son équipe, et les responsabilités devenues incohérentes lui sont retirées
+   * (chef d'une équipe d'un autre département, directeur d'une autre branche).
+   * Un employé ne dirige qu'un seul département.
+   */
+  private async appointManager(
+    transaction: Prisma.TransactionClient,
+    department: { id: string; name: string; branchId: string | null },
+    employee: {
+      id: string;
+      branchId: string | null;
+      departmentId: string | null;
+    },
+    actorId?: string,
+  ) {
+    const branchId = department.branchId ?? null;
+    if (employee.departmentId !== department.id) {
+      await transaction.employee.update({
+        where: { id: employee.id },
+        data: { departmentId: department.id, branchId, teamId: null },
+      });
+      await transaction.team.updateMany({
+        where: { leadEmployeeId: employee.id },
+        data: { leadEmployeeId: null },
+      });
+      if ((employee.branchId ?? null) !== branchId) {
+        await transaction.branch.updateMany({
+          where: { directorEmployeeId: employee.id },
+          data: { directorEmployeeId: null },
+        });
+      }
+    }
+    await transaction.department.updateMany({
+      where: { managerEmployeeId: employee.id, id: { not: department.id } },
+      data: { managerEmployeeId: null },
+    });
+    await transaction.department.update({
+      where: { id: department.id },
+      data: { managerEmployeeId: employee.id },
+    });
+    await transaction.employeeHistory.create({
       data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.managerEmployeeId !== undefined
-          ? { managerEmployeeId: dto.managerEmployeeId }
-          : {}),
+        employeeId: employee.id,
+        actorId: actorId ?? null,
+        type: 'PROFILE_UPDATED',
+        description:
+          employee.departmentId === department.id
+            ? `Nommé chef du département « ${department.name} »`
+            : `Nommé chef du département « ${department.name} » et rattaché à ce département`,
       },
-      include: departmentInclude,
     });
   }
 

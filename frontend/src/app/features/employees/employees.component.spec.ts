@@ -169,14 +169,14 @@ describe('EmployeesComponent — formulaire employé', () => {
       'Spécialité du poste',
       'Entreprise',
       'Branche (optionnelle)',
-      'Département',
+      'Département (optionnel)',
       'Équipe (optionnelle)',
       'Responsabilités (facultatif)',
     ]);
     const departments = Array.from(form.querySelectorAll('#employee-department option'))
       .map((item) => item.textContent?.trim() ?? '')
       .filter(Boolean);
-    expect(departments).toEqual(['Sélectionner un département…', 'Informatique', 'Ressources humaines']);
+    expect(departments).toEqual(['Aucun — rattaché à l’entreprise (branche) seulement', 'Informatique', 'Ressources humaines']);
     const submit = form.querySelector('.wizard-next') as HTMLButtonElement;
     expect(submit.textContent?.trim()).toBe('Créer l’employé');
   });
@@ -451,16 +451,18 @@ describe('EmployeesComponent — formulaire employé', () => {
     );
   });
 
-  it('directeur de branche : le département devient facultatif', () => {
-    const department = component.employeeForm.controls.departmentId;
-    department.setValue('');
-    expect(department.hasError('required')).toBeTrue();
+  it('le département est facultatif : un employé peut être rattaché à l’entreprise seulement', () => {
+    fillValidForm();
+    component.employeeForm.patchValue({ branchId: '', departmentId: '', teamId: '' });
+    expect(component.employeeForm.controls.departmentId.valid).toBeTrue();
+    expect(component.stepError(3)).toBe('');
 
-    component.employeeForm.controls.isBranchDirector.setValue(true);
-    expect(department.valid).toBeTrue();
-
-    component.employeeForm.controls.isBranchDirector.setValue(false);
-    expect(department.hasError('required')).toBeTrue();
+    component.currentStep.set(3);
+    component.saveEmployee();
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === `${API_URL}/employees`);
+    expect(request.request.body).toEqual(
+      jasmine.objectContaining({ companyId: 'co-kusa', branchId: null, departmentId: null, teamId: null }),
+    );
   });
 
   it('affiche le message d’erreur renvoyé par l’API', () => {

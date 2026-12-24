@@ -703,14 +703,14 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                       </select>
                     </div>
                     <div class="field">
-                      <label for="employee-department">Département @if (!branchDirector()) { <span class="required">*</span> } @else { <span class="optional-tag">(facultatif pour un directeur)</span> }</label>
+                      <label for="employee-department">Département (optionnel)</label>
                       <select id="employee-department" formControlName="departmentId" (change)="onDepartmentChange()">
-                        <option value="">Sélectionner un département…</option>
+                        <option value="">Aucun — rattaché à l’entreprise{{ selectedBranchId() ? ' (branche)' : '' }} seulement</option>
                         @for (department of availableDepartments(); track department.id) {
                           <option [value]="department.id">{{ department.name }}</option>
                         }
                       </select>
-                      @if (fieldError('departmentId'); as message) { <small class="field-error">{{ message }}</small> } @else if (selectedCompanyId() && availableDepartments().length === 0) { <small class="field-hint">Aucun département {{ selectedBranchId() ? 'dans cette branche' : 'sans branche' }} pour cette entreprise.</small> }
+                      @if (fieldError('departmentId'); as message) { <small class="field-error">{{ message }}</small> } @else if (selectedCompanyId() && availableDepartments().length === 0) { <small class="field-hint">Aucun département {{ selectedBranchId() ? 'dans cette branche' : 'sans branche' }} pour cette entreprise : l’employé peut être rattaché à l’entreprise seulement.</small> } @else if (!selectedDepartmentId()) { <small class="field-hint">Il pourra être placé plus tard, par exemple en le nommant chef d’un nouveau département.</small> }
                     </div>
                     <div class="field">
                       <label for="employee-team">Équipe (optionnelle)</label>
@@ -1719,7 +1719,8 @@ export class EmployeesComponent implements OnInit {
       qualificationIds: new FormControl<string[]>([], { nonNullable: true }),
       companyId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       branchId: new FormControl('', { nonNullable: true }),
-      departmentId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      // Facultatif : un employé peut n'être rattaché qu'à l'entreprise (ou à une branche).
+      departmentId: new FormControl('', { nonNullable: true }),
       teamId: new FormControl('', { nonNullable: true }),
       // Responsabilités : indépendantes du rattachement (un chef peut aussi être membre d'une équipe).
       isBranchDirector: new FormControl(false, { nonNullable: true }),
@@ -1848,7 +1849,6 @@ export class EmployeesComponent implements OnInit {
   );
 
   readonly selectedTeamId = toSignal(this.employeeForm.controls.teamId.valueChanges, { initialValue: '' });
-  readonly branchDirector = toSignal(this.employeeForm.controls.isBranchDirector.valueChanges, { initialValue: false });
   readonly teamLead = toSignal(this.employeeForm.controls.isTeamLead.valueChanges, { initialValue: false });
 
   /** Unités sélectionnées dans l'affectation, que l'employé peut diriger. */
@@ -1861,11 +1861,6 @@ export class EmployeesComponent implements OnInit {
   readonly selectedTeam = computed(() =>
     this.referenceData().teams.find((team) => team.id === this.selectedTeamId()) ?? null,
   );
-
-  /** Directeur de branche coché ou décoché : le département devient facultatif ou obligatoire. */
-  protected readonly departmentRule = this.employeeForm.controls.isBranchDirector.valueChanges
-    .pipe(takeUntilDestroyed())
-    .subscribe(() => this.syncDepartmentRequirement());
 
   readonly domainCategories = computed(() =>
     this.referenceData().skillCategories.filter(
@@ -2008,7 +2003,6 @@ export class EmployeesComponent implements OnInit {
     this.usernameEdited = false;
     this.usernameState.set('idle');
     this.employeeForm.reset(EMPTY_EMPLOYEE_FORM);
-    this.syncDepartmentRequirement();
     this.applyAccountValidators(true);
     this.currentStep.set(0);
     this.cancelAddingValue();
@@ -2080,7 +2074,6 @@ export class EmployeesComponent implements OnInit {
       monthlyGrossSalary: employee.salarySettings?.[0] ? employee.salarySettings[0].monthlyGrossSalaryMillimes / 1000 : '',
       status: employee.status,
     });
-    this.syncDepartmentRequirement();
     this.applyAccountValidators(hasAccount);
     this.currentStep.set(0);
     this.cancelAddingValue();
@@ -2454,12 +2447,10 @@ export class EmployeesComponent implements OnInit {
     this.employeeForm.patchValue({
       branchId: '', departmentId: '', teamId: '', isBranchDirector: false, isDepartmentManager: false, isTeamLead: false,
     });
-    this.syncDepartmentRequirement();
   }
 
   onBranchChange(): void {
     this.employeeForm.patchValue({ departmentId: '', teamId: '', isBranchDirector: false, isDepartmentManager: false, isTeamLead: false });
-    this.syncDepartmentRequirement();
   }
 
   onDepartmentChange(): void {
@@ -2468,17 +2459,6 @@ export class EmployeesComponent implements OnInit {
 
   onTeamChange(): void {
     this.employeeForm.patchValue({ isTeamLead: false, teamMember: true });
-  }
-
-  /** Le département est obligatoire, sauf pour un directeur de branche. */
-  syncDepartmentRequirement(): void {
-    const control = this.employeeForm.controls.departmentId;
-    if (this.employeeForm.controls.isBranchDirector.value) {
-      control.removeValidators(Validators.required);
-    } else {
-      control.addValidators(Validators.required);
-    }
-    control.updateValueAndValidity({ emitEvent: false });
   }
 
   /** Responsabilités de l'employé dans l'organigramme (ex. Chef de l'équipe « Paie »). */

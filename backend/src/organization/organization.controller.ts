@@ -18,6 +18,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { createReadStream } from 'node:fs';
 import { AccessTokenGuard } from '../auth/access-token.guard';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import { CurrentUser } from '../auth/current-user.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
 import {
@@ -108,8 +110,11 @@ export class OrganizationController {
 
   @Post('departments')
   @RequirePermissions('organization.manage')
-  createDepartment(@Body() dto: CreateDepartmentDto) {
-    return this.organizationService.createDepartment(dto);
+  createDepartment(
+    @Body() dto: CreateDepartmentDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.organizationService.createDepartment(dto, user.id);
   }
 
   @Post('teams')
@@ -153,8 +158,9 @@ export class OrganizationController {
   updateDepartment(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateDepartmentDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.organizationService.updateDepartment(id, dto);
+    return this.organizationService.updateDepartment(id, dto, user.id);
   }
 
   @Delete('departments/:id')

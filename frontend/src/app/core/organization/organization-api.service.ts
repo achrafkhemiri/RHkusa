@@ -98,6 +98,8 @@ export interface DepartmentPayload {
   companyId: string;
   branchId?: string | null;
   name: string;
+  /** Chef (facultatif) : employé actif de l'entreprise, rattaché automatiquement au département. */
+  managerEmployeeId?: string | null;
 }
 
 export interface TeamPayload {

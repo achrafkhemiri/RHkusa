@@ -494,7 +494,7 @@ describe('EmployeesService', () => {
       expect(transactionMock.team.update).not.toHaveBeenCalled();
     });
 
-    it('accepte un directeur de branche sans département, et refuse les autres', async () => {
+    it('accepte un employé rattaché à l’entreprise seulement (département facultatif)', async () => {
       await service.createEmployee(
         validDto({
           departmentId: null,
@@ -507,10 +507,10 @@ describe('EmployeesService', () => {
 
       await expect(
         service.createEmployee(
-          validDto({ departmentId: null, teamId: null }),
+          validDto({ branchId: null, departmentId: null, teamId: null }),
           'actor-id',
         ),
-      ).rejects.toThrow('Le département est obligatoire');
+      ).resolves.toBeDefined();
     });
 
     it('refuse une responsabilité hors du rattachement', async () => {

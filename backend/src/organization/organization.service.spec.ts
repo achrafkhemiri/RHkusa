@@ -55,8 +55,22 @@ describe('OrganizationService', () => {
       count: jest.fn(),
       delete: jest.fn(),
     },
-    employee: { count: jest.fn(), findMany: jest.fn() },
+    employee: { count: jest.fn(), findMany: jest.fn(), findFirst: jest.fn() },
     project: { findMany: jest.fn().mockResolvedValue([]) },
+    $transaction: jest.fn(),
+  };
+  /** Client de transaction : nomination d'un chef de département. */
+  const transactionMock = {
+    department: {
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+    },
+    employee: { update: jest.fn() },
+    team: { updateMany: jest.fn() },
+    branch: { updateMany: jest.fn() },
+    employeeHistory: { create: jest.fn() },
   };
 
   beforeEach(async () => {
@@ -72,6 +86,18 @@ describe('OrganizationService', () => {
     prismaMock.branch.create.mockImplementation(echo(ID.branch));
     prismaMock.department.create.mockImplementation(echo(ID.department));
     prismaMock.team.create.mockImplementation(echo(ID.team));
+    prismaMock.$transaction.mockImplementation(
+      (callback: (client: typeof transactionMock) => Promise<unknown>) =>
+        callback(transactionMock),
+    );
+    transactionMock.department.create.mockResolvedValue({
+      id: ID.department,
+      name: 'Finance',
+      branchId: null,
+    });
+    transactionMock.department.findUniqueOrThrow.mockResolvedValue({
+      id: ID.department,
+    });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -201,6 +227,65 @@ describe('OrganizationService', () => {
           name: 'Finance',
         }),
       ).resolves.toBeDefined();
+    });
+
+    it('nomme un chef rattaché à l’entreprise seulement et le place dans le nouveau département', async () => {
+      prismaMock.employee.findFirst.mockResolvedValue({
+        id: ID.employee,
+        branchId: null,
+        departmentId: null,
+      });
+
+      await service.createDepartment(
+        {
+          companyId: ID.company,
+          name: 'Finance',
+          managerEmployeeId: ID.employee,
+        },
+        ID.actor,
+      );
+
+      expect(prismaMock.employee.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: ID.employee, companyId: ID.company, status: 'ACTIVE' },
+        }),
+      );
+      expect(transactionMock.employee.update).toHaveBeenCalledWith({
+        where: { id: ID.employee },
+        data: { departmentId: ID.department, branchId: null, teamId: null },
+      });
+      expect(transactionMock.department.update).toHaveBeenCalledWith({
+        where: { id: ID.department },
+        data: { managerEmployeeId: ID.employee },
+      });
+      // Il ne dirige plus d'autre département ni d'équipe ailleurs.
+      expect(transactionMock.department.updateMany).toHaveBeenCalledWith({
+        where: { managerEmployeeId: ID.employee, id: { not: ID.department } },
+        data: { managerEmployeeId: null },
+      });
+      expect(transactionMock.team.updateMany).toHaveBeenCalled();
+      expect(transactionMock.branch.updateMany).not.toHaveBeenCalled();
+      expect(transactionMock.employeeHistory.create).toHaveBeenCalledWith({
+        data: {
+          employeeId: ID.employee,
+          actorId: ID.actor,
+          type: 'PROFILE_UPDATED',
+          description:
+            'Nommé chef du département « Finance » et rattaché à ce département',
+        },
+      });
+    });
+
+    it('refuse un chef qui n’est pas un employé actif de l’entreprise', async () => {
+      prismaMock.employee.findFirst.mockResolvedValue(null);
+      await expect(
+        service.createDepartment({
+          companyId: ID.company,
+          name: 'Finance',
+          managerEmployeeId: ID.employee,
+        }),
+      ).rejects.toThrow('Le chef de département doit être un employé actif');
+      expect(prismaMock.$transaction).not.toHaveBeenCalled();
     });
 
     it('refuse un département en double dans la même branche', async () => {

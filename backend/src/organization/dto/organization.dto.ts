@@ -81,6 +81,15 @@ export class CreateDepartmentDto {
   @MinLength(2)
   @MaxLength(120)
   name!: string;
+
+  /**
+   * Chef de département (facultatif) : un employé actif de l'entreprise, même rattaché
+   * à l'entreprise seulement. Il est automatiquement rattaché au nouveau département.
+   */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsUUID('4')
+  managerEmployeeId?: string | null;
 }
 
 export class CreateTeamDto {
@@ -153,7 +162,10 @@ export class UpdateDepartmentDto {
   @MaxLength(120)
   name?: string;
 
-  /** Manager (employé du département) qui valide l'étape « Manager » ; null pour retirer. */
+  /**
+   * Chef de département qui valide l'étape « Manager » ; null pour retirer. Un employé actif de
+   * l'entreprise qui n'est pas encore dans ce département y est rattaché automatiquement.
+   */
   @IsOptional()
   @ValidateIf((_, value) => value !== null)
   @IsUUID('4')

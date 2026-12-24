@@ -177,6 +177,9 @@
             </div>
 
             <ul class="org-children">
+              @for (employee of directEmployeesOfCompany(company.id); track employee.id) {
+                <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
+              }
               @for (branch of branchesOf(company.id); track branch.id) {
                 <li>
                   <div class="node node-branch">
@@ -337,7 +340,31 @@
                 }
               </div>
             }
-            @if ((state.kind === 'branch' || state.kind === 'department' || state.kind === 'team') && state.mode === 'edit') {
+            @if (state.kind === 'department') {
+              <div class="field">
+                <label for="entity-responsible">
+                  Chef de département <span>(facultatif · valide les demandes, voir Configuration › Workflows)</span>
+                </label>
+                <select class="field-control" id="entity-responsible" formControlName="responsibleId">
+                  <option value="">Aucun pour le moment</option>
+                  @for (group of departmentManagerGroups(state); track group.label) {
+                    <optgroup [label]="group.label">
+                      @for (employee of group.employees; track employee.id) {
+                        <option [value]="employee.id">{{ employee.firstName }} {{ employee.lastName }} · {{ employee.employeeNumber }}</option>
+                      }
+                    </optgroup>
+                  }
+                </select>
+                @if (managerNotice(state); as notice) {
+                  <span class="field-hint">{{ notice }}</span>
+                } @else if (departmentManagerGroups(state).length === 0) {
+                  <span class="field-hint">Aucun employé actif dans cette entreprise : créez d’abord l’employé (le département est facultatif sur sa fiche).</span>
+                } @else {
+                  <span class="field-hint">Tous les employés actifs de l’entreprise sont proposés, même ceux sans département.</span>
+                }
+              </div>
+            }
+            @if ((state.kind === 'branch' || state.kind === 'team') && state.mode === 'edit') {
               <div class="field">
                 <label for="entity-responsible">
                   {{ state.kind === 'branch' ? 'Directeur' : state.kind === 'team' ? 'Chef d’équipe' : 'Chef de département' }}

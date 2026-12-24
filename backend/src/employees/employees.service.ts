@@ -13,7 +13,6 @@ import {
 } from '@nestjs/common';
 import {
   applyLeadership,
-  assertDepartmentOrDirector,
   currentLeadership,
   NO_LEADERSHIP,
   resolveLeadership,
@@ -570,7 +569,6 @@ export class EmployeesService {
       dto,
       NO_LEADERSHIP,
     );
-    assertDepartmentOrDirector(state, leadership);
 
     const employeeNumber =
       dto.employeeNumber?.trim() || (await this.nextEmployeeNumber());
@@ -755,7 +753,6 @@ export class EmployeesService {
       dto,
       previousLeadership,
     );
-    assertDepartmentOrDirector(state, leadership);
     const leadershipChanged = !sameLeadership(previousLeadership, leadership);
     const skillCategoriesChanged = dto.skillCategoryIds !== undefined;
     const qualificationsChanged =

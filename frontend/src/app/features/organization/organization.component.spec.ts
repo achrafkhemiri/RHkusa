@@ -198,6 +198,7 @@ describe('OrganizationComponent', () => {
       companyId: 'co-kusa',
       branchId: null,
       name: 'Finance',
+      managerEmployeeId: null,
     });
   });
 
@@ -208,6 +209,52 @@ describe('OrganizationComponent', () => {
     component.saveEntity();
 
     expect(http.expectOne(`${BASE}/departments`).request.body.branchId).toBe('br-sfax');
+  });
+
+  it('nomme à la création un chef rattaché à l’entreprise seulement', async () => {
+    component.employees.update((employees) => [
+      ...employees,
+      {
+        id: 'emp-4',
+        employeeNumber: 'EMP-0004',
+        firstName: 'Anis',
+        lastName: 'Mejri',
+        status: 'ACTIVE',
+        companyId: 'co-kusa',
+        branchId: null,
+        departmentId: null,
+        teamId: null,
+      },
+    ]);
+    // Visible dans l'organigramme, directement sous l'entreprise.
+    expect(component.directEmployeesOfCompany('co-kusa').map((e) => e.id)).toEqual(['emp-4']);
+
+    component.openCreate('department', { companyId: 'co-kusa', branchId: null });
+    const state = component.entityDialogState()!;
+    const groups = component.departmentManagerGroups(state);
+    expect(groups.map((group) => group.label)).toEqual([
+      'Rattachés à l’entreprise seulement',
+      'Dans un autre département (sera déplacé)',
+    ]);
+    expect(groups[0].employees.map((e) => e.id)).toEqual(['emp-4']);
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect((fixture.nativeElement as HTMLElement).querySelector('#entity-responsible')).not.toBeNull();
+
+    component.entityForm.patchValue({ name: 'Achats', responsibleId: 'emp-4' });
+    expect(component.managerNotice(state)).toBe('Anis Mejri sera automatiquement rattaché à ce département.');
+    component.entityForm.controls.responsibleId.setValue('emp-2');
+    expect(component.managerNotice(state)).toContain('quittera le département');
+
+    component.entityForm.controls.responsibleId.setValue('emp-4');
+    component.saveEntity();
+    expect(http.expectOne(`${BASE}/departments`).request.body).toEqual({
+      companyId: 'co-kusa',
+      branchId: null,
+      name: 'Achats',
+      managerEmployeeId: 'emp-4',
+    });
   });
 
   it('crée une équipe dans un département', () => {

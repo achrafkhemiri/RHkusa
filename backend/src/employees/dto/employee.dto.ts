@@ -213,7 +213,10 @@ export class CreateEmployeeDto extends EmployeeExtraFieldsDto {
   @IsUUID('4')
   branchId?: string | null;
 
-  /** Obligatoire, sauf pour un directeur de branche (vérifié par le service). */
+  /**
+   * Facultatif : un employé peut n'être rattaché qu'à l'entreprise (ou à une branche),
+   * par exemple avant d'être nommé chef d'un département créé ensuite.
+   */
   @IsOptional()
   @IsUUID('4')
   departmentId?: string | null;

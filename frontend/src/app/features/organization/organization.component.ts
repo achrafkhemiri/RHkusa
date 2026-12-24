@@ -464,6 +464,49 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     });
   }
 
+  /**
+   * Chef de département : tout employé actif de l'entreprise, y compris ceux rattachés à
+   * l'entreprise seulement. Celui qui n'est pas encore dans ce département y sera rattaché.
+   */
+  departmentManagerGroups(state: EntityDialogState): { label: string; employees: Employee[] }[] {
+    const candidates = this.employees()
+      .filter((employee) => employee.status === 'ACTIVE' && employee.companyId === state.companyId)
+      .sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'fr'));
+    const groups = [
+      {
+        label: 'Déjà dans ce département',
+        employees: state.id ? candidates.filter((employee) => employee.departmentId === state.id) : [],
+      },
+      {
+        label: 'Rattachés à l’entreprise seulement',
+        employees: candidates.filter((employee) => !employee.departmentId),
+      },
+      {
+        label: 'Dans un autre département (sera déplacé)',
+        employees: candidates.filter((employee) => employee.departmentId && employee.departmentId !== state.id),
+      },
+    ];
+    return groups.filter((group) => group.employees.length > 0);
+  }
+
+  /** Conséquence du choix du chef, affichée sous la liste. */
+  managerNotice(state: EntityDialogState): string {
+    const employee = this.employees().find((item) => item.id === this.entityValue().responsibleId);
+    if (!employee || (state.id && employee.departmentId === state.id)) return '';
+    const name = `${employee.firstName} ${employee.lastName}`;
+    const current = this.departments().find((item) => item.id === employee.departmentId);
+    return current
+      ? `${name} quittera le département « ${current.name} » et sera rattaché à ce département.`
+      : `${name} sera automatiquement rattaché à ce département.`;
+  }
+
+  /** Employés rattachés à l'entreprise seulement (ni branche ni département), en attente d'affectation. */
+  directEmployeesOfCompany(companyId: string): Employee[] {
+    return this.employees().filter(
+      (employee) => employee.companyId === companyId && !employee.branchId && !employee.departmentId,
+    );
+  }
+
   /** Employés rattachés à la branche sans département (ex. directeur uniquement). */
   directEmployeesOfBranch(branchId: string): Employee[] {
     return this.employees().filter((employee) => employee.branchId === branchId && !employee.departmentId);
@@ -614,6 +657,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
               companyId: state.companyId ?? '',
               branchId: value.branchId,
               name: value.name,
+              managerEmployeeId: value.responsibleId,
             });
       case 'team':
         return id

@@ -192,15 +192,3 @@ export function sameLeadership(a: Leadership, b: Leadership): boolean {
     a.teamId === b.teamId
   );
 }
-
-/** Le département est obligatoire, sauf pour un directeur de branche. */
-export function assertDepartmentOrDirector(
-  placement: Placement,
-  target: Leadership,
-): void {
-  if (!placement.departmentId && !target.branchId) {
-    throw new BadRequestException(
-      'Le département est obligatoire (sauf pour un directeur de branche).',
-    );
-  }
-}
