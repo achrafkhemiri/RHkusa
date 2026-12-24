@@ -485,7 +485,7 @@ export class CertificatesService {
         info: {
           Title: title,
           Subject: 'Attestation RH',
-          Author: company.name ?? undefined,
+          ...(company.name ? { Author: company.name } : {}),
         },
       });
       const chunks: Buffer[] = [];
