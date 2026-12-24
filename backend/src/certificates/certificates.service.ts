@@ -485,8 +485,8 @@ export class CertificatesService {
   }
 
   /**
-   * Papier à en-tête : logo de l'entreprise et titre encadré en haut, texte justifié,
-   * bloc signature, et bandeau des coordonnées de l'entreprise en pied de page.
+   * Papier à en-tête : logo de l'entreprise et titre en haut, texte justifié,
+   * bloc signature, et coordonnées de l'entreprise en pied de page.
    */
   private renderPdf(
     title: string,
@@ -516,7 +516,7 @@ export class CertificatesService {
       const pageWidth = document.page.width;
       const contentWidth = pageWidth - left * 2;
 
-      // En-tête : le logo à gauche (ou les initiales), le titre encadré à sa droite.
+      // En-tête : le logo à gauche (ou les initiales), le titre à sa droite.
       const top = 40;
       const logoSize = company.name ? 64 : 0;
       if (company.name) {
@@ -557,10 +557,6 @@ export class CertificatesService {
       });
       const boxHeight = titleHeight + 18;
       const boxY = top + Math.max(0, (logoSize - boxHeight) / 2);
-      document
-        .rect(boxX, boxY, boxWidth, boxHeight)
-        .lineWidth(1.2)
-        .fillAndStroke('#eef0f6', '#1f2937');
       document.fillColor('#111827').text(titleText, boxX + 12, boxY + 9, {
         width: boxWidth - 24,
         align: 'center',
@@ -625,7 +621,7 @@ export class CertificatesService {
           });
       }
 
-      // Pied de page sur chaque page : bandeau coloré, coordonnées séparées par des traits blancs.
+      // Pied de page sur chaque page : fond blanc, texte noir, coordonnées séparées par des traits.
       const segments = company.name
         ? [
             { title: company.name, value: company.address },
@@ -649,14 +645,13 @@ export class CertificatesService {
         const bandWidth = pageWidth - bandX * 2;
         const bandY = document.page.height - 24 - bandHeight;
         if (segments.length) {
-          document.rect(bandX, bandY, bandWidth, bandHeight).fill(accent);
           const cellWidth = bandWidth / segments.length;
           segments.forEach((segment, position) => {
             const cellX = bandX + cellWidth * position;
             if (position > 0) {
               document
-                .rect(cellX - 1, bandY + 7, 2, bandHeight - 14)
-                .fill('#ffffff');
+                .rect(cellX - 0.5, bandY + 7, 1, bandHeight - 14)
+                .fill('#111827');
             }
             const cell = {
               width: cellWidth - 16,
@@ -667,7 +662,7 @@ export class CertificatesService {
             document
               .font('Helvetica-Bold')
               .fontSize(7.5)
-              .fillColor('#ffffff')
+              .fillColor('#111827')
               .text(
                 segment.title.toLocaleUpperCase('fr-FR'),
                 cellX + 8,
@@ -677,7 +672,7 @@ export class CertificatesService {
             document
               .font('Helvetica')
               .fontSize(7.5)
-              .fillColor('#e0e7ff')
+              .fillColor('#111827')
               .text(segment.value, cellX + 8, bandY + 20, cell);
           });
         }
