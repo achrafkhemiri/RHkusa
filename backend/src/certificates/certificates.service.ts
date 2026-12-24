@@ -5,6 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { readFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import PDFDocument from 'pdfkit';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -385,7 +387,13 @@ export class CertificatesService {
       placeholderPattern,
       (_match, key: keyof typeof values) => values[key],
     );
-    const buffer = await this.renderPdf(template.name, body);
+    const buffer = await this.renderPdf(template.name, body, {
+      name: employee.company?.name ?? null,
+      address: employee.company?.address ?? null,
+      phone: employee.company?.phone ?? null,
+      taxId: employee.company?.taxId ?? null,
+      logo: await this.companyLogo(employee.company),
+    });
     return {
       buffer,
       filename: `attestation-${employee.employeeNumber}-${issuedAt
@@ -429,27 +437,293 @@ export class CertificatesService {
     }).format(value);
   }
 
-  private renderPdf(title: string, body: string): Promise<Buffer> {
+  /** Logo de l'entreprise pour l'en-tête ; PDFKit ne lit que le PNG et le JPEG (sinon : initiales). */
+  private async companyLogo(
+    company?: {
+      logoStorageKey?: string | null;
+      logoMimeType?: string | null;
+    } | null,
+  ): Promise<Buffer | null> {
+    if (
+      !company?.logoStorageKey ||
+      !['image/png', 'image/jpeg'].includes(company.logoMimeType ?? '')
+    ) {
+      return null;
+    }
+    try {
+      return await readFile(
+        join(
+          process.cwd(),
+          'storage',
+          'company-logos',
+          basename(company.logoStorageKey),
+        ),
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Papier à en-tête : logo et nom de l'entreprise en haut, titre encadré,
+   * texte justifié, bloc signature, et coordonnées de l'entreprise en pied de page.
+   */
+  private renderPdf(
+    title: string,
+    body: string,
+    company: CertificateLetterhead,
+  ): Promise<Buffer> {
     return new Promise((resolve, reject) => {
+      const accent = '#3730a3';
+      const muted = '#5b6478';
+      const left = 64;
+      const footerHeight = 86;
       const document = new PDFDocument({
         size: 'A4',
-        margin: 64,
-        info: { Title: title, Subject: 'Attestation RH' },
+        margins: { top: 48, left, right: left, bottom: footerHeight + 24 },
+        bufferPages: true,
+        info: {
+          Title: title,
+          Subject: 'Attestation RH',
+          Author: company.name ?? undefined,
+        },
       });
       const chunks: Buffer[] = [];
       document.on('data', (chunk: Buffer) => chunks.push(chunk));
       document.on('error', reject);
       document.on('end', () => resolve(Buffer.concat(chunks)));
+
+      const pageWidth = document.page.width;
+      const contentWidth = pageWidth - left * 2;
+
+      // En-tête : logo (ou initiales) puis nom et coordonnées de l'entreprise.
+      if (company.name) {
+        const top = 40;
+        const logoSize = 72;
+        if (company.logo) {
+          try {
+            document.image(company.logo, left, top, {
+              fit: [logoSize, logoSize],
+              align: 'center',
+              valign: 'center',
+            });
+          } catch {
+            this.drawInitials(
+              document,
+              company.name,
+              left,
+              top,
+              logoSize,
+              accent,
+            );
+          }
+        } else {
+          this.drawInitials(
+            document,
+            company.name,
+            left,
+            top,
+            logoSize,
+            accent,
+          );
+        }
+        const textX = left + logoSize + 18;
+        const textWidth = pageWidth - left - textX;
+        document
+          .font('Helvetica-Bold')
+          .fontSize(20)
+          .fillColor(accent)
+          .text(company.name.toLocaleUpperCase('fr-FR'), textX, top + 6, {
+            width: textWidth,
+          });
+        const details = [
+          company.address,
+          [
+            company.phone ? `Tél : ${company.phone}` : null,
+            company.taxId ? `Matricule fiscal : ${company.taxId}` : null,
+          ]
+            .filter(Boolean)
+            .join('   •   '),
+        ].filter(Boolean);
+        document.font('Helvetica').fontSize(9).fillColor(muted);
+        for (const line of details) {
+          document
+            .moveDown(0.25)
+            .text(line as string, textX, undefined, { width: textWidth });
+        }
+        const ruleY = Math.max(top + logoSize, document.y) + 12;
+        document.rect(left, ruleY, contentWidth, 2.5).fill(accent);
+        document.rect(left, ruleY + 5, contentWidth, 0.8).fill('#a5b4fc');
+        document.y = ruleY + 40;
+      } else {
+        document.y = 72;
+      }
+
+      // Titre dans un cadre grisé.
+      const boxWidth = Math.min(380, contentWidth);
+      const boxX = (pageWidth - boxWidth) / 2;
+      const boxY = document.y;
+      document.font('Helvetica-Bold').fontSize(15);
+      const titleText = title.toLocaleUpperCase('fr-FR');
+      const titleHeight = document.heightOfString(titleText, {
+        width: boxWidth - 24,
+      });
+      const boxHeight = titleHeight + 20;
       document
-        .font('Helvetica-Bold')
-        .fontSize(18)
-        .text(title.toLocaleUpperCase('fr-FR'), { align: 'center' });
-      document.moveDown(2);
-      document
-        .font('Helvetica')
-        .fontSize(12)
-        .text(body, { align: 'justify', lineGap: 7 });
+        .rect(boxX, boxY, boxWidth, boxHeight)
+        .lineWidth(1)
+        .fillAndStroke('#eef0f6', '#8b93a7');
+      document.fillColor('#111827').text(titleText, boxX + 12, boxY + 10, {
+        width: boxWidth - 24,
+        align: 'center',
+      });
+      document.x = left;
+      document.y = boxY + boxHeight + 36;
+
+      // Corps : paragraphes justifiés ; « Fait le … » aligné à droite.
+      document.font('Helvetica').fontSize(12).fillColor('#1f2937');
+      const paragraphs = body
+        .split(/\n\s*\n/)
+        .map((paragraph) => paragraph.trim())
+        .filter(Boolean);
+      for (const paragraph of paragraphs) {
+        const closing = /^Fait\b/i.test(paragraph);
+        if (closing) document.moveDown(0.6);
+        document.text(paragraph, left, undefined, {
+          width: contentWidth,
+          align: closing ? 'right' : 'justify',
+          indent: closing ? 0 : 28,
+          lineGap: 6,
+        });
+        document.moveDown(1);
+      }
+
+      // Bloc signature à droite, avec la place pour le cachet.
+      if (company.name) {
+        const blockHeight = 110;
+        if (
+          document.y + blockHeight >
+          document.page.height - document.page.margins.bottom
+        ) {
+          document.addPage();
+        }
+        const blockX = pageWidth / 2 + 20;
+        const blockWidth = pageWidth - left - blockX;
+        document.moveDown(1);
+        document
+          .font('Helvetica')
+          .fontSize(11)
+          .fillColor('#1f2937')
+          .text(`Pour ${company.name}`, blockX, undefined, {
+            width: blockWidth,
+            align: 'center',
+          });
+        document
+          .moveDown(0.2)
+          .font('Helvetica-Bold')
+          .text('La Direction', blockX, undefined, {
+            width: blockWidth,
+            align: 'center',
+            underline: true,
+          });
+        document
+          .moveDown(0.3)
+          .font('Helvetica-Oblique')
+          .fontSize(8.5)
+          .fillColor(muted)
+          .text('Signature et cachet', blockX, undefined, {
+            width: blockWidth,
+            align: 'center',
+          });
+      }
+
+      // Pied de page sur chaque page : coordonnées de l'entreprise.
+      const range = document.bufferedPageRange();
+      for (
+        let index = range.start;
+        index < range.start + range.count;
+        index++
+      ) {
+        document.switchToPage(index);
+        const bottomMargin = document.page.margins.bottom;
+        document.page.margins.bottom = 0;
+        const footerY = document.page.height - footerHeight;
+        document.rect(left, footerY, contentWidth, 1.5).fill(accent);
+        let lineY = footerY + 10;
+        const footerLine = (
+          text: string,
+          font: string,
+          size: number,
+          color: string,
+        ) => {
+          document
+            .font(font)
+            .fontSize(size)
+            .fillColor(color)
+            .text(text, left, lineY, {
+              width: contentWidth,
+              align: 'center',
+              lineBreak: false,
+            });
+          lineY += size + 4;
+        };
+        if (company.name) {
+          footerLine(company.name, 'Helvetica-Bold', 9, accent);
+          if (company.address)
+            footerLine(`Siège : ${company.address}`, 'Helvetica', 8, muted);
+          const contact = [
+            company.phone ? `Tél : ${company.phone}` : null,
+            company.taxId ? `Matricule fiscal : ${company.taxId}` : null,
+          ].filter(Boolean);
+          if (contact.length)
+            footerLine(contact.join('   •   '), 'Helvetica', 8, muted);
+        }
+        if (range.count > 1) {
+          footerLine(
+            `Page ${index - range.start + 1} / ${range.count}`,
+            'Helvetica',
+            7.5,
+            muted,
+          );
+        }
+        document.page.margins.bottom = bottomMargin;
+      }
       document.end();
     });
   }
+
+  /** Pastille aux initiales quand l'entreprise n'a pas de logo lisible. */
+  private drawInitials(
+    document: PDFKit.PDFDocument,
+    name: string,
+    x: number,
+    y: number,
+    size: number,
+    color: string,
+  ): void {
+    const initials =
+      name
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((word) => word[0]?.toLocaleUpperCase('fr-FR'))
+        .join('') || '?';
+    document.circle(x + size / 2, y + size / 2, size / 2).fill(color);
+    document
+      .font('Helvetica-Bold')
+      .fontSize(size / 2.6)
+      .fillColor('#ffffff')
+      .text(initials, x, y + size / 2 - size / 5.2, {
+        width: size,
+        align: 'center',
+      });
+  }
 }
+
+type CertificateLetterhead = {
+  name: string | null;
+  address: string | null;
+  phone: string | null;
+  taxId: string | null;
+  logo: Buffer | null;
+};
