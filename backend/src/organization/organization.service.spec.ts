@@ -47,6 +47,7 @@ describe('OrganizationService', () => {
       create: jest.fn(),
       count: jest.fn(),
       delete: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
     },
     team: {
       findUnique: jest.fn(),
@@ -68,7 +69,12 @@ describe('OrganizationService', () => {
       findUniqueOrThrow: jest.fn(),
     },
     employee: { update: jest.fn() },
-    team: { updateMany: jest.fn() },
+    team: {
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+    },
     branch: { updateMany: jest.fn() },
     employeeHistory: { create: jest.fn() },
   };
@@ -304,6 +310,70 @@ describe('OrganizationService', () => {
           data: { departmentId: ID.department, name: 'Paie' },
         }),
       );
+    });
+
+    it('nomme le chef dès la création de l’équipe et l’y rattache', async () => {
+      prismaMock.department.findUniqueOrThrow.mockResolvedValue({
+        id: ID.department,
+        companyId: ID.company,
+        branchId: ID.branch,
+      });
+      prismaMock.employee.findFirst.mockResolvedValue({
+        id: ID.employee,
+        branchId: null,
+        departmentId: ID.otherDepartment,
+      });
+      transactionMock.team.create.mockResolvedValue({
+        id: ID.team,
+        name: 'Paie',
+      });
+      transactionMock.team.findUniqueOrThrow.mockResolvedValue({ id: ID.team });
+
+      await service.createTeam(
+        {
+          departmentId: ID.department,
+          name: 'Paie',
+          leadEmployeeId: ID.employee,
+        },
+        ID.actor,
+      );
+
+      expect(prismaMock.employee.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: ID.employee, companyId: ID.company, status: 'ACTIVE' },
+        }),
+      );
+      expect(transactionMock.employee.update).toHaveBeenCalledWith({
+        where: { id: ID.employee },
+        data: {
+          teamId: ID.team,
+          departmentId: ID.department,
+          branchId: ID.branch,
+        },
+      });
+      expect(transactionMock.team.update).toHaveBeenCalledWith({
+        where: { id: ID.team },
+        data: { leadEmployeeId: ID.employee },
+      });
+      expect(transactionMock.department.updateMany).toHaveBeenCalled();
+      expect(transactionMock.branch.updateMany).toHaveBeenCalled();
+    });
+
+    it('refuse un chef d’équipe hors de l’entreprise', async () => {
+      prismaMock.department.findUniqueOrThrow.mockResolvedValue({
+        id: ID.department,
+        companyId: ID.company,
+        branchId: null,
+      });
+      prismaMock.employee.findFirst.mockResolvedValue(null);
+      await expect(
+        service.createTeam({
+          departmentId: ID.department,
+          name: 'Paie',
+          leadEmployeeId: ID.employee,
+        }),
+      ).rejects.toThrow('Le chef d’équipe doit être un employé actif');
+      expect(prismaMock.$transaction).not.toHaveBeenCalled();
     });
   });
 

@@ -505,6 +505,59 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     return groups.filter((group) => group.employees.length > 0);
   }
 
+  /**
+   * Chef d'une nouvelle équipe : tout employé actif de l'entreprise du département.
+   * Il sera rattaché à la nouvelle équipe (et donc à ce département).
+   */
+  teamLeadGroups(state: EntityDialogState): { label: string; employees: Employee[] }[] {
+    const department = this.departments().find((item) => item.id === state.departmentId);
+    if (!department) return [];
+    const candidates = this.employees()
+      .filter((employee) => employee.status === 'ACTIVE' && employee.companyId === department.companyId)
+      .sort((a, b) =>
+        `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'fr'),
+      );
+    const inDepartment = candidates.filter((employee) => employee.departmentId === department.id);
+    const groups = [
+      {
+        label: 'Dans ce département, sans équipe',
+        employees: inDepartment.filter((employee) => !employee.teamId),
+      },
+      {
+        label: 'Dans ce département, autre équipe (changera d’équipe)',
+        employees: inDepartment.filter((employee) => !!employee.teamId),
+      },
+      {
+        label: 'Rattachés à l’entreprise seulement',
+        employees: candidates.filter((employee) => !employee.departmentId),
+      },
+      {
+        label: 'Dans un autre département (sera déplacé)',
+        employees: candidates.filter(
+          (employee) => employee.departmentId && employee.departmentId !== department.id,
+        ),
+      },
+    ];
+    return groups.filter((group) => group.employees.length > 0);
+  }
+
+  /** Conséquence du choix du chef d'une nouvelle équipe, affichée sous la liste. */
+  teamLeadNotice(state: EntityDialogState): string {
+    const employee = this.employees().find((item) => item.id === this.entityValue().responsibleId);
+    if (!employee) return '';
+    const name = `${employee.firstName} ${employee.lastName}`;
+    const team = this.teams().find((item) => item.id === employee.teamId);
+    if (employee.departmentId === state.departmentId) {
+      return team
+        ? `${name} quittera l’équipe « ${team.name} » et sera rattaché à la nouvelle équipe.`
+        : `${name} sera rattaché à la nouvelle équipe.`;
+    }
+    const current = this.departments().find((item) => item.id === employee.departmentId);
+    return current
+      ? `${name} quittera le département « ${current.name} » et sera rattaché à la nouvelle équipe.`
+      : `${name} sera automatiquement rattaché à ce département et à la nouvelle équipe.`;
+  }
+
   /** Conséquence du choix du chef, affichée sous la liste. */
   managerNotice(state: EntityDialogState): string {
     const employee = this.employees().find((item) => item.id === this.entityValue().responsibleId);
@@ -694,7 +747,11 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       case 'team':
         return id
           ? this.api.updateTeam(id, { name: value.name, leadEmployeeId: value.responsibleId })
-          : this.api.createTeam({ departmentId: state.departmentId ?? '', name: value.name });
+          : this.api.createTeam({
+              departmentId: state.departmentId ?? '',
+              name: value.name,
+              leadEmployeeId: value.responsibleId,
+            });
     }
   }
 

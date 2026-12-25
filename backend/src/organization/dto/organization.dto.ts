@@ -101,6 +101,15 @@ export class CreateTeamDto {
   @MinLength(2)
   @MaxLength(120)
   name!: string;
+
+  /**
+   * Chef d'équipe (facultatif) : un employé actif de l'entreprise du département.
+   * Il est automatiquement rattaché à la nouvelle équipe.
+   */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsUUID('4')
+  leadEmployeeId?: string | null;
 }
 
 export class UpdateCompanyDto {

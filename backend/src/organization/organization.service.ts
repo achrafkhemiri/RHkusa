@@ -350,12 +350,94 @@ export class OrganizationService {
     });
   }
 
-  async createTeam(dto: CreateTeamDto) {
+  async createTeam(dto: CreateTeamDto, actorId?: string) {
     await this.requireDepartment(dto.departmentId);
     await this.assertTeamNameFree(dto.departmentId, dto.name);
-    return this.prisma.team.create({
-      data: { departmentId: dto.departmentId, name: dto.name },
-      include: teamInclude,
+    if (!dto.leadEmployeeId) {
+      return this.prisma.team.create({
+        data: { departmentId: dto.departmentId, name: dto.name },
+        include: teamInclude,
+      });
+    }
+    const department = await this.prisma.department.findUniqueOrThrow({
+      where: { id: dto.departmentId },
+      select: { id: true, companyId: true, branchId: true },
+    });
+    const lead = await this.prisma.employee.findFirst({
+      where: {
+        id: dto.leadEmployeeId,
+        companyId: department.companyId,
+        status: 'ACTIVE',
+      },
+      select: { id: true, branchId: true, departmentId: true },
+    });
+    if (!lead) {
+      throw new BadRequestException(
+        'Le chef d’équipe doit être un employé actif de cette entreprise.',
+      );
+    }
+    return this.prisma.$transaction(async (transaction) => {
+      const team = await transaction.team.create({
+        data: { departmentId: department.id, name: dto.name },
+        select: { id: true, name: true },
+      });
+      await this.appointTeamLead(transaction, team, department, lead, actorId);
+      return transaction.team.findUniqueOrThrow({
+        where: { id: team.id },
+        include: teamInclude,
+      });
+    });
+  }
+
+  /**
+   * Nomme le chef de la nouvelle équipe et l'y rattache (avec le département et la branche).
+   * Il ne dirige plus d'autre équipe ; s'il change de département ou de branche, les
+   * responsabilités devenues incohérentes lui sont retirées (chef d'un autre département,
+   * directeur d'une autre branche).
+   */
+  private async appointTeamLead(
+    transaction: Prisma.TransactionClient,
+    team: { id: string; name: string },
+    department: { id: string; branchId: string | null },
+    employee: {
+      id: string;
+      branchId: string | null;
+      departmentId: string | null;
+    },
+    actorId?: string,
+  ) {
+    const branchId = department.branchId ?? null;
+    await transaction.employee.update({
+      where: { id: employee.id },
+      data: { teamId: team.id, departmentId: department.id, branchId },
+    });
+    await transaction.team.updateMany({
+      where: { leadEmployeeId: employee.id, id: { not: team.id } },
+      data: { leadEmployeeId: null },
+    });
+    if (employee.departmentId !== department.id) {
+      await transaction.department.updateMany({
+        where: { managerEmployeeId: employee.id },
+        data: { managerEmployeeId: null },
+      });
+    }
+    if ((employee.branchId ?? null) !== branchId) {
+      await transaction.branch.updateMany({
+        where: { directorEmployeeId: employee.id },
+        data: { directorEmployeeId: null },
+      });
+    }
+    await transaction.team.update({
+      where: { id: team.id },
+      data: { leadEmployeeId: employee.id },
+    });
+    await transaction.employeeHistory.create({
+      data: {
+        employeeId: employee.id,
+        actorId: actorId ?? null,
+        type: 'PROFILE_UPDATED',
+        description: `Nommé chef de l’équipe « ${team.name} » et rattaché à cette équipe`,
+      },
     });
   }
 

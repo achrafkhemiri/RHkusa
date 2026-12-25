@@ -364,6 +364,30 @@
                 }
               </div>
             }
+            @if (state.kind === 'team' && state.mode === 'create') {
+              <div class="field">
+                <label for="entity-responsible">
+                  Chef d’équipe <span>(facultatif · valide les demandes, voir Configuration › Workflows)</span>
+                </label>
+                <select class="field-control" id="entity-responsible" formControlName="responsibleId">
+                  <option value="">Aucun pour le moment</option>
+                  @for (group of teamLeadGroups(state); track group.label) {
+                    <optgroup [label]="group.label">
+                      @for (employee of group.employees; track employee.id) {
+                        <option [value]="employee.id">{{ employee.firstName }} {{ employee.lastName }} · {{ employee.employeeNumber }}</option>
+                      }
+                    </optgroup>
+                  }
+                </select>
+                @if (teamLeadNotice(state); as notice) {
+                  <span class="field-hint">{{ notice }}</span>
+                } @else if (teamLeadGroups(state).length === 0) {
+                  <span class="field-hint">Aucun employé actif dans cette entreprise : créez d’abord l’employé.</span>
+                } @else {
+                  <span class="field-hint">Tous les employés actifs de l’entreprise sont proposés ; le chef choisi sera rattaché à cette équipe.</span>
+                }
+              </div>
+            }
             @if ((state.kind === 'branch' || state.kind === 'team') && state.mode === 'edit') {
               <div class="field">
                 <label for="entity-responsible">

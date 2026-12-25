@@ -105,6 +105,8 @@ export interface DepartmentPayload {
 export interface TeamPayload {
   departmentId: string;
   name: string;
+  /** Chef d'équipe facultatif : rattaché automatiquement à la nouvelle équipe. */
+  leadEmployeeId?: string | null;
 }
 
 @Injectable({ providedIn: 'root' })

@@ -278,9 +278,24 @@ describe('OrganizationComponent', () => {
     component.entityForm.controls.name.setValue('Recrutement');
     component.saveEntity();
     const team = http.expectOne(`${BASE}/teams`);
-    expect(team.request.body).toEqual({ departmentId: 'dep-rh', name: 'Recrutement' });
+    expect(team.request.body).toEqual({ departmentId: 'dep-rh', name: 'Recrutement', leadEmployeeId: null });
     team.flush({ id: 'team-recrutement', name: 'Recrutement' });
     http.expectOne(`${BASE}/org-chart`).flush(chart());
+  });
+
+  it('crée une équipe avec son chef choisi parmi les employés de l’entreprise', () => {
+    component.openCreate('team', { departmentId: 'dep-rh' });
+    const state = component.entityDialogState()!;
+    const proposed = component.teamLeadGroups(state).flatMap((group) => group.employees);
+    expect(proposed.length).toBeGreaterThan(0);
+    component.entityForm.controls.name.setValue('Recrutement');
+    component.entityForm.controls.responsibleId.setValue(proposed[0].id);
+    component.saveEntity();
+    expect(http.expectOne(`${BASE}/teams`).request.body).toEqual({
+      departmentId: 'dep-rh',
+      name: 'Recrutement',
+      leadEmployeeId: proposed[0].id,
+    });
   });
 
   it('refuse un nom vide sans appeler l’API', () => {

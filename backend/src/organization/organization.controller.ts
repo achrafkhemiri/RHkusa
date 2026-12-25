@@ -153,7 +153,7 @@ export class OrganizationController {
       'department',
       dto.departmentId,
     );
-    return this.organizationService.createTeam(dto);
+    return this.organizationService.createTeam(dto, user.id);
   }
 
   @Patch('companies/:id')
