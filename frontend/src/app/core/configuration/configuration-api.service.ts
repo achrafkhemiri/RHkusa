@@ -102,20 +102,24 @@ export interface WorkSchedule extends WorkSchedulePayload {
 // ─── Workflows de validation ───────────────────────────────────────────────
 
 export type WorkflowRequestType = 'LEAVE' | 'TRAINING' | 'CERTIFICATE';
-export type WorkflowStepRole = 'TEAM_LEAD' | 'MANAGER' | 'HR' | 'ADMIN';
+/**
+ * Nature d'une étape : responsable du demandeur dans l'organigramme (LEADER), comptes
+ * d'un rôle choisi (ROLE), administrateurs (ADMIN), ou ancien groupe RH (HR).
+ */
+export type WorkflowStepKind = 'LEADER' | 'ROLE' | 'ADMIN' | 'HR';
 
-/** Ordre fixe des étapes possibles d'un circuit. */
-export const WORKFLOW_ROLES: { role: WorkflowStepRole; label: string; hint: string }[] = [
-  { role: 'TEAM_LEAD', label: 'Chef d’équipe', hint: 'Chef de l’équipe du demandeur (Organisation)' },
-  { role: 'MANAGER', label: 'Manager', hint: 'Manager du département du demandeur (Organisation)' },
-  { role: 'HR', label: 'Ressources humaines', hint: 'Comptes ayant la gestion des congés / formations' },
-  { role: 'ADMIN', label: 'Administrateur', hint: 'Comptes administrateur' },
-];
+/** Étape d'un circuit : code du rôle (Rôles et permissions), nom actuel et nature. */
+export interface WorkflowChainStep {
+  code: string;
+  name: string;
+  kind: WorkflowStepKind;
+}
 
 export interface WorkflowChain {
   requestType: WorkflowRequestType;
   subTypeCode: string | null;
-  roles: WorkflowStepRole[];
+  /** Étapes dans l'ordre de validation. */
+  steps: WorkflowChainStep[];
   /** Rien d'enregistré : circuit par défaut (RH seuls). */
   isDefault: boolean;
 }
@@ -129,7 +133,8 @@ export interface WorkflowGroup {
 export interface WorkflowPayload {
   requestType: WorkflowRequestType;
   subTypeCode?: string | null;
-  roles?: WorkflowStepRole[];
+  /** Codes des rôles, dans l'ordre de validation. */
+  steps?: string[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -204,6 +209,11 @@ export class ConfigurationApiService {
 
   listWorkflows(): Observable<WorkflowGroup[]> {
     return this.http.get<WorkflowGroup[]>(`${this.baseUrl}/workflows`);
+  }
+
+  /** Rôles proposés comme étapes (ceux de « Rôles et permissions »). */
+  listWorkflowRoles(): Observable<WorkflowChainStep[]> {
+    return this.http.get<WorkflowChainStep[]>(`${this.baseUrl}/workflows/roles`);
   }
 
   saveWorkflow(payload: WorkflowPayload): Observable<WorkflowChain> {

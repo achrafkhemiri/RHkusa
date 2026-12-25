@@ -135,7 +135,9 @@ export interface LeaveEstimate {
 }
 
 export interface ApprovalStep {
-  role: 'TEAM_LEAD' | 'MANAGER' | 'HR' | 'ADMIN';
+  role: 'TEAM_LEAD' | 'MANAGER' | 'BRANCH_DIRECTOR' | 'HR' | 'ROLE' | 'ADMIN';
+  /** Nom du rôle au moment de la demande (ex. « Manager »). */
+  roleName?: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SKIPPED';
   approverUserId?: string | null;
   decidedAt?: string | null;

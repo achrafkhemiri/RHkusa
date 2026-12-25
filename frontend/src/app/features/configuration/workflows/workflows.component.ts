@@ -5,11 +5,11 @@ import { forkJoin } from 'rxjs';
 import { CertificatesApiService } from '../../../core/certificates/certificates-api.service';
 import {
   ConfigurationApiService,
-  WORKFLOW_ROLES,
   WorkflowChain,
+  WorkflowChainStep,
   WorkflowGroup,
   WorkflowRequestType,
-  WorkflowStepRole,
+  WorkflowStepKind,
 } from '../../../core/configuration/configuration-api.service';
 import { apiErrorMessage } from '../../../core/http-error';
 import { LeavesApiService } from '../../../core/leaves/leaves-api.service';
@@ -33,39 +33,35 @@ const TABS: RequestTab[] = [
   { type: 'CERTIFICATE', label: 'Attestations', title: 'Attestations', hasSubTypes: true },
 ];
 
-/** Présentation des étapes : libellé, description, couleur et icône. */
-const STEP_META: Record<WorkflowStepRole, { title: string; short: string; description: string; color: string; icon: string }> = {
-  TEAM_LEAD: {
-    title: 'Étape Chef d’équipe',
-    short: 'Chef d’équipe',
-    description: 'Validation par le chef de l’équipe du demandeur',
+/** Présentation d'une étape selon sa nature : couleur, icône et explication. */
+const KIND_META: Record<WorkflowStepKind, { color: string; icon: string; description: string; group: string }> = {
+  LEADER: {
     color: '#0f766e',
     icon: 'M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6L3.3 9.2l6.1-.6z',
+    description: 'Le responsable du demandeur dans Organisation valide',
+    group: 'Responsables (organigramme du demandeur)',
   },
-  MANAGER: {
-    title: 'Étape Manager',
-    short: 'Manager',
-    description: 'Validation par le responsable du département',
+  ROLE: {
     color: '#4f46e5',
-    icon: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16',
-  },
-  HR: {
-    title: 'Étape RH',
-    short: 'RH',
-    description: 'Validation finale et administrative',
-    color: '#16a34a',
     icon: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20v-1a5 5 0 0 1 10 0v1M17 11a2.5 2.5 0 1 0 0-5M21 20v-1a4 4 0 0 0-3-3.9',
+    description: 'Tout compte actif ayant ce rôle peut valider',
+    group: 'Vos rôles',
   },
   ADMIN: {
-    title: 'Étape Admin',
-    short: 'Admin',
-    description: 'Validation par l’administrateur système',
     color: '#475569',
     icon: 'M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z',
+    description: 'Les comptes administrateur valident',
+    group: 'Administration',
+  },
+  HR: {
+    color: '#16a34a',
+    icon: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16',
+    description: 'Ancienne étape : comptes qui gèrent ce type de demande',
+    group: 'Ancienne étape',
   },
 };
 
-const ORDER = WORKFLOW_ROLES.map((item) => item.role);
+const KIND_ORDER: WorkflowStepKind[] = ['LEADER', 'ROLE', 'ADMIN'];
 
 /** « Workflows de validation » : qui valide les demandes, et dans quel ordre. */
 @Component({
@@ -100,9 +96,10 @@ const ORDER = WORKFLOW_ROLES.map((item) => item.role);
     .flow { align-items: center; display: flex; flex-wrap: wrap; gap: 0.35rem; }
     .node {
       align-items: center; border-radius: 0.6rem; color: #fff; display: inline-flex; flex-direction: column; font-size: 0.66rem;
-      font-weight: 750; gap: 0.25rem; height: 4.1rem; justify-content: center; letter-spacing: 0.03em; text-align: center;
-      text-transform: uppercase; width: 4.6rem;
+      font-weight: 750; gap: 0.25rem; height: 4.4rem; justify-content: center; letter-spacing: 0.03em; padding: 0 0.35rem; text-align: center;
+      text-transform: uppercase; width: 6.2rem;
     }
+    .node-name { -webkit-box-orient: vertical; -webkit-line-clamp: 2; display: -webkit-box; line-height: 1.2; overflow: hidden; overflow-wrap: anywhere; }
     .node-start { background: var(--surface); border: 1.5px dashed var(--line-strong); color: var(--text-3); }
     .node svg { fill: none; height: 1.1rem; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; width: 1.1rem; }
     .node-start svg { stroke: var(--text-3); }
@@ -110,28 +107,32 @@ const ORDER = WORKFLOW_ROLES.map((item) => item.role);
     .arrow svg { fill: none; height: 1.2rem; stroke: currentColor; stroke-width: 2; width: 1.6rem; }
     .empty-flow { color: var(--danger-text); font-size: 0.82rem; font-weight: 600; }
 
-    .steps { display: grid; gap: 0.55rem; padding: 1rem 1.4rem; }
-    .step { align-items: center; background: var(--surface); border: 1px solid var(--accent-line); border-radius: 0.75rem; display: flex; gap: 0.9rem; padding: 0.75rem 1rem; transition: background 0.15s, border-color 0.15s; }
-    .step.is-on { background: var(--accent-soft); border-color: var(--accent-line); }
+    .steps { display: grid; gap: 0.5rem; list-style: none; margin: 0; padding: 1rem 1.4rem 0.6rem; }
+    .step {
+      align-items: center; background: var(--surface); border: 1px solid var(--accent-line); border-radius: 0.75rem; cursor: grab;
+      display: flex; gap: 0.75rem; padding: 0.65rem 0.8rem; transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
+    }
+    .step:active { cursor: grabbing; }
+    .step.is-dragging { opacity: 0.45; }
+    .step.is-drop-target { border-color: var(--accent); box-shadow: 0 -3px 0 var(--accent) inset, 0 0 0 1px var(--accent); }
+    .step-handle { color: var(--text-4); display: inline-flex; flex: none; }
+    .step-handle svg { fill: currentColor; height: 1.1rem; width: 1.1rem; }
+    .step-order { align-items: center; background: var(--accent); border-radius: 999px; color: #fff; display: inline-flex; flex: none; font-size: 0.72rem; font-weight: 750; height: 1.5rem; justify-content: center; width: 1.5rem; }
     .step-icon { align-items: center; border-radius: 0.55rem; display: inline-flex; flex: none; height: 2.1rem; justify-content: center; width: 2.1rem; }
     .step-icon svg { fill: none; height: 1.05rem; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; width: 1.05rem; }
-    .step-text { display: grid; flex: 1; gap: 0.1rem; }
-    .step-text strong { color: var(--text); font-size: 0.88rem; }
+    .step-text { display: grid; flex: 1; gap: 0.1rem; min-width: 0; }
+    .step-text strong { color: var(--text); font-size: 0.88rem; overflow-wrap: anywhere; }
     .step-text small { color: var(--text-3); font-size: 0.76rem; }
-    .step-order { background: var(--accent); border-radius: 999px; color: #fff; font-size: 0.68rem; font-weight: 750; padding: 0.12rem 0.5rem; }
+    .step-actions { display: flex; flex: none; gap: 0.3rem; }
+    .empty-steps { color: var(--text-3); font-size: 0.82rem; margin: 0; padding: 0.2rem 0; }
 
-    .switch {
-      background: var(--surface-4); border: 2px solid var(--line-strong); border-radius: 999px; cursor: pointer; flex: none; height: 1.9rem;
-      padding: 0; position: relative; transition: background 0.15s, border-color 0.15s; width: 3.5rem;
+    .add-step { align-items: center; display: flex; flex-wrap: wrap; gap: 0.6rem; padding: 0.4rem 1.4rem 1.1rem; }
+    .add-step label { color: var(--text-2); font-size: 0.8rem; font-weight: 650; }
+    .add-step select {
+      background: var(--surface); border: 1px dashed var(--accent-line); border-radius: 0.6rem; color: var(--text); flex: 1 1 16rem;
+      font: inherit; font-size: 0.85rem; max-width: 28rem; min-height: 2.4rem; padding: 0.4rem 0.6rem;
     }
-    .switch::after {
-      align-items: center; background: var(--text-3); border-radius: 50%; color: #fff; content: '–'; display: flex; font-size: 0.85rem;
-      font-weight: 800; height: 1.35rem; justify-content: center; left: 0.2rem; position: absolute; top: 50%;
-      transform: translateY(-50%); transition: left 0.18s, background 0.15s; width: 1.35rem;
-    }
-    .switch[aria-checked='true'] { background: var(--accent); border-color: var(--accent); }
-    .switch[aria-checked='true']::after { background: var(--surface); color: var(--accent-text); content: '✓'; left: calc(100% - 1.55rem); }
-    .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .add-step small { color: var(--text-4); flex-basis: 100%; font-size: 0.74rem; }
 
     .wf-foot { align-items: center; background: var(--surface-2); border-top: 1px solid var(--accent-line); display: flex; gap: 0.6rem; padding: 0.85rem 1.4rem; }
     .wf-foot .label { color: var(--text-3); flex: 1; font-size: 0.8rem; }
@@ -211,7 +212,7 @@ const ORDER = WORKFLOW_ROLES.map((item) => item.role);
           <ng-container *ngTemplateOutlet="editor; context: { $implicit: group.global }" />
           <footer class="wf-foot">
             @if (draft(group.global).length === 0) {
-              <span class="warn">Activez au moins une étape.</span>
+              <span class="warn">Ajoutez au moins une étape.</span>
             } @else {
               <span class="label">Workflow global — {{ activeMeta().title }}{{ isDirty(group.global) ? ' · modifications non enregistrées' : '' }}</span>
             }
@@ -267,7 +268,7 @@ const ORDER = WORKFLOW_ROLES.map((item) => item.role);
                         <ng-container *ngTemplateOutlet="editor; context: { $implicit: chain }" />
                         <footer class="wf-foot">
                           @if (draft(chain).length === 0) {
-                            <span class="warn">Activez au moins une étape.</span>
+                            <span class="warn">Ajoutez au moins une étape.</span>
                           } @else {
                             <span class="label">{{ subTypeName(chain.subTypeCode) }}</span>
                           }
@@ -286,9 +287,11 @@ const ORDER = WORKFLOW_ROLES.map((item) => item.role);
         <article class="content-card rules-card">
           <div class="panel-heading"><div><h2>Règles appliquées</h2></div></div>
           <ul class="rules">
-            <li>Les étapes se suivent dans l’ordre : Chef d’équipe → Manager → RH → Admin.</li>
-            <li>Le chef d’équipe et le manager se choisissent dans Organisation (modifier une équipe ou un département).</li>
-            <li>Une étape est sautée si personne n’occupe ce rôle pour le demandeur, ou si c’est le demandeur lui-même ; s’il ne reste aucune étape, la demande passe aux RH.</li>
+            <li>Les étapes se suivent dans l’ordre affiché : glissez-déposez une étape (ou utilisez les flèches) pour changer l’ordre.</li>
+            <li>Les étapes sont vos rôles de « Rôles et permissions » (renommer un rôle renomme l’étape).</li>
+            <li>Chef d’équipe, chef de département, directeur de branche : c’est le responsable du demandeur dans Organisation qui valide.</li>
+            <li>Autre rôle (ex. Manager) : tout compte actif ayant ce rôle peut valider, et tous sont notifiés.</li>
+            <li>Une étape est sautée si personne ne peut la valider (ou seulement le demandeur lui-même) ; s’il ne reste aucune étape, la demande passe aux RH.</li>
             <li>Un refus à n’importe quelle étape refuse la demande.</li>
             <li>Un changement de workflow s’applique aux nouvelles demandes ; les demandes en cours gardent le leur.</li>
           </ul>
@@ -305,11 +308,11 @@ const ORDER = WORKFLOW_ROLES.map((item) => item.role);
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg>
             Initiateur
           </span>
-          @for (role of draft(chain); track role) {
+          @for (code of draft(chain); track code) {
             <span class="arrow" aria-hidden="true"><svg viewBox="0 0 32 24"><path d="M2 12h26m-5-5 5 5-5 5" /></svg></span>
-            <span class="node" [style.background]="meta(role).color">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="meta(role).icon" /></svg>
-              {{ meta(role).short }}
+            <span class="node" [style.background]="meta(code, chain).color" [title]="stepName(code, chain)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="meta(code, chain).icon" /></svg>
+              <span class="node-name">{{ stepName(code, chain) }}</span>
             </span>
           }
           @if (draft(chain).length === 0) {
@@ -317,22 +320,52 @@ const ORDER = WORKFLOW_ROLES.map((item) => item.role);
           }
         </div>
       </div>
-      <div class="steps">
-        @for (role of roles; track role) {
-          <div class="step" [class.is-on]="draft(chain).includes(role)">
-            <span class="step-icon" [style.background]="meta(role).color + '1a'" [style.color]="meta(role).color" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path [attr.d]="meta(role).icon" /></svg>
+      <ol class="steps" [attr.aria-label]="'Étapes, dans l’ordre de validation'">
+        @for (code of draft(chain); track code; let index = $index; let first = $first; let last = $last) {
+          <li class="step" draggable="true"
+              [class.is-dragging]="isDragging(chain, index)" [class.is-drop-target]="isDropTarget(chain, index)"
+              (dragstart)="onDragStart(chain, index, $event)" (dragover)="onDragOver(chain, index, $event)"
+              (drop)="onDrop(chain, index, $event)" (dragend)="onDragEnd()">
+            <span class="step-handle" aria-hidden="true" title="Glisser pour déplacer">
+              <svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
+            </span>
+            <span class="step-order">{{ index + 1 }}</span>
+            <span class="step-icon" [style.background]="meta(code, chain).color + '1a'" [style.color]="meta(code, chain).color" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path [attr.d]="meta(code, chain).icon" /></svg>
             </span>
             <span class="step-text">
-              <strong>{{ meta(role).title }}</strong>
-              <small>{{ meta(role).description }}</small>
+              <strong>{{ stepName(code, chain) }}</strong>
+              <small>{{ meta(code, chain).description }}</small>
             </span>
-            @if (draft(chain).includes(role)) {
-              <span class="step-order">Étape {{ draft(chain).indexOf(role) + 1 }}</span>
-            }
-            <button type="button" class="switch" role="switch" [attr.aria-checked]="draft(chain).includes(role)" [attr.aria-label]="meta(role).title" (click)="toggleRole(chain, role)"></button>
-          </div>
+            <span class="step-actions">
+              <button class="action-icon" type="button" [disabled]="first" (click)="move(chain, index, index - 1)" [attr.aria-label]="'Monter ' + stepName(code, chain)" title="Monter">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+              </button>
+              <button class="action-icon" type="button" [disabled]="last" (click)="move(chain, index, index + 1)" [attr.aria-label]="'Descendre ' + stepName(code, chain)" title="Descendre">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
+              <button class="action-icon is-danger" type="button" (click)="removeStep(chain, code)" [attr.aria-label]="'Retirer l’étape ' + stepName(code, chain)" title="Retirer l’étape">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+              </button>
+            </span>
+          </li>
+        } @empty {
+          <li class="empty-steps">Aucune étape : ajoutez-en au moins une ci-dessous.</li>
         }
+      </ol>
+      <div class="add-step">
+        <label [attr.for]="'add-step-' + key(chain)">Ajouter une étape</label>
+        <select [id]="'add-step-' + key(chain)" (change)="addStep(chain, $any($event.target))" [disabled]="addableGroups(chain).length === 0">
+          <option value="">{{ addableGroups(chain).length ? 'Choisir un rôle…' : 'Tous les rôles sont déjà dans le circuit' }}</option>
+          @for (group of addableGroups(chain); track group.kind) {
+            <optgroup [label]="group.label">
+              @for (role of group.roles; track role.code) {
+                <option [value]="role.code">{{ role.name }}</option>
+              }
+            </optgroup>
+          }
+        </select>
+        <small>Les rôles proposés sont ceux de « Rôles et permissions » : un rôle créé là-bas apparaît ici.</small>
       </div>
     </ng-template>
   `,
@@ -344,14 +377,18 @@ export class WorkflowsComponent implements OnInit {
   private readonly certificatesApi = inject(CertificatesApiService);
 
   readonly tabs = TABS;
-  readonly roles = ORDER;
   readonly groups = signal<WorkflowGroup[]>([]);
+  /** Rôles proposés comme étapes (Rôles et permissions). */
+  readonly roleOptions = signal<WorkflowChainStep[]>([]);
+  /** Étape en cours de glissement, et place visée. */
+  readonly dragging = signal<{ key: string; index: number } | null>(null);
+  readonly dropIndex = signal<number | null>(null);
   readonly leaveTypes = signal<SubType[]>([]);
   readonly certificateTypes = signal<SubType[]>([]);
   readonly activeTab = signal<WorkflowRequestType>('LEAVE');
   readonly expanded = signal<string | null>(null);
   /** Étapes modifiées non encore enregistrées, par circuit (« type|sous-type »). */
-  readonly drafts = signal<Record<string, WorkflowStepRole[]>>({});
+  readonly drafts = signal<Record<string, string[]>>({});
   /** Surcharges ajoutées depuis une pastille, pas encore enregistrées. */
   readonly unsaved = signal<Record<string, WorkflowChain>>({});
   readonly loading = signal(true);
@@ -383,11 +420,13 @@ export class WorkflowsComponent implements OnInit {
     this.loading.set(true);
     forkJoin({
       groups: this.api.listWorkflows(),
+      roles: this.api.listWorkflowRoles(),
       types: this.leavesApi.listTypes(),
       certificateTypes: this.certificatesApi.requestTypes(),
     }).subscribe({
-      next: ({ groups, types, certificateTypes }) => {
+      next: ({ groups, roles, types, certificateTypes }) => {
         this.groups.set(groups);
+        this.roleOptions.set(roles);
         this.leaveTypes.set(types.filter((type) => type.isActive));
         this.certificateTypes.set(certificateTypes);
         this.loading.set(false);
@@ -401,8 +440,30 @@ export class WorkflowsComponent implements OnInit {
 
   // ── Affichage ──
 
-  meta(role: WorkflowStepRole) {
-    return STEP_META[role];
+  /** Étape connue : d'abord la liste des rôles, sinon le circuit enregistré (ex. ancienne étape RH). */
+  private stepInfo(code: string, chain: WorkflowChain): WorkflowChainStep {
+    return (
+      this.roleOptions().find((role) => role.code === code) ??
+      chain.steps.find((step) => step.code === code) ?? { code, name: code, kind: 'ROLE' }
+    );
+  }
+
+  stepName(code: string, chain: WorkflowChain): string {
+    return this.stepInfo(code, chain).name;
+  }
+
+  meta(code: string, chain: WorkflowChain) {
+    return KIND_META[this.stepInfo(code, chain).kind];
+  }
+
+  /** Rôles pas encore dans le circuit, regroupés par nature. */
+  addableGroups(chain: WorkflowChain): { kind: WorkflowStepKind; label: string; roles: WorkflowChainStep[] }[] {
+    const used = new Set(this.draft(chain));
+    return KIND_ORDER.map((kind) => ({
+      kind,
+      label: KIND_META[kind].group,
+      roles: this.roleOptions().filter((role) => role.kind === kind && !used.has(role.code)),
+    })).filter((group) => group.roles.length > 0);
   }
 
   subTypes(requestType: WorkflowRequestType): SubType[] {
@@ -425,20 +486,79 @@ export class WorkflowsComponent implements OnInit {
 
   // ── Brouillons ──
 
-  draft(chain: WorkflowChain): WorkflowStepRole[] {
-    return this.drafts()[this.key(chain)] ?? chain.roles;
+  draft(chain: WorkflowChain): string[] {
+    return this.drafts()[this.key(chain)] ?? chain.steps.map((step) => step.code);
   }
 
   isDirty(chain: WorkflowChain): boolean {
     const draft = this.drafts()[this.key(chain)];
-    return Boolean(draft) && draft.join() !== chain.roles.join();
+    return Boolean(draft) && draft.join() !== chain.steps.map((step) => step.code).join();
   }
 
-  toggleRole(chain: WorkflowChain, role: WorkflowStepRole): void {
-    const current = this.draft(chain);
-    const next = current.includes(role) ? current.filter((item) => item !== role) : [...current, role];
-    next.sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
-    this.drafts.update((drafts) => ({ ...drafts, [this.key(chain)]: next }));
+  addStep(chain: WorkflowChain, select: HTMLSelectElement): void {
+    const code = select.value;
+    select.value = '';
+    if (!code || this.draft(chain).includes(code)) return;
+    this.setDraft(chain, [...this.draft(chain), code]);
+  }
+
+  removeStep(chain: WorkflowChain, code: string): void {
+    this.setDraft(chain, this.draft(chain).filter((item) => item !== code));
+  }
+
+  /** Déplace une étape (flèches ou glisser-déposer). */
+  move(chain: WorkflowChain, from: number, to: number): void {
+    const steps = [...this.draft(chain)];
+    if (from === to || to < 0 || to >= steps.length) return;
+    const [moved] = steps.splice(from, 1);
+    steps.splice(to, 0, moved);
+    this.setDraft(chain, steps);
+  }
+
+  // ── Glisser-déposer ──
+
+  onDragStart(chain: WorkflowChain, index: number, event: DragEvent): void {
+    this.dragging.set({ key: this.key(chain), index });
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      // Firefox ne démarre le glissement qu'avec une donnée.
+      event.dataTransfer.setData('text/plain', String(index));
+    }
+  }
+
+  onDragOver(chain: WorkflowChain, index: number, event: DragEvent): void {
+    const dragging = this.dragging();
+    if (!dragging || dragging.key !== this.key(chain)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    this.dropIndex.set(index);
+  }
+
+  onDrop(chain: WorkflowChain, index: number, event: DragEvent): void {
+    const dragging = this.dragging();
+    if (!dragging || dragging.key !== this.key(chain)) return;
+    event.preventDefault();
+    this.move(chain, dragging.index, index);
+    this.onDragEnd();
+  }
+
+  onDragEnd(): void {
+    this.dragging.set(null);
+    this.dropIndex.set(null);
+  }
+
+  isDragging(chain: WorkflowChain, index: number): boolean {
+    const dragging = this.dragging();
+    return dragging?.key === this.key(chain) && dragging.index === index;
+  }
+
+  isDropTarget(chain: WorkflowChain, index: number): boolean {
+    const dragging = this.dragging();
+    return dragging?.key === this.key(chain) && dragging.index !== index && this.dropIndex() === index;
+  }
+
+  private setDraft(chain: WorkflowChain, steps: string[]): void {
+    this.drafts.update((drafts) => ({ ...drafts, [this.key(chain)]: steps }));
   }
 
   toggleExpanded(code: string | null): void {
@@ -453,7 +573,7 @@ export class WorkflowsComponent implements OnInit {
       const chain: WorkflowChain = {
         requestType: group.requestType,
         subTypeCode: code,
-        roles: [...this.draft(group.global)],
+        steps: this.draft(group.global).map((item) => this.stepInfo(item, group.global)),
         isDefault: false,
       };
       this.unsaved.update((items) => ({ ...items, [this.key(chain)]: chain }));
@@ -464,11 +584,11 @@ export class WorkflowsComponent implements OnInit {
   // ── Enregistrement ──
 
   save(chain: WorkflowChain): void {
-    const roles = this.draft(chain);
-    if (roles.length === 0) return;
+    const steps = this.draft(chain);
+    if (steps.length === 0) return;
     this.saving.set(true);
     this.api
-      .saveWorkflow({ requestType: chain.requestType, subTypeCode: chain.subTypeCode ?? undefined, roles })
+      .saveWorkflow({ requestType: chain.requestType, subTypeCode: chain.subTypeCode ?? undefined, steps })
       .subscribe({
         next: () => {
           this.saving.set(false);
@@ -533,7 +653,7 @@ export class WorkflowsComponent implements OnInit {
     this.unsaved.update(({ [key]: _removed, ...rest }) => rest);
   }
 
-  private key(chain: Pick<WorkflowChain, 'requestType' | 'subTypeCode'>): string {
+  key(chain: Pick<WorkflowChain, 'requestType' | 'subTypeCode'>): string {
     return `${chain.requestType}|${chain.subTypeCode ?? ''}`;
   }
 

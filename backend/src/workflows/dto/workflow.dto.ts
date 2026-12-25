@@ -1,10 +1,11 @@
-import { WorkflowRequestType, WorkflowStepRole } from '@prisma/client';
+import { WorkflowRequestType } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsEnum,
+  IsNotEmpty,
   IsOptional,
   IsString,
   MaxLength,
@@ -23,11 +24,14 @@ export class SaveWorkflowDto {
   @MaxLength(40)
   subTypeCode?: string;
 
+  /** Codes des rôles (Rôles et permissions), dans l'ordre de validation ; « ADMIN » = administrateur. */
   @IsArray()
   @ArrayMinSize(1, { message: 'Choisissez au moins une étape de validation.' })
-  @ArrayMaxSize(4)
-  @IsEnum(WorkflowStepRole, { each: true })
-  roles!: WorkflowStepRole[];
+  @ArrayMaxSize(12)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(60, { each: true })
+  steps!: string[];
 }
 
 export class ResetWorkflowDto {

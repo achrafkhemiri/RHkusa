@@ -1290,11 +1290,15 @@ enum WorkflowRequestType {
   CERTIFICATE
 }
 
-// Ordre fixe : chef d'équipe, puis manager, puis RH, puis administrateur
+// Nature d'une étape : responsable désigné du demandeur (chef d'équipe, chef de département = MANAGER,
+// directeur de branche), comptes d'un rôle choisi (ROLE + roleCode), administrateurs, ou HR (ancien
+// groupe « gestion des demandes », gardé pour les circuits et demandes enregistrés avant).
 enum WorkflowStepRole {
   TEAM_LEAD
   MANAGER
+  BRANCH_DIRECTOR
   HR
+  ROLE
   ADMIN
 }
 
@@ -1305,9 +1309,11 @@ enum ApprovalStepStatus {
   SKIPPED
 }
 
+// Étape d'un circuit, dans l'ordre choisi (glisser-déposer) ; roleCode = code du rôle (Rôles et permissions)
 type WorkflowStep {
-  role  WorkflowStepRole
-  order Int
+  role     WorkflowStepRole
+  roleCode String?
+  order    Int
 }
 
 // Circuit d'un type de demande ; subTypeCode = code du type de congé (null = circuit global)
@@ -1325,6 +1331,9 @@ model WorkflowConfig {
 // Étape d'une demande : le valideur nommé (chef d'équipe, manager) ou un groupe (RH, administrateurs)
 type ApprovalStep {
   role           WorkflowStepRole
+  roleCode       String?
+  // Nom du rôle au moment de la demande (affichage de l'historique)
+  roleName       String?
   approverUserId String?
   status         ApprovalStepStatus @default(PENDING)
   decidedById    String?

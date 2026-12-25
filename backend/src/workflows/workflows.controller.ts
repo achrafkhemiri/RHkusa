@@ -18,12 +18,18 @@ export class WorkflowsController {
     return this.workflows.listConfigs();
   }
 
+  /** Rôles proposés comme étapes (Rôles et permissions). */
+  @Get('roles')
+  roles() {
+    return this.workflows.availableSteps();
+  }
+
   @Put()
   save(@Body() dto: SaveWorkflowDto) {
     return this.workflows.saveChain(
       dto.requestType,
       dto.subTypeCode ?? null,
-      dto.roles,
+      dto.steps,
     );
   }
 

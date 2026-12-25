@@ -15,7 +15,7 @@ import {
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import {
-  ROLE_LABELS,
+  stepLabel,
   canActOnStep,
   currentStepIndex,
 } from '../workflows/approval-flow';
@@ -270,7 +270,7 @@ export class LeavePlanningService {
             firstName: employee.firstName,
             lastName: employee.lastName,
           },
-          currentStepLabel: step ? ROLE_LABELS[step.role] : null,
+          currentStepLabel: step ? stepLabel(step) : null,
           canDecide,
         },
         group: {

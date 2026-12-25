@@ -17,7 +17,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ApprovalStepState,
-  ROLE_LABELS,
+  stepLabel,
   applyDecision,
   canActOnStep,
   currentStepIndex,
@@ -205,7 +205,7 @@ export class CertificateRequestsService {
         )
       ) {
         throw new ForbiddenException(
-          `Cette étape revient à : ${steps[stepIndex] ? ROLE_LABELS[steps[stepIndex].role] : 'personne'}.`,
+          `Cette étape revient à : ${steps[stepIndex] ? stepLabel(steps[stepIndex]) : 'personne'}.`,
         );
       }
       const note = dto.reviewerNote?.trim() || null;
@@ -345,7 +345,7 @@ export class CertificateRequestsService {
     return {
       ...request,
       approvalSteps: steps,
-      currentStepLabel: step ? ROLE_LABELS[step.role] : null,
+      currentStepLabel: step ? stepLabel(step) : null,
       canDecide: canActOnStep(
         step,
         actor,

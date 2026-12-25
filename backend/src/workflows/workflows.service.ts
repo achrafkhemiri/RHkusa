@@ -5,23 +5,50 @@ import {
   WorkflowRequestType,
   WorkflowStepRole,
 } from '@prisma/client';
+import { LEADERSHIP_ROLE_CODES } from '../roles/leadership-roles';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ApprovalStepState,
-  DEFAULT_ROLES,
+  DEFAULT_STEPS,
+  LEGACY_HR_CODE,
+  ROLE_LABELS,
+  WorkflowStepDef,
   buildApprovalSteps,
+  codeOfStep,
+  groupRoleCode,
+  isNamedStep,
   legacySteps,
-  normalizeRoles,
+  stepFromCode,
+  uniqueSteps,
 } from './approval-flow';
+
+/** Nature d'une étape, pour l'affichage. */
+export type WorkflowStepKind = 'LEADER' | 'ROLE' | 'ADMIN' | 'HR';
+
+/** Étape affichée : code du rôle, nom actuel du rôle et nature. */
+export interface WorkflowChainStep {
+  code: string;
+  name: string;
+  kind: WorkflowStepKind;
+}
 
 export interface WorkflowChain {
   requestType: WorkflowRequestType;
   subTypeCode: string | null;
-  roles: WorkflowStepRole[];
+  /** Étapes dans l'ordre de validation. */
+  steps: WorkflowChainStep[];
   /** Vrai quand rien n'est enregistré : circuit par défaut (RH seuls). */
   isDefault: boolean;
 }
+
+type StoredStep = {
+  role: WorkflowStepRole;
+  roleCode?: string | null;
+  order: number;
+};
+
+const LEGACY_HR_NAME = 'Ressources humaines (gestion des demandes)';
 
 /**
  * Workflows de validation : configuration (section Configuration, administrateur)
@@ -38,57 +65,110 @@ export class WorkflowsService {
 
   /** Pour chaque type de demande : le circuit global et les circuits par type de congé. */
   async listConfigs() {
-    const configs = await this.prisma.workflowConfig.findMany({
-      orderBy: [{ requestType: 'asc' }, { subTypeCode: 'asc' }],
-    });
+    const [configs, names] = await Promise.all([
+      this.prisma.workflowConfig.findMany({
+        orderBy: [{ requestType: 'asc' }, { subTypeCode: 'asc' }],
+      }),
+      this.roleNames(),
+    ]);
     return Object.values(WorkflowRequestType).map((requestType) => {
       const global = configs.find(
         (config) => config.requestType === requestType && !config.subTypeCode,
       );
       return {
         requestType,
-        global: this.chain(requestType, null, global?.steps),
+        global: this.chain(requestType, null, global?.steps, names),
         specific: configs
           .filter(
             (config) =>
               config.requestType === requestType && config.subTypeCode,
           )
           .map((config) =>
-            this.chain(requestType, config.subTypeCode, config.steps),
+            this.chain(requestType, config.subTypeCode, config.steps, names),
           ),
       };
     });
   }
 
-  /** Circuit en vigueur : celui du sous-type, sinon le global, sinon le défaut. */
+  /**
+   * Rôles proposés comme étapes (Rôles et permissions) : les rôles de responsabilité
+   * (responsable du demandeur), les autres rôles (comptes qui ont ce rôle), puis l'administrateur.
+   */
+  async availableSteps(): Promise<WorkflowChainStep[]> {
+    const roles = await this.prisma.role.findMany({
+      select: { code: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+    const rank = (step: WorkflowChainStep) =>
+      step.kind === 'LEADER'
+        ? LEADERSHIP_ROLE_CODES.indexOf(step.code)
+        : step.kind === 'ROLE'
+          ? 10
+          : 20;
+    return roles
+      .map((role) => this.describe(stepFromCode(role.code), role.name))
+      .sort((a, b) => rank(a) - rank(b));
+  }
+
+  /** Circuit en vigueur (étapes à appliquer) : celui du sous-type, sinon le global, sinon le défaut. */
+  async getSteps(
+    requestType: WorkflowRequestType,
+    subTypeCode: string | null,
+  ): Promise<WorkflowStepDef[]> {
+    const config =
+      (subTypeCode && (await this.findConfig(requestType, subTypeCode))) ||
+      (await this.findConfig(requestType, null));
+    return this.definitions(config?.steps);
+  }
+
+  /** Circuit en vigueur, tel qu'affiché. */
   async getChain(
     requestType: WorkflowRequestType,
     subTypeCode: string | null,
   ): Promise<WorkflowChain> {
+    const names = await this.roleNames();
     if (subTypeCode) {
       const specific = await this.findConfig(requestType, subTypeCode);
       if (specific) {
-        return this.chain(requestType, subTypeCode, specific.steps);
+        return this.chain(requestType, subTypeCode, specific.steps, names);
       }
     }
     const global = await this.findConfig(requestType, null);
-    return this.chain(requestType, null, global?.steps);
+    return this.chain(requestType, null, global?.steps, names);
   }
 
-  /** Enregistre un circuit : rôles sans doublon, remis dans l'ordre fixe. */
+  /** Enregistre un circuit : codes de rôles sans doublon, dans l'ordre choisi. */
   async saveChain(
     requestType: WorkflowRequestType,
     subTypeCode: string | null,
-    roles: WorkflowStepRole[],
+    codes: string[],
   ): Promise<WorkflowChain> {
-    const ordered = normalizeRoles(roles);
-    if (ordered.length === 0) {
+    const wanted = [...new Set(codes.map((code) => code.trim()))].filter(
+      Boolean,
+    );
+    if (wanted.length === 0) {
       throw new BadRequestException(
         'Choisissez au moins une étape de validation.',
       );
     }
+    const known = await this.prisma.role.findMany({
+      where: { code: { in: wanted } },
+      select: { code: true },
+    });
+    const knownCodes = new Set(known.map((role) => role.code));
+    const unknown = wanted.filter(
+      (item) => item !== LEGACY_HR_CODE && !knownCodes.has(item),
+    );
+    if (unknown.length) {
+      throw new BadRequestException(
+        'Une étape désigne un rôle qui n’existe plus : actualisez la page.',
+      );
+    }
     const code = await this.checkSubType(requestType, subTypeCode);
-    const steps = ordered.map((role, index) => ({ role, order: index + 1 }));
+    const steps = uniqueSteps(wanted.map(stepFromCode)).map((step, index) => ({
+      ...step,
+      order: index + 1,
+    }));
     const existing = await this.findConfig(requestType, code);
     if (existing) {
       await this.prisma.workflowConfig.update({
@@ -100,7 +180,7 @@ export class WorkflowsService {
         data: { requestType, subTypeCode: code, steps },
       });
     }
-    return this.chain(requestType, code, steps);
+    return this.chain(requestType, code, steps, await this.roleNames());
   }
 
   /** Supprime le circuit : le global (ou le défaut) s'applique de nouveau. */
@@ -126,12 +206,12 @@ export class WorkflowsService {
     subTypeCode: string | null,
     requesterUserId: string,
   ): Promise<ApprovalStepState[]> {
-    const chain = await this.getChain(requestType, subTypeCode);
+    const steps = await this.getSteps(requestType, subTypeCode);
     const employee = await this.prisma.employee.findFirst({
       where: { userId: requesterUserId },
-      select: { teamId: true, departmentId: true },
+      select: { teamId: true, departmentId: true, branchId: true },
     });
-    const [team, department] = await Promise.all([
+    const [team, department, branch] = await Promise.all([
       employee?.teamId
         ? this.prisma.team.findUnique({
             where: { id: employee.teamId },
@@ -144,15 +224,32 @@ export class WorkflowsService {
             select: { managerEmployeeId: true },
           })
         : null,
+      employee?.branchId
+        ? this.prisma.branch.findUnique({
+            where: { id: employee.branchId },
+            select: { directorEmployeeId: true },
+          })
+        : null,
     ]);
-    const [teamLeadUserId, managerUserId] = await Promise.all([
-      this.activeUserOf(team?.leadEmployeeId),
-      this.activeUserOf(department?.managerEmployeeId),
-    ]);
+    const [teamLeadUserId, managerUserId, branchDirectorUserId] =
+      await Promise.all([
+        this.activeUserOf(team?.leadEmployeeId),
+        this.activeUserOf(department?.managerEmployeeId),
+        this.activeUserOf(branch?.directorEmployeeId),
+      ]);
+    const roleCodes = steps
+      .filter((step) => step.role === WorkflowStepRole.ROLE && step.roleCode)
+      .map((step) => step.roleCode as string);
     return buildApprovalSteps(
-      chain.roles,
-      { teamLeadUserId, managerUserId },
+      steps,
+      {
+        teamLeadUserId,
+        managerUserId,
+        branchDirectorUserId,
+        roleHolders: await this.roleHolders(roleCodes),
+      },
       requesterUserId,
+      await this.roleNames(),
     );
   }
 
@@ -182,10 +279,12 @@ export class WorkflowsService {
         step.approverUserId,
         notification,
       );
-    } else if (step.role === WorkflowStepRole.ADMIN) {
-      await this.notifications.notifyRole(tx, 'ADMIN', notification);
     } else {
-      await this.notifications.notifyRole(tx, 'HR_MANAGER', notification);
+      await this.notifications.notifyRole(
+        tx,
+        groupRoleCode(step),
+        notification,
+      );
     }
   }
 
@@ -194,17 +293,68 @@ export class WorkflowsService {
   private chain(
     requestType: WorkflowRequestType,
     subTypeCode: string | null,
-    steps?: { role: WorkflowStepRole; order: number }[],
+    steps: StoredStep[] | undefined,
+    names: Record<string, string>,
   ): WorkflowChain {
-    const roles = steps?.length
-      ? [...steps].sort((a, b) => a.order - b.order).map((step) => step.role)
-      : DEFAULT_ROLES;
     return {
       requestType,
       subTypeCode,
-      roles,
+      steps: this.definitions(steps).map((step) =>
+        this.describe(step, names[codeOfStep(step)]),
+      ),
       isDefault: !steps?.length,
     };
+  }
+
+  /** Étapes enregistrées, triées ; sans circuit : le défaut (RH seuls). */
+  private definitions(steps: StoredStep[] | undefined): WorkflowStepDef[] {
+    if (!steps?.length) return DEFAULT_STEPS;
+    return uniqueSteps(
+      [...steps]
+        .sort((a, b) => a.order - b.order)
+        .map((step) => ({ role: step.role, roleCode: step.roleCode ?? null })),
+    );
+  }
+
+  private describe(step: WorkflowStepDef, name?: string): WorkflowChainStep {
+    const code = codeOfStep(step);
+    const kind: WorkflowStepKind = isNamedStep(step.role)
+      ? 'LEADER'
+      : step.role === WorkflowStepRole.ROLE
+        ? 'ROLE'
+        : step.role === WorkflowStepRole.ADMIN
+          ? 'ADMIN'
+          : 'HR';
+    const fallback =
+      code === LEGACY_HR_CODE ? LEGACY_HR_NAME : ROLE_LABELS[step.role];
+    return { code, name: name ?? fallback, kind };
+  }
+
+  /** Nom actuel de chaque rôle, par code. */
+  private async roleNames(): Promise<Record<string, string>> {
+    const roles = await this.prisma.role.findMany({
+      select: { code: true, name: true },
+    });
+    return Object.fromEntries(roles.map((role) => [role.code, role.name]));
+  }
+
+  /** Comptes actifs de chaque rôle choisi comme étape. */
+  private async roleHolders(
+    codes: string[],
+  ): Promise<Record<string, string[]>> {
+    if (!codes.length) return {};
+    const links = await this.prisma.userRole.findMany({
+      where: {
+        role: { is: { code: { in: codes } } },
+        user: { is: { status: 'ACTIVE' } },
+      },
+      select: { userId: true, role: { select: { code: true } } },
+    });
+    const holders: Record<string, string[]> = {};
+    for (const link of links) {
+      (holders[link.role.code] ??= []).push(link.userId);
+    }
+    return holders;
   }
 
   private findConfig(

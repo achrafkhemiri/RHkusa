@@ -110,7 +110,7 @@
                 <li [class]="'step step-' + step.status">
                   <span class="step-dot" aria-hidden="true"></span>
                   <div class="step-text">
-                    <strong>{{ roleLabels[step.role] }}</strong>
+                    <strong>{{ step.roleName || roleLabels[step.role] }}</strong>
                     <small>
                       {{ stepLabels[step.status] }}@if (step.decidedAt) { · {{ step.decidedAt | date: 'dd/MM/yyyy' }} }
                     </small>

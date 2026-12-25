@@ -14,7 +14,6 @@ import {
   NotificationType,
   Prisma,
   WorkflowRequestType,
-  WorkflowStepRole,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { WorkCalendarService } from '../configuration/work-calendar.service';
@@ -25,7 +24,8 @@ import {
 } from '../common/sequential-code';
 import {
   ApprovalStepState,
-  ROLE_LABELS,
+  groupRoleCode,
+  stepLabel,
   applyDecision,
   canActOnStep,
   currentStepIndex,
@@ -524,7 +524,7 @@ export class LeavesService {
     return {
       ...request,
       approvalSteps: steps,
-      currentStepLabel: step ? ROLE_LABELS[step.role] : null,
+      currentStepLabel: step ? stepLabel(step) : null,
       canDecide: canActOnStep(
         step,
         actor,
@@ -745,7 +745,7 @@ export class LeavesService {
         )
       ) {
         throw new ForbiddenException(
-          `Cette étape revient à : ${steps[stepIndex] ? ROLE_LABELS[steps[stepIndex].role] : 'personne'}.`,
+          `Cette étape revient à : ${steps[stepIndex] ? stepLabel(steps[stepIndex]) : 'personne'}.`,
         );
       }
       const note = dto.reviewerNote?.trim() || null;
@@ -939,9 +939,7 @@ export class LeavesService {
       if (userOfStep) {
         users.add(userOfStep);
       } else {
-        roles.add(
-          step.role === WorkflowStepRole.ADMIN ? 'ADMIN' : 'HR_MANAGER',
-        );
+        roles.add(groupRoleCode(step));
       }
     }
     users.delete(requesterUserId);

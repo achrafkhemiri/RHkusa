@@ -244,7 +244,9 @@ export interface ExternalTrainings {
 }
 
 export interface RequestApprovalStep {
-  role: 'TEAM_LEAD' | 'MANAGER' | 'HR' | 'ADMIN';
+  role: 'TEAM_LEAD' | 'MANAGER' | 'BRANCH_DIRECTOR' | 'HR' | 'ROLE' | 'ADMIN';
+  /** Nom du rôle au moment de la demande (ex. « Manager »). */
+  roleName?: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SKIPPED';
   decidedAt?: string | null;
   note?: string | null;
@@ -252,8 +254,10 @@ export interface RequestApprovalStep {
 
 export const APPROVAL_ROLE_LABELS: Record<RequestApprovalStep['role'], string> = {
   TEAM_LEAD: 'Chef d’équipe',
-  MANAGER: 'Manager',
+  MANAGER: 'Chef de département',
+  BRANCH_DIRECTOR: 'Directeur de branche',
   HR: 'Ressources humaines',
+  ROLE: 'Rôle',
   ADMIN: 'Administrateur',
 };
 

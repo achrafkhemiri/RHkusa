@@ -26,7 +26,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ApprovalStepState,
-  ROLE_LABELS,
+  stepLabel,
   applyDecision,
   canActOnStep,
   currentStepIndex,
@@ -1047,7 +1047,7 @@ export class TrainingService {
     return {
       ...request,
       approvalSteps: steps,
-      currentStepLabel: step ? ROLE_LABELS[step.role] : null,
+      currentStepLabel: step ? stepLabel(step) : null,
       canDecide: canActOnStep(step, user, request.userId, TRAINING_MANAGE),
       /** Vrai si l'étape en cours est la dernière : l'approuver clôt la demande. */
       isFinalStep: !!step && this.isLastPending(steps, index),
@@ -1204,7 +1204,7 @@ export class TrainingService {
       !canActOnStep(steps[stepIndex], reviewer, request.userId, TRAINING_MANAGE)
     ) {
       throw new ForbiddenException(
-        `Cette étape revient à : ${steps[stepIndex] ? ROLE_LABELS[steps[stepIndex].role] : 'personne'}.`,
+        `Cette étape revient à : ${steps[stepIndex] ? stepLabel(steps[stepIndex]) : 'personne'}.`,
       );
     }
     const comment = this.optionalText(dto.comment);
@@ -1249,7 +1249,7 @@ export class TrainingService {
         await this.notifications.notifyUser(tx, request.userId, {
           type: NotificationType.TRAINING_REQUEST_UPDATED,
           title: 'Demande de formation : étape validée',
-          message: `Votre demande « ${title} » a été validée (${ROLE_LABELS[done.role]}). Elle attend maintenant : ${ROLE_LABELS[next.role]}.`,
+          message: `Votre demande « ${title} » a été validée (${stepLabel(done)}). Elle attend maintenant : ${stepLabel(next)}.`,
           entityId: id,
         });
         return requestView(

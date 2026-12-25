@@ -3,67 +3,119 @@ import {
   applyDecision,
   buildApprovalSteps,
   canActOnStep,
+  codeOfStep,
   currentStepIndex,
-  normalizeRoles,
+  stepFromCode,
+  stepLabel,
+  uniqueSteps,
 } from './approval-flow';
 
-const { TEAM_LEAD, MANAGER, HR, ADMIN } = WorkflowStepRole;
+const { TEAM_LEAD, MANAGER, BRANCH_DIRECTOR, HR, ROLE, ADMIN } =
+  WorkflowStepRole;
 const hr = { id: 'hr-user', permissions: ['leave.manage'] };
 const lead = { id: 'lead-user', permissions: ['leave.read'] };
+const steps = (...codes: string[]) => codes.map(stepFromCode);
+const noApprovers = { teamLeadUserId: null, managerUserId: null };
 
 describe('workflows de validation', () => {
-  it('remet les étapes dans l’ordre fixe, sans doublon', () => {
-    expect(normalizeRoles([HR, TEAM_LEAD, HR, MANAGER])).toEqual([
-      TEAM_LEAD,
-      MANAGER,
-      HR,
+  it('associe chaque rôle à sa nature d’étape', () => {
+    expect(steps('TEAM_LEAD', 'DEPARTMENT_HEAD', 'BRANCH_DIRECTOR')).toEqual([
+      { role: TEAM_LEAD, roleCode: 'TEAM_LEAD' },
+      { role: MANAGER, roleCode: 'DEPARTMENT_HEAD' },
+      { role: BRANCH_DIRECTOR, roleCode: 'BRANCH_DIRECTOR' },
     ]);
+    expect(stepFromCode('ROLE-002')).toEqual({
+      role: ROLE,
+      roleCode: 'ROLE-002',
+    });
+    expect(stepFromCode('ADMIN')).toEqual({ role: ADMIN, roleCode: 'ADMIN' });
+    expect(stepFromCode('HR')).toEqual({ role: HR, roleCode: null });
+    // Circuits enregistrés avant le choix des rôles.
+    expect(codeOfStep({ role: MANAGER })).toBe('DEPARTMENT_HEAD');
+    expect(codeOfStep({ role: HR })).toBe('HR');
   });
 
-  it('nomme le chef d’équipe et le manager, et commence par le chef d’équipe', () => {
-    const steps = buildApprovalSteps(
-      [TEAM_LEAD, MANAGER, HR],
-      { teamLeadUserId: 'lead-user', managerUserId: 'manager-user' },
+  it('garde l’ordre choisi, sans doublon', () => {
+    expect(
+      uniqueSteps(steps('ROLE-002', 'TEAM_LEAD', 'ROLE-002', 'ADMIN')).map(
+        codeOfStep,
+      ),
+    ).toEqual(['ROLE-002', 'TEAM_LEAD', 'ADMIN']);
+  });
+
+  it('nomme les responsables du demandeur, dans l’ordre choisi', () => {
+    const built = buildApprovalSteps(
+      steps('BRANCH_DIRECTOR', 'TEAM_LEAD', 'DEPARTMENT_HEAD', 'HR'),
+      {
+        teamLeadUserId: 'lead-user',
+        managerUserId: 'manager-user',
+        branchDirectorUserId: 'director-user',
+      },
       'employee-user',
+      { TEAM_LEAD: 'Chef de pôle' },
     );
     expect(
-      steps.map((step) => [step.role, step.approverUserId, step.status]),
+      built.map((step) => [step.role, step.approverUserId, step.status]),
     ).toEqual([
+      [BRANCH_DIRECTOR, 'director-user', 'PENDING'],
       [TEAM_LEAD, 'lead-user', 'PENDING'],
       [MANAGER, 'manager-user', 'PENDING'],
       [HR, null, 'PENDING'],
     ]);
-    expect(currentStepIndex(steps)).toBe(0);
+    // Le nom donné au rôle dans « Rôles et permissions » est gardé sur la demande.
+    expect(stepLabel(built[1])).toBe('Chef de pôle');
+    expect(currentStepIndex(built)).toBe(0);
   });
 
-  it('saute le chef d’équipe absent ou demandeur lui-même', () => {
-    const steps = buildApprovalSteps(
-      [TEAM_LEAD, MANAGER, HR],
-      { teamLeadUserId: 'employee-user', managerUserId: null },
+  it('une étape « rôle » est validée par les comptes qui ont ce rôle', () => {
+    const [managerStep] = buildApprovalSteps(
+      steps('ROLE-002'),
+      { ...noApprovers, roleHolders: { 'ROLE-002': ['manager-a'] } },
+      'employee-user',
+      { 'ROLE-002': 'Manager' },
+    );
+    expect(managerStep).toEqual(
+      expect.objectContaining({
+        role: ROLE,
+        roleCode: 'ROLE-002',
+        roleName: 'Manager',
+        status: 'PENDING',
+      }),
+    );
+    const holder = { id: 'manager-a', permissions: [], roles: ['ROLE-002'] };
+    const other = {
+      id: 'x',
+      permissions: ['leave.manage'],
+      roles: ['EMPLOYEE'],
+    };
+    expect(
+      canActOnStep(managerStep, holder, 'employee-user', 'leave.manage'),
+    ).toBe(true);
+    expect(
+      canActOnStep(managerStep, other, 'employee-user', 'leave.manage'),
+    ).toBe(false);
+  });
+
+  it('saute un rôle sans autre titulaire que le demandeur, puis confie aux RH', () => {
+    const built = buildApprovalSteps(
+      steps('TEAM_LEAD', 'ROLE-002'),
+      {
+        teamLeadUserId: 'employee-user',
+        managerUserId: null,
+        roleHolders: { 'ROLE-002': ['employee-user'] },
+      },
       'employee-user',
     );
-    expect(steps.map((step) => step.status)).toEqual([
-      'SKIPPED',
-      'SKIPPED',
-      'PENDING',
+    expect(built.map((step) => [step.role, step.status])).toEqual([
+      [TEAM_LEAD, 'SKIPPED'],
+      [ROLE, 'SKIPPED'],
+      [HR, 'PENDING'],
     ]);
-    expect(currentStepIndex(steps)).toBe(2);
-  });
-
-  it('confie la demande aux RH si toutes les étapes sont sautées', () => {
-    const steps = buildApprovalSteps(
-      [TEAM_LEAD],
-      { teamLeadUserId: null, managerUserId: null },
-      'employee-user',
-    );
-    expect(steps.at(-1)).toEqual(
-      expect.objectContaining({ role: HR, status: 'PENDING' }),
-    );
   });
 
   it('ne laisse décider que le valideur de l’étape en cours', () => {
     const [leadStep, , hrStep] = buildApprovalSteps(
-      [TEAM_LEAD, MANAGER, HR],
+      steps('TEAM_LEAD', 'DEPARTMENT_HEAD', 'HR'),
       { teamLeadUserId: 'lead-user', managerUserId: 'manager-user' },
       'employee-user',
     );
@@ -88,12 +140,12 @@ describe('workflows de validation', () => {
   });
 
   it('passe à l’étape suivante après un accord, et termine au dernier', () => {
-    const steps = buildApprovalSteps(
-      [TEAM_LEAD, HR],
+    const built = buildApprovalSteps(
+      steps('TEAM_LEAD', 'HR'),
       { teamLeadUserId: 'lead-user', managerUserId: null },
       'employee-user',
     );
-    const first = applyDecision(steps, 'lead-user', true, null);
+    const first = applyDecision(built, 'lead-user', true, null);
     expect(first.outcome).toBeNull();
     expect(first.next?.role).toBe(HR);
     const last = applyDecision(first.steps, 'hr-user', true, 'OK');
@@ -105,12 +157,12 @@ describe('workflows de validation', () => {
   });
 
   it('arrête le circuit au premier refus', () => {
-    const steps = buildApprovalSteps(
-      [TEAM_LEAD, HR],
+    const built = buildApprovalSteps(
+      steps('TEAM_LEAD', 'HR'),
       { teamLeadUserId: 'lead-user', managerUserId: null },
       'employee-user',
     );
-    const result = applyDecision(steps, 'lead-user', false, 'Période chargée');
+    const result = applyDecision(built, 'lead-user', false, 'Période chargée');
     expect(result.outcome).toBe('REJECTED');
     expect(result.steps[0]).toEqual(
       expect.objectContaining({

@@ -2,26 +2,30 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { CertificatesApiService } from '../../../core/certificates/certificates-api.service';
-import { ConfigurationApiService, WorkflowGroup } from '../../../core/configuration/configuration-api.service';
+import {
+  ConfigurationApiService,
+  WorkflowChainStep,
+  WorkflowGroup,
+} from '../../../core/configuration/configuration-api.service';
 import { LeavesApiService } from '../../../core/leaves/leaves-api.service';
 import { WorkflowsComponent } from './workflows.component';
 
-const groups: WorkflowGroup[] = [
-  {
-    requestType: 'LEAVE',
-    global: { requestType: 'LEAVE', subTypeCode: null, roles: ['HR'], isDefault: true },
-    specific: [],
-  },
-  {
-    requestType: 'TRAINING',
-    global: { requestType: 'TRAINING', subTypeCode: null, roles: ['HR'], isDefault: true },
-    specific: [],
-  },
-  {
-    requestType: 'CERTIFICATE',
-    global: { requestType: 'CERTIFICATE', subTypeCode: null, roles: ['HR'], isDefault: true },
-    specific: [],
-  },
+const HR_STEP: WorkflowChainStep = { code: 'HR', name: 'Ressources humaines (gestion des demandes)', kind: 'HR' };
+
+const groups: WorkflowGroup[] = (['LEAVE', 'TRAINING', 'CERTIFICATE'] as const).map((requestType) => ({
+  requestType,
+  global: { requestType, subTypeCode: null, steps: [HR_STEP], isDefault: true },
+  specific: [],
+}));
+
+/** Rôles de « Rôles et permissions », tels que le serveur les propose. */
+const roles: WorkflowChainStep[] = [
+  { code: 'BRANCH_DIRECTOR', name: 'Directeur de branche', kind: 'LEADER' },
+  { code: 'DEPARTMENT_HEAD', name: 'Chef de département', kind: 'LEADER' },
+  { code: 'TEAM_LEAD', name: 'Chef d’équipe', kind: 'LEADER' },
+  { code: 'ROLE-002', name: 'Manager', kind: 'ROLE' },
+  { code: 'HR_MANAGER', name: 'Responsable RH', kind: 'ROLE' },
+  { code: 'ADMIN', name: 'Super administrateur', kind: 'ADMIN' },
 ];
 
 describe('WorkflowsComponent', () => {
@@ -35,7 +39,12 @@ describe('WorkflowsComponent', () => {
         provideZonelessChangeDetection(),
         {
           provide: ConfigurationApiService,
-          useValue: { listWorkflows: () => of(groups), saveWorkflow, resetWorkflow: () => of({}) },
+          useValue: {
+            listWorkflows: () => of(groups),
+            listWorkflowRoles: () => of(roles),
+            saveWorkflow,
+            resetWorkflow: () => of({}),
+          },
         },
         {
           provide: LeavesApiService,
@@ -52,22 +61,69 @@ describe('WorkflowsComponent', () => {
     return { fixture, element: fixture.nativeElement as HTMLElement, component: fixture.componentInstance };
   }
 
-  it('active l’étape Manager du workflow global et enregistre Manager → RH', () => {
-    const { fixture, element } = render();
-    const switches = element.querySelectorAll<HTMLButtonElement>('.wf-card .switch');
-    expect(switches.length).toBe(4);
-    switches[1].click(); // Manager
-    fixture.detectChanges();
+  function chooseRole(element: HTMLElement, code: string): void {
+    const select = element.querySelector<HTMLSelectElement>('.wf-card .add-step select')!;
+    select.value = code;
+    select.dispatchEvent(new Event('change'));
+  }
 
-    const nodes = Array.from(element.querySelectorAll('.flow .node')).map((node) => node.textContent?.trim());
-    expect(nodes).toEqual(['Initiateur', 'Manager', 'RH']);
-
-    const save = Array.from(element.querySelectorAll<HTMLButtonElement>('.wf-foot button')).find((button) =>
+  function saveButton(element: HTMLElement): HTMLButtonElement {
+    return Array.from(element.querySelectorAll<HTMLButtonElement>('.wf-foot button')).find((button) =>
       button.textContent?.includes('Enregistrer'),
     )!;
-    expect(save.disabled).toBeFalse();
-    save.click();
-    expect(saveWorkflow).toHaveBeenCalledWith({ requestType: 'LEAVE', subTypeCode: undefined, roles: ['MANAGER', 'HR'] });
+  }
+
+  it('propose vos rôles comme étapes, regroupés, sans ceux déjà dans le circuit', () => {
+    const { element } = render();
+    const groupsShown = Array.from(element.querySelectorAll('.wf-card .add-step optgroup')).map((group) => [
+      group.getAttribute('label'),
+      Array.from(group.querySelectorAll('option')).map((option) => option.textContent?.trim()),
+    ]);
+    expect(groupsShown).toEqual([
+      ['Responsables (organigramme du demandeur)', ['Directeur de branche', 'Chef de département', 'Chef d’équipe']],
+      ['Vos rôles', ['Manager', 'Responsable RH']],
+      ['Administration', ['Super administrateur']],
+    ]);
+  });
+
+  it('ajoute le rôle Manager, le remonte en premier et enregistre cet ordre', () => {
+    const { fixture, element } = render();
+    chooseRole(element, 'ROLE-002');
+    fixture.detectChanges();
+    expect(Array.from(element.querySelectorAll('.wf-card .step-text strong')).map((item) => item.textContent?.trim())).toEqual([
+      'Ressources humaines (gestion des demandes)',
+      'Manager',
+    ]);
+    // Manager n'est plus proposé à l'ajout.
+    expect(element.querySelector('.wf-card .add-step option[value="ROLE-002"]')).toBeNull();
+
+    element.querySelectorAll<HTMLButtonElement>('.wf-card .step')[1].querySelector<HTMLButtonElement>('[title="Monter"]')!.click();
+    fixture.detectChanges();
+    const nodes = Array.from(element.querySelectorAll('.flow .node')).map((node) => node.textContent?.trim());
+    expect(nodes).toEqual(['Initiateur', 'Manager', 'Ressources humaines (gestion des demandes)']);
+
+    expect(saveButton(element).disabled).toBeFalse();
+    saveButton(element).click();
+    expect(saveWorkflow).toHaveBeenCalledWith({ requestType: 'LEAVE', subTypeCode: undefined, steps: ['ROLE-002', 'HR'] });
+  });
+
+  it('réordonne les étapes par glisser-déposer', () => {
+    const { fixture, element, component } = render();
+    chooseRole(element, 'TEAM_LEAD');
+    chooseRole(element, 'ADMIN');
+    fixture.detectChanges();
+    const chain = component.activeGroup()!.global;
+    expect(component.draft(chain)).toEqual(['HR', 'TEAM_LEAD', 'ADMIN']);
+
+    component.onDragStart(chain, 2, new DragEvent('dragstart'));
+    component.onDragOver(chain, 0, new DragEvent('dragover', { cancelable: true }));
+    fixture.detectChanges();
+    expect(element.querySelectorAll('.wf-card .step')[0].classList).toContain('is-drop-target');
+    component.onDrop(chain, 0, new DragEvent('drop', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(component.draft(chain)).toEqual(['ADMIN', 'HR', 'TEAM_LEAD']);
+    expect(element.querySelector('.is-drop-target')).toBeNull();
   });
 
   it('une pastille de type crée une surcharge à enregistrer, copiée du workflow global', () => {
@@ -76,18 +132,16 @@ describe('WorkflowsComponent', () => {
     fixture.detectChanges();
 
     expect(component.overrides().map((chain) => chain.subTypeCode)).toEqual(['SICK']);
+    expect(component.overrides()[0].steps.map((step) => step.code)).toEqual(['HR']);
     expect(element.querySelector('.badge-new')?.textContent).toContain('Non enregistré');
     expect(component.expanded()).toBe('SICK');
   });
 
   it('empêche d’enregistrer un workflow sans étape', () => {
     const { fixture, element } = render();
-    element.querySelectorAll<HTMLButtonElement>('.wf-card .switch')[2].click(); // RH off
+    element.querySelector<HTMLButtonElement>('.wf-card .step [title="Retirer l’étape"]')!.click();
     fixture.detectChanges();
     expect(element.querySelector('.warn')?.textContent).toContain('au moins une étape');
-    const save = Array.from(element.querySelectorAll<HTMLButtonElement>('.wf-foot button')).find((button) =>
-      button.textContent?.includes('Enregistrer'),
-    )!;
-    expect(save.disabled).toBeTrue();
+    expect(saveButton(element).disabled).toBeTrue();
   });
 });
