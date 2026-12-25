@@ -59,7 +59,10 @@ export class NotificationsService {
       message: string;
       entityId: string;
     },
+    /** Garde seulement certains destinataires (ex. ceux dont le périmètre couvre le demandeur). */
+    keep?: (userIds: string[], roleCode: string) => Promise<string[]>,
   ): Promise<number> {
+    let usedCode = roleCode;
     let recipients = await transaction.userRole.findMany({
       where: {
         role: { is: { code: roleCode } },
@@ -69,6 +72,7 @@ export class NotificationsService {
     });
     // Tant qu'aucun compte RH actif n'existe, le super administrateur reçoit ses notifications.
     if (recipients.length === 0 && roleCode === 'HR_MANAGER') {
+      usedCode = 'ADMIN';
       recipients = await transaction.userRole.findMany({
         where: {
           role: { is: { code: 'ADMIN' } },
@@ -77,12 +81,14 @@ export class NotificationsService {
         select: { userId: true },
       });
     }
-    for (const recipient of recipients) {
+    let userIds = recipients.map((recipient) => recipient.userId);
+    if (keep) userIds = await keep(userIds, usedCode);
+    for (const userId of userIds) {
       await transaction.notification.create({
-        data: { ...notification, userId: recipient.userId },
+        data: { ...notification, userId },
       });
     }
-    return recipients.length;
+    return userIds.length;
   }
 
   notifyUser(

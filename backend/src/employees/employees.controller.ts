@@ -58,16 +58,17 @@ export class EmployeesController {
 
   @Get()
   @RequirePermissions('employee.all.read')
-  listEmployees() {
-    return this.employeesService.listEmployees();
+  listEmployees(@CurrentUser() user: AuthenticatedUser) {
+    return this.employeesService.listEmployees(user);
   }
 
   @Post()
   @RequirePermissions('employee.manage')
-  createEmployee(
+  async createEmployee(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateEmployeeDto,
   ) {
+    await this.employeesService.assertPlacementReach(user, dto);
     return this.employeesService.createEmployee(dto, user.id);
   }
 
@@ -122,90 +123,124 @@ export class EmployeesController {
 
   @Get(':employeeId')
   @RequirePermissions('employee.read')
-  getProfile(
+  async getProfile(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.employeesService.getProfile(employeeId, user.id, {
-      all: user.permissions.includes('employee.all.read'),
-      contracts: user.permissions.includes('employee.contract.read'),
-      documents: user.permissions.includes('employee.document.read'),
-    });
+    return this.employeesService.getProfile(
+      employeeId,
+      user.id,
+      await this.employeesService.profileAccess(user, employeeId),
+    );
   }
 
   @Patch(':employeeId')
   @RequirePermissions('employee.manage')
-  updateEmployee(
+  async updateEmployee(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: UpdateEmployeeDto,
   ) {
+    await this.employeesService.assertReach(
+      user,
+      'employee.manage',
+      employeeId,
+    );
+    await this.employeesService.assertPlacementReach(user, dto, employeeId);
     return this.employeesService.updateEmployee(employeeId, dto, user.id);
   }
 
   @Delete(':employeeId')
   @RequirePermissions('employee.manage')
-  deleteEmployee(
+  async deleteEmployee(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.employeesService.assertReach(
+      user,
+      'employee.manage',
+      employeeId,
+    );
     return this.employeesService.deleteEmployee(employeeId, user.id);
   }
 
   /** Remet le mot de passe initial : l'employé devra le changer à sa prochaine connexion. */
   @Post(':employeeId/reset-password')
   @RequirePermissions('employee.manage')
-  resetPassword(
+  async resetPassword(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.employeesService.assertReach(
+      user,
+      'employee.manage',
+      employeeId,
+    );
     return this.employeesService.resetPassword(employeeId, user.id);
   }
 
   @Get(':employeeId/history')
   @RequirePermissions('employee.read')
-  history(
+  async history(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.employeesService.listHistory(
       employeeId,
       user.id,
-      user.permissions.includes('employee.all.read'),
+      await this.employeesService.canReach(
+        user,
+        'employee.all.read',
+        employeeId,
+      ),
     );
   }
 
   @Get(':employeeId/contracts')
   @RequirePermissions('employee.read')
-  contracts(
+  async contracts(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.employeesService.listContracts(
       employeeId,
       user.id,
-      user.permissions.includes('employee.contract.read'),
+      await this.employeesService.canReach(
+        user,
+        'employee.contract.read',
+        employeeId,
+      ),
     );
   }
 
   @Post(':employeeId/contracts')
   @RequirePermissions('employee.contract.manage')
-  createContract(
+  async createContract(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateEmploymentContractDto,
   ) {
+    await this.employeesService.assertReach(
+      user,
+      'employee.contract.manage',
+      employeeId,
+    );
     return this.employeesService.createContract(employeeId, dto, user.id);
   }
 
   @Patch(':employeeId/contracts/:contractId')
   @RequirePermissions('employee.contract.manage')
-  updateContract(
+  async updateContract(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @Param('contractId', new ParseUUIDPipe()) contractId: string,
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: UpdateEmploymentContractDto,
   ) {
+    await this.employeesService.assertReach(
+      user,
+      'employee.contract.manage',
+      employeeId,
+    );
     return this.employeesService.updateContract(
       employeeId,
       contractId,
@@ -216,11 +251,16 @@ export class EmployeesController {
 
   @Delete(':employeeId/contracts/:contractId')
   @RequirePermissions('employee.contract.manage')
-  deleteContract(
+  async deleteContract(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @Param('contractId', new ParseUUIDPipe()) contractId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.employeesService.assertReach(
+      user,
+      'employee.contract.manage',
+      employeeId,
+    );
     return this.employeesService.deleteContract(
       employeeId,
       contractId,
@@ -230,14 +270,18 @@ export class EmployeesController {
 
   @Get(':employeeId/documents')
   @RequirePermissions('employee.read')
-  documents(
+  async documents(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.employeesService.listDocuments(
       employeeId,
       user.id,
-      user.permissions.includes('employee.document.read'),
+      await this.employeesService.canReach(
+        user,
+        'employee.document.read',
+        employeeId,
+      ),
     );
   }
 
@@ -260,7 +304,7 @@ export class EmployeesController {
       },
     }),
   )
-  uploadDocument(
+  async uploadDocument(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @CurrentUser() user: AuthenticatedUser,
     @UploadedFile() file: EmployeeUpload | undefined,
@@ -268,6 +312,11 @@ export class EmployeesController {
     if (!file) {
       throw new BadRequestException('Select a document to upload');
     }
+    await this.employeesService.assertReach(
+      user,
+      'employee.document.manage',
+      employeeId,
+    );
     return this.employeesService.uploadDocument(employeeId, user.id, file);
   }
 
@@ -283,7 +332,11 @@ export class EmployeesController {
       employeeId,
       documentId,
       user.id,
-      user.permissions.includes('employee.document.read'),
+      await this.employeesService.canReach(
+        user,
+        'employee.document.read',
+        employeeId,
+      ),
     );
     const encodedName = encodeURIComponent(file.originalName).replace(
       /['()*]/g,
@@ -300,11 +353,16 @@ export class EmployeesController {
 
   @Delete(':employeeId/documents/:documentId')
   @RequirePermissions('employee.document.manage')
-  deleteDocument(
+  async deleteDocument(
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
     @Param('documentId', new ParseUUIDPipe()) documentId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.employeesService.assertReach(
+      user,
+      'employee.document.manage',
+      employeeId,
+    );
     return this.employeesService.deleteDocument(
       employeeId,
       documentId,

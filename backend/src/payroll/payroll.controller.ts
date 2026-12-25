@@ -30,14 +30,14 @@ export class PayrollController {
 
   @Get('employees')
   @RequirePermissions('payroll.read')
-  employees() {
-    return this.payrollService.listEmployees();
+  employees(@CurrentUser() user: AuthenticatedUser) {
+    return this.payrollService.listEmployees(user);
   }
 
   @Get('salary-settings')
   @RequirePermissions('payroll.read')
-  salarySettings() {
-    return this.payrollService.listSalarySettings();
+  salarySettings(@CurrentUser() user: AuthenticatedUser) {
+    return this.payrollService.listSalarySettings(user);
   }
 
   @Post('salary-settings')
@@ -46,7 +46,7 @@ export class PayrollController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateSalarySettingDto,
   ) {
-    return this.payrollService.createSalarySetting(dto, user.id);
+    return this.payrollService.createSalarySetting(dto, user.id, user);
   }
 
   @Get('periods')
@@ -66,14 +66,20 @@ export class PayrollController {
 
   @Get('periods/:periodId')
   @RequirePermissions('payroll.read')
-  period(@Param('periodId', new ParseUUIDPipe()) periodId: string) {
-    return this.payrollService.getPeriod(periodId);
+  period(
+    @Param('periodId', new ParseUUIDPipe()) periodId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.payrollService.getPeriod(periodId, user);
   }
 
   @Post('periods/:periodId/calculate')
   @RequirePermissions('payroll.manage')
-  calculate(@Param('periodId', new ParseUUIDPipe()) periodId: string) {
-    return this.payrollService.calculatePeriod(periodId);
+  calculate(
+    @Param('periodId', new ParseUUIDPipe()) periodId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.payrollService.calculatePeriod(periodId, user);
   }
 
   @Post('periods/:periodId/validate')
@@ -82,7 +88,7 @@ export class PayrollController {
     @Param('periodId', new ParseUUIDPipe()) periodId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.payrollService.validatePeriod(periodId, user.id);
+    return this.payrollService.validatePeriod(periodId, user.id, user);
   }
 
   @Post('entries/:entryId/items')
@@ -92,7 +98,7 @@ export class PayrollController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreatePayrollItemDto,
   ) {
-    return this.payrollService.addItem(entryId, user.id, dto);
+    return this.payrollService.addItem(entryId, user.id, dto, user);
   }
 
   @Delete('entries/:entryId/items/:itemId')
@@ -100,17 +106,19 @@ export class PayrollController {
   deleteItem(
     @Param('entryId', new ParseUUIDPipe()) entryId: string,
     @Param('itemId', new ParseUUIDPipe()) itemId: string,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.payrollService.deleteItem(entryId, itemId);
+    return this.payrollService.deleteItem(entryId, itemId, user);
   }
 
   @Get('entries/:entryId/payslip')
   @RequirePermissions('payroll.read')
   async payslip(
     @Param('entryId', new ParseUUIDPipe()) entryId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StreamableFile> {
-    const pdf = await this.payrollService.generatePayslip(entryId);
+    const pdf = await this.payrollService.generatePayslip(entryId, user);
     response.setHeader('Content-Type', 'application/pdf');
     response.setHeader('Content-Length', pdf.buffer.length);
     response.setHeader(

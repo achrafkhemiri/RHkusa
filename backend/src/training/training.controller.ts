@@ -47,8 +47,8 @@ export class TrainingController {
 
   @Get('options')
   @RequirePermissions('training.all.read')
-  options() {
-    return this.training.options();
+  options(@CurrentUser() user: AuthenticatedUser) {
+    return this.training.options(user);
   }
 
   // ── Categories ──
@@ -212,8 +212,8 @@ export class TrainingController {
 
   @Get('requests/history')
   @RequirePermissions('training.all.read')
-  history() {
-    return this.training.history();
+  history(@CurrentUser() user: AuthenticatedUser) {
+    return this.training.history(user);
   }
 
   @Post('requests')

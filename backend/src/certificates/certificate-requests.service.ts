@@ -13,6 +13,12 @@ import {
   WorkflowRequestType,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import {
+  employeeInScope,
+  employeeScopeWhere,
+  placementSelect,
+  scopeForAny,
+} from '../auth/data-scope';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -32,6 +38,8 @@ import {
 
 /** Valideur « RH » des attestations. */
 export const CERTIFICATE_MANAGE = 'certificate.manage';
+/** Permissions qui ouvrent les attestations des autres employés (dans leur périmètre). */
+const CERTIFICATE_READERS = ['certificate.read', CERTIFICATE_MANAGE];
 
 const requestInclude = {
   employee: {
@@ -40,7 +48,8 @@ const requestInclude = {
       employeeNumber: true,
       firstName: true,
       lastName: true,
-      userId: true,
+      // Place du demandeur : périmètre des valideurs et des lecteurs.
+      ...placementSelect,
     },
   },
   template: { select: { id: true, code: true, name: true } },
@@ -130,12 +139,17 @@ export class CertificateRequestsService {
         },
         include: requestInclude,
       });
-      await this.workflows.notifyApprovers(tx, approvalSteps[firstStep], {
-        type: NotificationType.CERTIFICATE_REQUEST_SUBMITTED,
-        title: 'Demande d’attestation à valider',
-        message: `${employee.firstName} ${employee.lastName} demande : ${template.name}.`,
-        entityId: request.id,
-      });
+      await this.workflows.notifyApprovers(
+        tx,
+        approvalSteps[firstStep],
+        {
+          type: NotificationType.CERTIFICATE_REQUEST_SUBMITTED,
+          title: 'Demande d’attestation à valider',
+          message: `${employee.firstName} ${employee.lastName} demande : ${template.name}.`,
+          entityId: request.id,
+        },
+        request.employee,
+      );
       return request;
     });
   }
@@ -153,7 +167,12 @@ export class CertificateRequestsService {
 
   /** Toutes les demandes (RH). */
   async list(actor: AuthenticatedUser) {
+    const scope = employeeScopeWhere(
+      scopeForAny(actor, CERTIFICATE_READERS),
+      actor.id,
+    );
     const requests = await this.prisma.certificateRequest.findMany({
+      where: scope ? { employee: { is: scope } } : undefined,
       include: requestInclude,
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
     });
@@ -202,6 +221,7 @@ export class CertificateRequestsService {
           actor,
           request.employee.userId ?? '',
           CERTIFICATE_MANAGE,
+          request.employee,
         )
       ) {
         throw new ForbiddenException(
@@ -229,12 +249,17 @@ export class CertificateRequestsService {
             'Cette demande vient d’être modifiée ; rechargez la page.',
           );
         }
-        await this.workflows.notifyApprovers(tx, result.next, {
-          type: NotificationType.CERTIFICATE_REQUEST_SUBMITTED,
-          title: 'Demande d’attestation à valider',
-          message: `${request.template.name} : validée à l’étape précédente, à vous de décider.`,
-          entityId: requestId,
-        });
+        await this.workflows.notifyApprovers(
+          tx,
+          result.next,
+          {
+            type: NotificationType.CERTIFICATE_REQUEST_SUBMITTED,
+            title: 'Demande d’attestation à valider',
+            message: `${request.template.name} : validée à l’étape précédente, à vous de décider.`,
+            entityId: requestId,
+          },
+          request.employee,
+        );
         return tx.certificateRequest.findUniqueOrThrow({
           where: { id: requestId },
           include: requestInclude,
@@ -307,15 +332,16 @@ export class CertificateRequestsService {
   async pdf(requestId: string, actor: AuthenticatedUser) {
     const request = await this.prisma.certificateRequest.findUnique({
       where: { id: requestId },
-      include: { employee: { select: { userId: true } } },
+      include: { employee: { select: placementSelect } },
     });
     if (!request) {
       throw new NotFoundException('Demande d’attestation introuvable.');
     }
     const isOwner = request.employee.userId === actor.id;
-    const isHr =
-      actor.permissions.includes(CERTIFICATE_MANAGE) ||
-      actor.permissions.includes('certificate.read');
+    const isHr = employeeInScope(
+      scopeForAny(actor, CERTIFICATE_READERS),
+      request.employee,
+    );
     if (!isOwner && !isHr) {
       throw new ForbiddenException('Cette attestation ne vous concerne pas.');
     }
@@ -351,6 +377,7 @@ export class CertificateRequestsService {
         actor,
         request.employee.userId ?? '',
         CERTIFICATE_MANAGE,
+        request.employee,
       ),
     };
   }

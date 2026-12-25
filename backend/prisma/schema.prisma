@@ -12,6 +12,31 @@ enum UserStatus {
   INACTIVE
 }
 
+/// Périmètre des données qu'un rôle permet de voir et de gérer, à partir de la place de
+/// l'employé dans l'organigramme (ou des unités qu'il dirige pour un rôle de responsabilité).
+enum DataScope {
+  OWN
+  TEAM
+  DEPARTMENT
+  BRANCH
+  COMPANY
+  ALL
+}
+
+/// Unité de l'organigramme visée par un accès supplémentaire.
+enum AccessUnitType {
+  COMPANY
+  BRANCH
+  DEPARTMENT
+  TEAM
+}
+
+/// Accès supplémentaire en lecture seule, ou en lecture et gestion.
+enum AccessGrantLevel {
+  READ
+  MANAGE
+}
+
 enum EmployeeStatus {
   ACTIVE
   INACTIVE
@@ -181,6 +206,8 @@ model User {
   courseEnrollments           CourseEnrollment[]
   courseRequests              CourseRequest[]      @relation("CourseRequester")
   reviewedCourseRequests      CourseRequest[]      @relation("CourseRequestReviewer")
+  // Accès supplémentaires à des unités précises (en plus du périmètre de ses rôles)
+  accessGrants                AccessGrant[]
   createdAt                   DateTime             @default(now())
   updatedAt                   DateTime             @updatedAt
 }
@@ -189,6 +216,8 @@ model Role {
   id             String           @id @default(uuid()) @map("_id")
   code           String           @unique
   name           String
+  // Périmètre des données (absent = toute l'organisation, réglé au démarrage)
+  dataScope      DataScope?
   users          UserRole[]
   permissions    RolePermission[]
   // Spécialités proposées pour ce poste dans la fiche employé
@@ -204,6 +233,26 @@ model Permission {
   roles       RolePermission[]
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
+}
+
+/// Accès supplémentaire d'un utilisateur à une unité précise (entreprise, branche, département
+/// ou équipe) : il élargit le périmètre des permissions de ses rôles, sans en ajouter.
+model AccessGrant {
+  id          String           @id @default(uuid()) @map("_id")
+  userId      String
+  user        User             @relation(fields: [userId], references: [id])
+  unitType    AccessUnitType
+  unitId      String
+  level       AccessGrantLevel @default(READ)
+  // Accès temporaire : ignoré après cette date
+  expiresAt   DateTime?
+  note        String?
+  createdById String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@unique([userId, unitType, unitId])
+  @@index([unitId])
 }
 
 model UserRole {

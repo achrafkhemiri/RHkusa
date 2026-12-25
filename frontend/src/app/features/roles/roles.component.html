@@ -73,12 +73,13 @@
     } @else {
       <div class="table-scroll">
         <table class="roles-table">
-          <thead><tr><th scope="col">Rôle</th><th scope="col">Code</th><th scope="col">Permissions</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th scope="col">Rôle</th><th scope="col">Code</th><th scope="col">Visibilité</th><th scope="col">Permissions</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
             @for (role of rolesPager.items(); track role.id) {
               <tr>
                 <td><div class="role-cell"><span class="role-avatar" aria-hidden="true">{{ role.name.slice(0, 1).toLocaleUpperCase() }}</span><span class="role-name"><strong>{{ role.name }}</strong><small>{{ holdersLabel(role) }}@if (role.isLeadership) { <span class="leadership-badge" title="Attribué automatiquement aux employés qui dirigent une unité dans l’organigramme ; ses permissions s’ajoutent à celles de leur poste">Responsabilité · via l’organigramme</span>}</small></span></div></td>
                 <td><span class="role-code-badge">{{ role.code }}</span></td>
+                <td><span class="scope-badge" [class.is-wide]="(role.dataScope ?? 'ALL') === 'ALL'" [attr.title]="scopeDescription(role.dataScope)">{{ scopeLabel(role.dataScope) }}</span></td>
                 <td>
                   @if (role.code === 'ADMIN') {
                     <span class="locked-badge" title="Le super administrateur a toujours toutes les permissions">🔒 Toutes</span>
@@ -104,7 +105,7 @@
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="4" class="no-results">Aucun rôle ne correspond à votre recherche.</td></tr>
+              <tr><td colspan="5" class="no-results">Aucun rôle ne correspond à votre recherche.</td></tr>
             }
           </tbody>
         </table>
@@ -112,6 +113,8 @@
       <app-paginator [pager]="rolesPager" label="rôles" />
     }
   </section>
+
+  <app-access-grants />
 
   <dialog #renameDialog class="create-dialog" aria-labelledby="rename-role-title" (close)="renaming.set(null)">
     @if (renaming(); as role) {
@@ -165,6 +168,31 @@
           @if (error()) {
             <div class="notice notice-error dialog-error" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v4m0 4h.01" /></svg><span>{{ error() }}</span></div>
           }
+
+          <section class="scope-panel" aria-labelledby="scope-title">
+            <div class="scope-heading">
+              <h3 id="scope-title">Périmètre des données</h3>
+              <p>
+                @if (role.isLeadership) {
+                  Calculé à partir de l’unité que l’employé dirige dans l’organigramme : jamais moins que cette unité.
+                } @else {
+                  Calculé à partir de la place de l’employé dans l’organigramme (entreprise, branche, département, équipe).
+                }
+              </p>
+            </div>
+            @if (permissionMode() === 'edit') {
+              <div class="scope-options" role="radiogroup" aria-labelledby="scope-title">
+                @for (option of dataScopes; track option.value) {
+                  <button type="button" role="radio" class="scope-option" [attr.aria-checked]="selectedScope() === option.value" [class.is-selected]="selectedScope() === option.value" [disabled]="saving()" (click)="setScope(option.value)">
+                    <strong>{{ option.label }}</strong>
+                    <small>{{ option.description }}</small>
+                  </button>
+                }
+              </div>
+            } @else {
+              <p class="scope-current"><span class="scope-badge" [class.is-wide]="selectedScope() === 'ALL'">{{ scopeLabel(selectedScope()) }}</span> {{ scopeDescription(selectedScope()) }}</p>
+            }
+          </section>
 
           <label class="search-field dialog-search" for="permission-search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg>
@@ -233,7 +261,7 @@
               <button class="button button-primary" type="button" (click)="permissionMode.set('edit')">Modifier</button>
             }
             @if (permissionMode() === 'edit') {
-              <button class="button button-primary" type="button" (click)="savePermissions()" [disabled]="saving() || !hasPermissionChanges()">
+              <button class="button button-primary" type="button" (click)="savePermissions()" [disabled]="saving() || !hasChanges()">
                 @if (saving()) { <span class="button-spinner"></span> Enregistrement… } @else { Enregistrer }
               </button>
             }
@@ -264,6 +292,15 @@
               <label for="role-name">Nom affiché</label>
               <input id="role-name" type="text" formControlName="name" placeholder="Ex. Développeur, Chef d’équipe…" autocomplete="off" />
               <small>Ce nom sera proposé comme « Poste » lors de la création d’un employé.</small>
+            </div>
+            <div class="field">
+              <label for="role-scope">Périmètre des données</label>
+              <select id="role-scope" formControlName="dataScope">
+                @for (option of dataScopes; track option.value) {
+                  <option [value]="option.value">{{ option.label }}</option>
+                }
+              </select>
+              <small>{{ scopeDescription(createForm.controls.dataScope.value) }}</small>
             </div>
             <div class="field">
               <label for="role-code">Code du rôle <small class="auto-code-hint">(automatique)</small></label>

@@ -352,3 +352,19 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .permission-groups.is-editing {
   grid-template-columns: minmax(0, 1fr);
 }
+
+// ── Périmètre des données (organigramme) ──
+.scope-badge { background: var(--surface-2); border: 1px solid var(--accent-line); border-radius: 999px; color: var(--text-2); display: inline-flex; font-size: .72rem; font-weight: 680; padding: .3rem .65rem; white-space: nowrap; }
+.scope-badge.is-wide { background: var(--warning-soft, var(--surface-3)); border-color: var(--warning-line, var(--accent-line)); color: var(--warning-text, var(--text-2)); }
+.scope-panel { background: var(--surface-2); border: 1px solid var(--accent-line); border-radius: .85rem; display: grid; gap: .75rem; margin-bottom: 1rem; padding: .9rem 1rem; }
+.scope-heading h3 { color: var(--text); font-size: .92rem; font-weight: 720; margin: 0 0 .2rem; }
+.scope-heading p { color: var(--text-3); font-size: .78rem; line-height: 1.45; margin: 0; }
+.scope-options { display: grid; gap: .5rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.scope-option { background: var(--surface); border: 1px solid var(--accent-line); border-radius: .7rem; color: var(--text-2); cursor: pointer; display: grid; font: inherit; gap: .2rem; padding: .6rem .7rem; text-align: left; transition: border-color 140ms ease, background-color 140ms ease; }
+.scope-option strong { font-size: .8rem; font-weight: 700; }
+.scope-option small { color: var(--text-3); font-size: .7rem; line-height: 1.35; }
+.scope-option:hover:not(:disabled) { border-color: var(--accent); }
+.scope-option.is-selected { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+.scope-option:disabled { cursor: not-allowed; opacity: .6; }
+.scope-current { align-items: center; color: var(--text-3); display: flex; flex-wrap: wrap; font-size: .8rem; gap: .5rem; margin: 0; }
+@media (max-width: 720px) { .scope-options { grid-template-columns: 1fr; } }

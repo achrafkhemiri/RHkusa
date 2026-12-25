@@ -70,8 +70,8 @@ export class LeavesController {
 
   @Get('employees')
   @RequireAnyPermission('leave.all.read', 'leave.configure')
-  employees() {
-    return this.leavesService.listEmployees();
+  employees(@CurrentUser() user: AuthenticatedUser) {
+    return this.leavesService.listEmployees(user);
   }
 
   @Get('balances/mine')
@@ -91,6 +91,7 @@ export class LeavesController {
   @Get('balances')
   @RequireAnyPermission('leave.all.read', 'leave.configure')
   balances(
+    @CurrentUser() user: AuthenticatedUser,
     @Query(
       'year',
       new DefaultValuePipe(String(new Date().getFullYear())),
@@ -98,13 +99,16 @@ export class LeavesController {
     )
     year: number,
   ) {
-    return this.leavesService.listBalances(year);
+    return this.leavesService.listBalances(year, user);
   }
 
   @Put('balances')
   @RequirePermissions('leave.configure')
-  setBalance(@Body() dto: SetLeaveBalanceDto) {
-    return this.leavesService.setBalance(dto);
+  setBalance(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SetLeaveBalanceDto,
+  ) {
+    return this.leavesService.setBalance(dto, user);
   }
 
   @Get('requests/mine')
@@ -190,11 +194,6 @@ export class LeavesController {
     )
     month: number,
   ) {
-    return this.leavesService.calendar(
-      user.id,
-      user.permissions.includes('leave.all.read'),
-      year,
-      month,
-    );
+    return this.leavesService.calendar(user, year, month);
   }
 }

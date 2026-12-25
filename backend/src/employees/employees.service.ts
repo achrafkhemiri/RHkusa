@@ -37,6 +37,17 @@ import {
 } from '../common/sequential-code';
 import { assertMayChangeConfigAccess } from '../configuration/configuration.permissions';
 import { PrismaService } from '../prisma/prisma.service';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import {
+  assertEmployeeInScope,
+  employeeInScope,
+  employeeScopeWhere,
+  Placement,
+  placementInScope,
+  placementSelect,
+  resolvePlacement,
+  scopeFor,
+} from '../auth/data-scope';
 import { UsersService } from '../users/users.service';
 import {
   CreateEmployeeDto,
@@ -236,8 +247,14 @@ export class EmployeesService {
     private readonly usersService: UsersService,
   ) {}
 
-  listEmployees() {
+  /** Employés du périmètre de « employee.all.read » (plus soi-même). */
+  listEmployees(
+    user?: Pick<AuthenticatedUser, 'id' | 'access' | 'permissions'>,
+  ) {
     return this.prisma.employee.findMany({
+      where: user
+        ? employeeScopeWhere(scopeFor(user, 'employee.all.read'), user.id)
+        : undefined,
       include: employeeListInclude,
       orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
     });
@@ -288,6 +305,91 @@ export class EmployeesService {
       ...(own || rights.contracts ? { contracts } : {}),
       ...(own || rights.documents ? { documents } : {}),
     };
+  }
+
+  // ─── Périmètre d'accès (organigramme) ───────────────────────────────────────
+
+  /** Droits sur la fiche d'un employé : chaque permission est limitée à son périmètre. */
+  async profileAccess(
+    user: Pick<AuthenticatedUser, 'id' | 'access' | 'permissions'>,
+    employeeId: string,
+  ): Promise<ProfileAccess> {
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: placementSelect,
+    });
+    const reach = (permission: string) =>
+      employeeInScope(scopeFor(user, permission), employee);
+    return {
+      all: reach('employee.all.read'),
+      contracts: reach('employee.contract.read'),
+      documents: reach('employee.document.read'),
+    };
+  }
+
+  /** La permission couvre-t-elle cet employé ? (soi-même exclu : le libre-service s'en charge) */
+  async canReach(
+    user: Pick<AuthenticatedUser, 'id' | 'access' | 'permissions'>,
+    permission: string,
+    employeeId: string,
+  ): Promise<boolean> {
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: placementSelect,
+    });
+    return employeeInScope(scopeFor(user, permission), employee);
+  }
+
+  /** Refuse une action sur un employé hors du périmètre de la permission. */
+  async assertReach(
+    user: Pick<AuthenticatedUser, 'id' | 'access' | 'permissions'>,
+    permission: string,
+    employeeId: string,
+  ): Promise<void> {
+    await assertEmployeeInScope(this.prisma, user, permission, employeeId, {
+      allowSelf: false,
+    });
+  }
+
+  /**
+   * Création ou mutation : la nouvelle affectation doit rester dans le périmètre de gestion
+   * (un chef de département ne crée ni ne déplace un employé vers un autre département).
+   */
+  async assertPlacementReach(
+    user: Pick<AuthenticatedUser, 'id' | 'access' | 'permissions'>,
+    raw: Partial<Placement>,
+    employeeId?: string,
+  ): Promise<void> {
+    const scope = scopeFor(user, 'employee.manage');
+    if (scope.all) return;
+    let target = raw;
+    if (employeeId) {
+      const current = await this.prisma.employee.findUnique({
+        where: { id: employeeId },
+        select: placementSelect,
+      });
+      if (!current) throw new NotFoundException('Employee not found');
+      const changes = (
+        ['companyId', 'branchId', 'departmentId', 'teamId'] as const
+      ).some((field) => raw[field] !== undefined);
+      if (!changes) return;
+      target = {
+        companyId:
+          raw.companyId !== undefined ? raw.companyId : current.companyId,
+        branchId: raw.branchId !== undefined ? raw.branchId : current.branchId,
+        departmentId:
+          raw.departmentId !== undefined
+            ? raw.departmentId
+            : current.departmentId,
+        teamId: raw.teamId !== undefined ? raw.teamId : current.teamId,
+      };
+    }
+    const placement = await resolvePlacement(this.prisma, target);
+    if (!placementInScope(scope, placement)) {
+      throw new ForbiddenException(
+        'Cette affectation est hors de votre périmètre : choisissez une unité que vous gérez.',
+      );
+    }
   }
 
   // ─── Listes du formulaire ──────────────────────────────────────────────────

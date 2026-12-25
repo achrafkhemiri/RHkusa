@@ -20,6 +20,13 @@ import {
   WorkflowRequestType,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import {
+  employeeInScope,
+  PlacementSource,
+  placementSelect,
+  scopeFor,
+  userScopeWhere,
+} from '../auth/data-scope';
 import { millimesToTnd, tndToMillimes } from '../common/money';
 import { CODE_PREFIXES, nextSequentialCode } from '../common/sequential-code';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -85,7 +92,20 @@ const courseInclude = {
 
 const requestInclude = {
   course: { select: { id: true, title: true, courseType: true } },
-  requester: { select: personSelect },
+  requester: {
+    select: {
+      ...personSelect,
+      // Place du demandeur : périmètre des valideurs et des lecteurs.
+      employee: {
+        select: {
+          firstName: true,
+          lastName: true,
+          employeeNumber: true,
+          ...placementSelect,
+        },
+      },
+    },
+  },
   reviewer: { select: personSelect },
 } satisfies Prisma.CourseRequestInclude;
 
@@ -539,10 +559,15 @@ export class TrainingService {
   }
 
   /** Choices for the course form and the enroll dialog. */
-  async options() {
+  /** Comptes de son périmètre (inscriptions), unités et catégories. */
+  async options(user?: AuthenticatedUser) {
+    const scope = user ? this.readScope(user) : undefined;
     const [users, departments, teams, categories] = await Promise.all([
       this.prisma.user.findMany({
-        where: { status: UserStatus.ACTIVE },
+        where: {
+          status: UserStatus.ACTIVE,
+          ...(scope ? { AND: [scope] } : {}),
+        },
         select: personSelect,
         orderBy: { email: 'asc' },
       }),
@@ -823,8 +848,14 @@ export class TrainingService {
         'Only training managers see every enrollment',
       );
     }
+    const users = this.readScope(user);
     return this.prisma.courseEnrollment.findMany({
-      where: scope === 'all' ? {} : { userId: user.id },
+      where:
+        scope === 'all'
+          ? users
+            ? { user: { is: users } }
+            : {}
+          : { userId: user.id },
       include: {
         user: { select: personSelect },
         course: {
@@ -997,14 +1028,19 @@ export class TrainingService {
         },
         include: requestInclude,
       });
-      await this.workflows.notifyApprovers(tx, approvalSteps[firstStep], {
-        type: NotificationType.TRAINING_REQUEST_SUBMITTED,
-        title: 'Nouvelle demande de formation',
-        message: `${this.personName(request.requester)} demande la formation « ${
-          request.course?.title ?? request.customCourseTitle
-        } ».`,
-        entityId: request.id,
-      });
+      await this.workflows.notifyApprovers(
+        tx,
+        approvalSteps[firstStep],
+        {
+          type: NotificationType.TRAINING_REQUEST_SUBMITTED,
+          title: 'Nouvelle demande de formation',
+          message: `${this.personName(request.requester)} demande la formation « ${
+            request.course?.title ?? request.customCourseTitle
+          } ».`,
+          entityId: request.id,
+        },
+        request.requester.employee,
+      );
       return requestView(request);
     });
   }
@@ -1028,9 +1064,15 @@ export class TrainingService {
     const withApproval = requests.map((request) =>
       this.withApproval(requestView(request), user),
     );
-    return scope === 'pending' && !this.canViewAll(user)
-      ? withApproval.filter((request) => request.canDecide)
-      : withApproval;
+    if (scope !== 'pending') return withApproval;
+    // RH : les demandes de leur périmètre ; sinon celles dont l'étape leur revient.
+    const readable = scopeFor(user, TRAINING_READ_ALL);
+    return withApproval.filter(
+      (request) =>
+        request.canDecide ||
+        (this.canViewAll(user) &&
+          employeeInScope(readable, request.requester?.employee)),
+    );
   }
 
   private withApproval<
@@ -1038,6 +1080,7 @@ export class TrainingService {
       status: CourseRequestStatus;
       userId: string;
       approvalSteps: ApprovalStepState[];
+      requester?: { employee?: Partial<PlacementSource> | null };
     },
   >(request: T, user: AuthenticatedUser) {
     const steps = this.workflows.stepsOf(request);
@@ -1048,7 +1091,13 @@ export class TrainingService {
       ...request,
       approvalSteps: steps,
       currentStepLabel: step ? stepLabel(step) : null,
-      canDecide: canActOnStep(step, user, request.userId, TRAINING_MANAGE),
+      canDecide: canActOnStep(
+        step,
+        user,
+        request.userId,
+        TRAINING_MANAGE,
+        request.requester ? (request.requester.employee ?? null) : undefined,
+      ),
       /** Vrai si l'étape en cours est la dernière : l'approuver clôt la demande. */
       isFinalStep: !!step && this.isLastPending(steps, index),
     };
@@ -1059,10 +1108,12 @@ export class TrainingService {
    * après approbation et le budget dépensé.
    */
   async externalTrainings(user: AuthenticatedUser) {
+    const users = this.readScope(user);
     const rows = await this.prisma.courseRequest.findMany({
       where: {
         isCustomRequest: true,
         status: { not: CourseRequestStatus.CANCELLED },
+        ...(users ? { requester: { is: users } } : {}),
       },
       include: requestInclude,
       orderBy: { createdAt: 'desc' },
@@ -1140,12 +1191,14 @@ export class TrainingService {
   }
 
   /** Decided requests, newest decision first. */
-  async history() {
+  async history(user?: AuthenticatedUser) {
+    const users = user ? this.readScope(user) : undefined;
     const requests = await this.prisma.courseRequest.findMany({
       where: {
         status: {
           in: [CourseRequestStatus.APPROVED, CourseRequestStatus.REJECTED],
         },
+        ...(users ? { requester: { is: users } } : {}),
       },
       include: requestInclude,
       orderBy: [{ reviewedAt: 'desc' }, { createdAt: 'desc' }],
@@ -1185,6 +1238,7 @@ export class TrainingService {
           course: {
             select: { id: true, title: true, isArchived: true, seats: true },
           },
+          requester: { select: { employee: { select: placementSelect } } },
         },
       }),
       'Request',
@@ -1201,7 +1255,13 @@ export class TrainingService {
     const steps = this.workflows.stepsOf(request);
     const stepIndex = currentStepIndex(steps);
     if (
-      !canActOnStep(steps[stepIndex], reviewer, request.userId, TRAINING_MANAGE)
+      !canActOnStep(
+        steps[stepIndex],
+        reviewer,
+        request.userId,
+        TRAINING_MANAGE,
+        request.requester.employee,
+      )
     ) {
       throw new ForbiddenException(
         `Cette étape revient à : ${steps[stepIndex] ? stepLabel(steps[stepIndex]) : 'personne'}.`,
@@ -1239,13 +1299,18 @@ export class TrainingService {
             'Cette demande vient d’être traitée ; rechargez la page.',
           );
         }
-        await this.workflows.notifyApprovers(tx, next, {
-          type: NotificationType.TRAINING_REQUEST_SUBMITTED,
-          title: 'Demande de formation à valider',
-          message:
-            'Une demande de formation validée à l’étape précédente attend votre décision.',
-          entityId: id,
-        });
+        await this.workflows.notifyApprovers(
+          tx,
+          next,
+          {
+            type: NotificationType.TRAINING_REQUEST_SUBMITTED,
+            title: 'Demande de formation à valider',
+            message:
+              'Une demande de formation validée à l’étape précédente attend votre décision.',
+            entityId: id,
+          },
+          request.requester.employee,
+        );
         await this.notifications.notifyUser(tx, request.userId, {
           type: NotificationType.TRAINING_REQUEST_UPDATED,
           title: 'Demande de formation : étape validée',
@@ -1381,6 +1446,13 @@ export class TrainingService {
 
   private canViewAll(user: AuthenticatedUser): boolean {
     return user.permissions.includes(TRAINING_READ_ALL);
+  }
+
+  /** Comptes couverts par « training.all.read » (organigramme), plus soi-même. */
+  private readScope(
+    user: AuthenticatedUser,
+  ): Prisma.UserWhereInput | undefined {
+    return userScopeWhere(scopeFor(user, TRAINING_READ_ALL), user.id);
   }
 
   private async viewer(user: AuthenticatedUser): Promise<Viewer> {

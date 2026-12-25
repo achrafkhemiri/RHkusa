@@ -16,6 +16,13 @@ import {
   WorkflowRequestType,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import {
+  assertEmployeeInScope,
+  employeeScopeWhere,
+  placementSelect,
+  scopeFor,
+  scopeForAny,
+} from '../auth/data-scope';
 import { WorkCalendarService } from '../configuration/work-calendar.service';
 import {
   CODE_PREFIXES,
@@ -54,12 +61,16 @@ const requestInclude = {
       employeeNumber: true,
       firstName: true,
       lastName: true,
-      userId: true,
+      // Place du demandeur : périmètre des valideurs et des lecteurs.
+      ...placementSelect,
     },
   },
   leaveType: true,
   reviewer: { select: { id: true, email: true } },
 } satisfies Prisma.LeaveRequestInclude;
+
+/** Permissions qui ouvrent les listes de congés des autres employés. */
+const LEAVE_READERS = ['leave.all.read', 'leave.configure'];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -226,9 +237,16 @@ export class LeavesService {
     return this.prisma.leaveType.delete({ where: { id } });
   }
 
-  listEmployees() {
+  /** Employés actifs du périmètre (lecture des congés ou réglage des soldes). */
+  listEmployees(user?: AuthenticatedUser) {
+    const scope = user
+      ? employeeScopeWhere(scopeForAny(user, LEAVE_READERS), user.id)
+      : undefined;
     return this.prisma.employee.findMany({
-      where: { status: EmployeeStatus.ACTIVE },
+      where: {
+        status: EmployeeStatus.ACTIVE,
+        ...(scope ? { AND: [scope] } : {}),
+      },
       select: {
         id: true,
         employeeNumber: true,
@@ -250,11 +268,14 @@ export class LeavesService {
     });
   }
 
-  async listBalances(year: number) {
+  async listBalances(year: number, user?: AuthenticatedUser) {
     this.validateYear(year);
     await this.syncAccruedBalances(year);
+    const scope = user
+      ? employeeScopeWhere(scopeForAny(user, LEAVE_READERS), user.id)
+      : undefined;
     return this.prisma.leaveBalance.findMany({
-      where: { year },
+      where: { year, ...(scope ? { employee: { is: scope } } : {}) },
       include: {
         employee: {
           select: {
@@ -273,9 +294,18 @@ export class LeavesService {
     });
   }
 
-  async setBalance(dto: SetLeaveBalanceDto) {
+  async setBalance(dto: SetLeaveBalanceDto, user?: AuthenticatedUser) {
     this.validateYear(dto.year);
     await this.requireEmployee(dto.employeeId);
+    if (user) {
+      await assertEmployeeInScope(
+        this.prisma,
+        user,
+        'leave.configure',
+        dto.employeeId,
+        { allowSelf: false },
+      );
+    }
     const leaveType = await this.prisma.leaveType.findUnique({
       where: { id: dto.leaveTypeId },
     });
@@ -490,7 +520,12 @@ export class LeavesService {
 
   /** Toutes les demandes (RH), avec l'état du circuit et le droit de décider. */
   async listRequests(actor: AuthenticatedUser) {
+    const scope = employeeScopeWhere(
+      scopeFor(actor, 'leave.all.read'),
+      actor.id,
+    );
     const requests = await this.prisma.leaveRequest.findMany({
+      where: scope ? { employee: { is: scope } } : undefined,
       include: requestInclude,
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
     });
@@ -530,6 +565,7 @@ export class LeavesService {
         actor,
         request.employee.userId ?? '',
         'leave.manage',
+        request.employee,
       ),
     };
   }
@@ -676,6 +712,7 @@ export class LeavesService {
           }`,
           entityId: request.id,
         },
+        request.employee,
       );
       return request;
     });
@@ -718,7 +755,7 @@ export class LeavesService {
       const request = await transaction.leaveRequest.findUnique({
         where: { id: requestId },
         include: {
-          employee: { select: { id: true, userId: true } },
+          employee: { select: { id: true, ...placementSelect } },
           leaveType: { select: { tracksBalance: true, name: true } },
         },
       });
@@ -742,6 +779,7 @@ export class LeavesService {
           actor,
           request.employee.userId ?? '',
           'leave.manage',
+          request.employee,
         )
       ) {
         throw new ForbiddenException(
@@ -774,12 +812,17 @@ export class LeavesService {
             'This request was already reviewed; reload and try again',
           );
         }
-        await this.workflows.notifyApprovers(transaction, result.next, {
-          type: NotificationType.LEAVE_REQUEST_SUBMITTED,
-          title: 'Demande de congé à valider',
-          message: `${request.leaveType.name} : validée à l’étape précédente, à vous de décider.`,
-          entityId: requestId,
-        });
+        await this.workflows.notifyApprovers(
+          transaction,
+          result.next,
+          {
+            type: NotificationType.LEAVE_REQUEST_SUBMITTED,
+            title: 'Demande de congé à valider',
+            message: `${request.leaveType.name} : validée à l’étape précédente, à vous de décider.`,
+            entityId: requestId,
+          },
+          request.employee,
+        );
         return transaction.leaveRequest.findUniqueOrThrow({
           where: { id: requestId },
           include: requestInclude,
@@ -970,12 +1013,10 @@ export class LeavesService {
     }
   }
 
-  async calendar(
-    userId: string,
-    canManage: boolean,
-    year: number,
-    month: number,
-  ) {
+  /** Congés validés du mois : les siens, plus ceux de son périmètre avec « leave.all.read ». */
+  async calendar(user: AuthenticatedUser, year: number, month: number) {
+    const userId = user.id;
+    const canManage = user.permissions.includes('leave.all.read');
     this.validateYear(year);
     if (!Number.isInteger(month) || month < 1 || month > 12) {
       throw new BadRequestException('Month must be between 1 and 12');
@@ -983,12 +1024,16 @@ export class LeavesService {
     const startDate = new Date(Date.UTC(year, month - 1, 1));
     const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
     const employee = canManage ? null : await this.employeeForUser(userId);
+    const scope = canManage
+      ? employeeScopeWhere(scopeFor(user, 'leave.all.read'), userId)
+      : undefined;
     return this.prisma.leaveRequest.findMany({
       where: {
         status: LeaveRequestStatus.APPROVED,
         startDate: { lte: endDate },
         endDate: { gte: startDate },
         ...(employee ? { employeeId: employee.id } : {}),
+        ...(scope ? { employee: { is: scope } } : {}),
       },
       include: {
         employee: {

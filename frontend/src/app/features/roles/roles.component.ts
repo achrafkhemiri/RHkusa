@@ -1,7 +1,11 @@
 import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ManagedRole, PermissionSummary, RolesApiService } from '../../core/roles/roles-api.service';
+import {
+  ManagedRole,
+  PermissionSummary,
+  RolesApiService,
+} from '../../core/roles/roles-api.service';
 import { AuthService } from '../../core/auth/auth.service';
 import { apiErrorMessage } from '../../core/http-error';
 import {
@@ -15,12 +19,15 @@ import {
   withLevel,
 } from './permission-labels';
 import { previewCode } from '../../shared/sequential-code';
+import { concatMap, Observable, of } from 'rxjs';
+import { AccessGrantsComponent } from './access-grants/access-grants.component';
+import { DATA_SCOPES, DataScope, scopeDescription, scopeLabel } from './data-scope';
 
 import { PaginatorComponent, pager } from '../../shared/pagination';
 
 @Component({
   selector: 'app-roles',
-  imports: [PaginatorComponent, ReactiveFormsModule],
+  imports: [AccessGrantsComponent, PaginatorComponent, ReactiveFormsModule],
   templateUrl: './roles.component.html',
   styleUrl: './roles.component.scss',
 })
@@ -49,6 +56,13 @@ export class RolesComponent implements OnInit {
   readonly selectedRoleId = signal('');
   readonly selectedPermissionIds = signal<string[]>([]);
   readonly savedPermissionIds = signal<string[]>([]);
+  /** Périmètre des données du rôle ouvert (Son équipe, Son département…). */
+  readonly selectedScope = signal<DataScope>('ALL');
+  readonly savedScope = signal<DataScope>('ALL');
+  readonly dataScopes = DATA_SCOPES;
+  readonly scopeLabel = scopeLabel;
+  readonly scopeDescription = scopeDescription;
+  readonly hasScopeChange = computed(() => this.selectedScope() !== this.savedScope());
   readonly permissionSearch = signal('');
   readonly roleSearch = signal('');
   /** Fenêtre ouverte sur un rôle : consultation ou modification de ses permissions. */
@@ -66,6 +80,7 @@ export class RolesComponent implements OnInit {
     const saved = [...this.savedPermissionIds()].sort();
     return current.length !== saved.length || current.some((id, index) => id !== saved[index]);
   });
+  readonly hasChanges = computed(() => this.hasPermissionChanges() || this.hasScopeChange());
   readonly filteredRoles = computed(() => {
     const query = this.roleSearch().trim().toLocaleLowerCase();
     return this.roles().filter(
@@ -100,10 +115,17 @@ export class RolesComponent implements OnInit {
       nonNullable: true,
       validators: [Validators.required, Validators.minLength(2)],
     }),
+    /** Par défaut, un nouveau rôle ne voit que le département de l'employé (confidentialité). */
+    dataScope: new FormControl<DataScope>('DEPARTMENT', { nonNullable: true }),
   });
 
   /** Aperçu du code attribué automatiquement au nouveau rôle (ROLE-001…). */
-  readonly nextRoleCode = computed(() => previewCode('role', this.roles().map((role) => role.code)));
+  readonly nextRoleCode = computed(() =>
+    previewCode(
+      'role',
+      this.roles().map((role) => role.code),
+    ),
+  );
 
   ngOnInit(): void {
     this.load();
@@ -133,7 +155,7 @@ export class RolesComponent implements OnInit {
   openCreateDialog(): void {
     this.error.set('');
     this.success.set('');
-    this.createForm.reset({ name: '' });
+    this.createForm.reset({ name: '', dataScope: 'DEPARTMENT' });
     this.createDialogOpen.set(true);
     const dialog = this.createDialog?.nativeElement;
     if (dialog && !dialog.open) dialog.showModal();
@@ -147,7 +169,7 @@ export class RolesComponent implements OnInit {
 
   onCreateDialogClosed(): void {
     this.createDialogOpen.set(false);
-    this.createForm.reset({ name: '' });
+    this.createForm.reset({ name: '', dataScope: 'DEPARTMENT' });
     this.error.set('');
   }
 
@@ -180,6 +202,7 @@ export class RolesComponent implements OnInit {
     this.permissionSearch.set('');
     // Annule les cases cochées mais non enregistrées.
     this.selectedPermissionIds.set(this.savedPermissionIds());
+    this.selectedScope.set(this.savedScope());
   }
 
   onPermissionDialogBackdropClick(event: MouseEvent): void {
@@ -220,6 +243,12 @@ export class RolesComponent implements OnInit {
       .join(' · ');
   }
 
+  setScope(scope: DataScope): void {
+    if (this.saving()) return;
+    this.selectedScope.set(scope);
+    this.success.set('');
+  }
+
   createRole(): void {
     if (this.createForm.invalid || this.saving()) {
       this.createForm.markAllAsTouched();
@@ -232,7 +261,9 @@ export class RolesComponent implements OnInit {
     this.api.createRole({ ...this.createForm.getRawValue(), permissionIds: [] }).subscribe({
       next: (role) => {
         this.closeCreateDialog();
-        this.success.set(`Le rôle « ${role.name} » (${role.code}) a été créé. Cliquez sur « Modifier » pour configurer ses permissions.`);
+        this.success.set(
+          `Le rôle « ${role.name} » (${role.code}) a été créé. Cliquez sur « Modifier » pour configurer ses permissions.`,
+        );
         this.load();
       },
       error: () => this.error.set('La création du rôle a échoué. Réessayez.'),
@@ -242,24 +273,40 @@ export class RolesComponent implements OnInit {
 
   savePermissions(): void {
     const roleId = this.selectedRoleId();
-    if (!roleId || this.saving() || !this.hasPermissionChanges()) return;
+    if (!roleId || this.saving() || !this.hasChanges()) return;
 
     this.saving.set(true);
     this.error.set('');
     this.success.set('');
-    this.api.updateRolePermissions(roleId, this.selectedPermissionIds()).subscribe({
-      next: (updatedRole) => {
-        this.roles.update((roles) =>
-          // Garde les informations de liste (comptes, rôle système, responsabilité).
-          roles.map((role) => (role.id === updatedRole.id ? { ...role, ...updatedRole } : role)),
-        );
-        this.selectRoleById(updatedRole.id);
-        this.closePermissionDialog();
-        this.success.set(`Les permissions de « ${updatedRole.name} » ont été mises à jour.`);
-      },
-      error: () => this.error.set('La mise à jour des permissions a échoué. Réessayez.'),
-      complete: () => this.saving.set(false),
-    });
+    // Périmètre puis permissions, chacun seulement s'il a changé.
+    const scope$: Observable<ManagedRole | null> = this.hasScopeChange()
+      ? this.api.updateRoleScope(roleId, this.selectedScope())
+      : of(null);
+    const permissions = this.hasPermissionChanges() ? this.selectedPermissionIds() : null;
+    scope$
+      .pipe(
+        concatMap((scoped) =>
+          permissions
+            ? this.api.updateRolePermissions(roleId, permissions)
+            : of(scoped as ManagedRole),
+        ),
+      )
+      .subscribe({
+        next: (updatedRole) => {
+          this.roles.update((roles) =>
+            // Garde les informations de liste (comptes, rôle système, responsabilité).
+            roles.map((role) => (role.id === updatedRole.id ? { ...role, ...updatedRole } : role)),
+          );
+          this.selectRoleById(updatedRole.id);
+          this.closePermissionDialog();
+          this.success.set(`Les accès de « ${updatedRole.name} » ont été mis à jour.`);
+        },
+        error: (error: unknown) => {
+          this.saving.set(false);
+          this.error.set(apiErrorMessage(error, 'La mise à jour des accès a échoué. Réessayez.'));
+        },
+        complete: () => this.saving.set(false),
+      });
   }
 
   openRename(role: ManagedRole): void {
@@ -347,5 +394,7 @@ export class RolesComponent implements OnInit {
     const permissionIds = role?.permissions.map(({ id }) => id) ?? [];
     this.selectedPermissionIds.set(permissionIds);
     this.savedPermissionIds.set(permissionIds);
+    this.selectedScope.set(role?.dataScope ?? 'ALL');
+    this.savedScope.set(role?.dataScope ?? 'ALL');
   }
 }

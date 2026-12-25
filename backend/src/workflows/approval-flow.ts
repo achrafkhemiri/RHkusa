@@ -9,6 +9,14 @@
  * - administrateur : les comptes ayant la configuration (config.manage).
  */
 import { ApprovalStepStatus, WorkflowStepRole } from '@prisma/client';
+import {
+  employeeInScope,
+  PlacementSource,
+  scopeFor,
+  scopeForRole,
+  UnitScope,
+  UserAccess,
+} from '../auth/data-scope';
 
 export const ROLE_LABELS: Record<WorkflowStepRole, string> = {
   TEAM_LEAD: 'Chef d’équipe',
@@ -59,6 +67,8 @@ export interface Actor {
   permissions: string[];
   /** Codes de ses rôles (y compris les rôles de responsabilité). */
   roles?: string[];
+  /** Périmètre de ses permissions et rôles dans l'organigramme. */
+  access?: UserAccess;
 }
 
 /** Valideurs connus au moment de la demande. */
@@ -207,26 +217,42 @@ export function currentStepIndex(steps: ApprovalStepState[]): number {
 /**
  * Le valideur peut-il décider à cette étape ? Jamais sur sa propre demande.
  * `managePermission` : permission des RH pour ce type de demande (leave.manage, training.manage).
+ * `requester` : place du demandeur ; une étape de groupe (rôle, RH, administrateur) ne revient
+ * qu'aux titulaires dont le périmètre couvre le demandeur (confidentialité).
  */
 export function canActOnStep(
   step: ApprovalStepState | undefined,
   actor: Actor,
   requesterUserId: string,
   managePermission: string,
+  requester?: Partial<PlacementSource> | null,
 ): boolean {
   if (!step || step.status !== ApprovalStepStatus.PENDING) return false;
   if (actor.id === requesterUserId) return false;
+  const reaches = (scope: UnitScope) =>
+    requester === undefined || employeeInScope(scope, requester);
+  const roles = actor.roles ?? [];
   switch (step.role) {
     case WorkflowStepRole.TEAM_LEAD:
     case WorkflowStepRole.MANAGER:
     case WorkflowStepRole.BRANCH_DIRECTOR:
       return step.approverUserId === actor.id;
     case WorkflowStepRole.ROLE:
-      return Boolean(step.roleCode && actor.roles?.includes(step.roleCode));
+      return Boolean(
+        step.roleCode &&
+        roles.includes(step.roleCode) &&
+        reaches(scopeForRole({ ...actor, roles }, step.roleCode)),
+      );
     case WorkflowStepRole.HR:
-      return actor.permissions.includes(managePermission);
+      return (
+        actor.permissions.includes(managePermission) &&
+        reaches(scopeFor(actor, managePermission))
+      );
     case WorkflowStepRole.ADMIN:
-      return actor.permissions.includes('config.manage');
+      return (
+        actor.permissions.includes('config.manage') &&
+        reaches(scopeFor(actor, 'config.manage'))
+      );
   }
 }
 

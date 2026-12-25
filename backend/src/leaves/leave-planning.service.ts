@@ -13,6 +13,12 @@ import {
   Prisma,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import {
+  employeeInScope,
+  employeeScopeWhere,
+  scopeFor,
+  unitScopeWhere,
+} from '../auth/data-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   stepLabel,
@@ -117,11 +123,21 @@ export class LeavePlanningService {
     private readonly workflows: WorkflowsService,
   ) {}
 
-  /** Mois du calendrier : tout pour les RH ; pour un employé, ses congés et ses projets. */
+  /**
+   * Mois du calendrier : pour les RH, les congés et projets de leur périmètre (organigramme) ;
+   * pour un employé, ses congés et ses projets.
+   */
   async planning(user: AuthenticatedUser, year: number, month: number) {
     const range = this.monthRange(year, month);
     if (user.permissions.includes(LEAVE_READ_ALL)) {
-      return this.month(range, {}, {});
+      const scope = scopeFor(user, LEAVE_READ_ALL);
+      const employees = employeeScopeWhere(scope, user.id);
+      const units = unitScopeWhere(scope);
+      return this.month(
+        range,
+        employees ? { employee: { is: employees } } : {},
+        units ? (units.OR.length ? units : { id: { in: [] } }) : {},
+      );
     }
     const employee = await this.prisma.employee.findUnique({
       where: { userId: user.id },
@@ -177,10 +193,18 @@ export class LeavePlanningService {
             firstName: true,
             lastName: true,
             userId: true,
+            companyId: true,
+            branchId: true,
             teamId: true,
             departmentId: true,
-            team: { select: { name: true } },
-            department: { select: { name: true } },
+            team: {
+              select: {
+                name: true,
+                departmentId: true,
+                department: { select: { branchId: true } },
+              },
+            },
+            department: { select: { name: true, branchId: true } },
           },
         },
         leaveType: { select: { name: true, isPaid: true } },
@@ -199,8 +223,12 @@ export class LeavePlanningService {
       user,
       request.employee.userId ?? '',
       LEAVE_MANAGE,
+      request.employee,
     );
-    if (!user.permissions.includes(LEAVE_READ_ALL) && !canDecide) {
+    if (
+      !employeeInScope(scopeFor(user, LEAVE_READ_ALL), request.employee) &&
+      !canDecide
+    ) {
       throw new ForbiddenException(
         'Vous ne pouvez pas consulter le calendrier de cette demande.',
       );

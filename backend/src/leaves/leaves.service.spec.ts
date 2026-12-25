@@ -110,6 +110,8 @@ describe('LeavesService', () => {
       transactionMock,
       expect.objectContaining({ role: 'HR' }),
       expect.objectContaining({ entityId: 'request-id' }),
+      // Place du demandeur : seuls les valideurs de son périmètre sont prévenus.
+      expect.objectContaining({ firstName: 'Ada' }),
     );
   });
 
@@ -146,6 +148,7 @@ describe('LeavesService', () => {
           'dépasse son solde de 0,5 j',
         ) as string,
       }),
+      expect.anything(),
     );
   });
 

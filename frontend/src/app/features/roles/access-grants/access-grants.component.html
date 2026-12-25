@@ -1,0 +1,178 @@
+<section class="grants-card" aria-labelledby="grants-title">
+  <div class="grants-heading">
+    <div class="title-group">
+      <span class="title-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V8l7-5 7 5v13" /><path d="M9 21v-6h6v6" /></svg></span>
+      <div>
+        <p class="kicker">Confidentialité par l’organigramme</p>
+        <h2 id="grants-title">Accès supplémentaires</h2>
+        <p>Ouvrez à un utilisateur une branche, un département ou une équipe précise, sans lui donner toute l’entreprise.</p>
+      </div>
+    </div>
+    <div class="heading-actions">
+      <label class="search-field" for="grant-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg>
+        <input id="grant-search" type="search" [value]="search()" (input)="onSearch($event)" placeholder="Rechercher un accès" />
+      </label>
+      @if (canManage()) {
+        <button class="button button-primary" type="button" (click)="openCreate()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Accorder un accès
+        </button>
+      }
+    </div>
+  </div>
+
+  <p class="rule">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></svg>
+    <span>Chaque utilisateur voit ses propres données, plus le périmètre de ses rôles (colonne « Visibilité »). Un accès supplémentaire élargit ce périmètre pour les permissions qu’il a déjà ; il n’en ajoute aucune.</span>
+  </p>
+
+  @if (error()) {
+    <div class="notice notice-error" role="alert"><span>{{ error() }}</span></div>
+  }
+  @if (success()) {
+    <div class="notice notice-success" role="status"><span>{{ success() }}</span></div>
+  }
+
+  @if (loading() && grants().length === 0) {
+    <div class="empty" role="status">Chargement des accès…</div>
+  } @else if (grants().length === 0) {
+    <div class="empty">Aucun accès supplémentaire : chacun voit uniquement le périmètre de ses rôles.</div>
+  } @else {
+    <p class="count">{{ activeCount() }} accès actif{{ activeCount() > 1 ? 's' : '' }} sur {{ grants().length }}</p>
+    <div class="table-scroll">
+      <table class="grants-table">
+        <thead>
+          <tr>
+            <th scope="col">Utilisateur</th>
+            <th scope="col">Unité</th>
+            <th scope="col">Niveau</th>
+            <th scope="col">Fin</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (grant of grantsPager.items(); track grant.id) {
+            <tr [class.is-expired]="grant.expired">
+              <td>
+                <span class="cell-main">{{ grant.userName }}</span>
+                <small>{{ grant.userEmail }}</small>
+              </td>
+              <td>
+                <span class="unit-type">{{ unitTypeLabels[grant.unitType] }}</span>
+                <span class="cell-main">{{ grant.unitName }}</span>
+                <small>{{ grant.unitPath }}</small>
+                @if (grant.note) { <small class="note">« {{ grant.note }} »</small> }
+              </td>
+              <td><span class="level" [class.is-manage]="grant.level === 'MANAGE'">{{ levelLabels[grant.level] }}</span></td>
+              <td>
+                {{ expiryLabel(grant) }}
+                @if (grant.expired) { <span class="expired">Expiré</span> }
+              </td>
+              <td class="actions-col">
+                @if (canManage()) {
+                  <div class="action-icons">
+                    <button class="action-icon" type="button" (click)="openEdit(grant)" [attr.aria-label]="'Modifier l’accès de ' + grant.userName" title="Modifier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg></button>
+                    <button class="action-icon is-danger" type="button" (click)="remove(grant)" [disabled]="saving()" [attr.aria-label]="'Retirer l’accès de ' + grant.userName" title="Retirer l’accès"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg></button>
+                  </div>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="5" class="empty">Aucun accès ne correspond à votre recherche.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <app-paginator [pager]="grantsPager" label="accès" />
+  }
+</section>
+
+<dialog #grantDialog class="grant-dialog" aria-labelledby="grant-dialog-title" (close)="onDialogClosed()" (click)="onBackdropClick($event)">
+  <section class="dialog-card">
+    <header class="dialog-heading">
+      <div>
+        <p class="kicker">{{ editing() ? 'Modifier l’accès' : 'Nouvel accès' }}</p>
+        <h2 id="grant-dialog-title">{{ editing() ? editing()!.userName : 'Accorder un accès supplémentaire' }}</h2>
+        @if (editing(); as grant) {
+          <p>{{ unitTypeLabels[grant.unitType] }} · {{ grant.unitPath || grant.unitName }}</p>
+        } @else {
+          <p>L’utilisateur verra (ou gérera) les données de cette unité, en plus de son périmètre habituel.</p>
+        }
+      </div>
+      <button class="icon-button" type="button" (click)="closeDialog()" aria-label="Fermer la fenêtre" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+    </header>
+
+    @if (dialogError()) {
+      <div class="notice notice-error" role="alert"><span>{{ dialogError() }}</span></div>
+    }
+
+    <form [formGroup]="form" (ngSubmit)="save()">
+      @if (!editing()) {
+        <div class="field">
+          <label for="grant-user">Utilisateur</label>
+          <input type="search" class="filter" [value]="userSearch()" (input)="onUserSearch($event)" placeholder="Filtrer par nom, e-mail ou rôle" aria-label="Filtrer les utilisateurs" />
+          <select id="grant-user" formControlName="userId" [class.is-invalid]="fieldInvalid('userId')">
+            <option value="">Choisir un utilisateur…</option>
+            @for (user of userOptions(); track user.id) {
+              <option [value]="user.id">{{ user.name }} — {{ user.roleNames.join(', ') || 'sans rôle' }}</option>
+            }
+          </select>
+          @if (fieldInvalid('userId')) { <small class="error">Choisissez l’utilisateur.</small> }
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="grant-unit-type">Type d’unité</label>
+            <select id="grant-unit-type" formControlName="unitType" (change)="onUnitTypeChange()">
+              @for (type of unitTypes; track type) {
+                <option [value]="type">{{ unitTypeLabels[type] }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label for="grant-unit">{{ unitTypeLabels[form.controls.unitType.value] }}</label>
+            <select id="grant-unit" formControlName="unitId" [class.is-invalid]="fieldInvalid('unitId')">
+              <option value="">Choisir…</option>
+              @for (unit of unitOptions(); track unit.id) {
+                <option [value]="unit.id">{{ unit.path }}</option>
+              }
+            </select>
+            @if (fieldInvalid('unitId')) { <small class="error">Choisissez l’unité.</small> }
+            @if (unitOptions().length === 0 && units().length > 0) { <small>Aucune unité de ce type dans l’organigramme.</small> }
+          </div>
+        </div>
+      }
+
+      <fieldset class="levels">
+        <legend>Niveau d’accès</legend>
+        <label class="level-choice" [class.is-selected]="form.controls.level.value === 'READ'">
+          <input type="radio" formControlName="level" value="READ" />
+          <span><strong>Lecture seule</strong><small>Consulter les données de l’unité, sans rien modifier.</small></span>
+        </label>
+        <label class="level-choice" [class.is-selected]="form.controls.level.value === 'MANAGE'">
+          <input type="radio" formControlName="level" value="MANAGE" />
+          <span><strong>Lecture et gestion</strong><small>Consulter et traiter, selon les permissions de ses rôles.</small></span>
+        </label>
+      </fieldset>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="grant-expires">Fin de l’accès <small>(facultatif)</small></label>
+          <input id="grant-expires" type="date" formControlName="expiresAt" [min]="today" />
+          <small>Vide : sans limite. L’accès s’arrête à la fin de ce jour.</small>
+        </div>
+        <div class="field">
+          <label for="grant-note">Motif <small>(facultatif)</small></label>
+          <input id="grant-note" type="text" formControlName="note" maxlength="300" placeholder="Ex. intérim du chef de département" />
+        </div>
+      </div>
+
+      <footer class="dialog-actions">
+        <button class="button button-secondary" type="button" (click)="closeDialog()">Annuler</button>
+        <button class="button button-primary" type="submit" [disabled]="saving() || (!editing() && form.invalid)">
+          {{ saving() ? 'Enregistrement…' : editing() ? 'Enregistrer' : 'Accorder l’accès' }}
+        </button>
+      </footer>
+    </form>
+  </section>
+</dialog>

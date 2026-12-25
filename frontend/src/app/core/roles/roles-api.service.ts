@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
+import type { AccessGrantLevel, AccessUnitType, DataScope } from '../../features/roles/data-scope';
 
 export interface RoleSummary {
   id: string;
@@ -35,6 +36,45 @@ export interface ManagedRole extends RoleSummary {
    * userCount compte alors les employés qui détiennent cette responsabilité.
    */
   isLeadership?: boolean;
+  /** Périmètre des données : ce que ses permissions couvrent dans l'organigramme. */
+  dataScope?: DataScope;
+}
+
+/** Accès supplémentaire d'un utilisateur à une unité précise de l'organigramme. */
+export interface AccessGrant {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  unitType: AccessUnitType;
+  unitId: string;
+  unitName: string;
+  unitPath: string;
+  level: AccessGrantLevel;
+  expiresAt: string | null;
+  expired: boolean;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface AccessUnitOption {
+  type: AccessUnitType;
+  id: string;
+  name: string;
+  path: string;
+}
+
+export interface AccessUserOption {
+  id: string;
+  name: string;
+  email: string;
+  roleNames: string[];
+}
+
+export interface AccessGrantPayload {
+  level?: AccessGrantLevel;
+  expiresAt?: string | null;
+  note?: string | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -52,6 +92,7 @@ export class RolesApiService {
   createRole(input: {
     name: string;
     permissionIds: string[];
+    dataScope?: DataScope;
   }): Observable<ManagedRole> {
     return this.http.post<ManagedRole>(`${API_URL}/roles`, input);
   }
@@ -62,6 +103,34 @@ export class RolesApiService {
 
   deleteRole(id: string): Observable<{ id: string }> {
     return this.http.delete<{ id: string }>(`${API_URL}/roles/${id}`);
+  }
+
+  updateRoleScope(id: string, dataScope: DataScope): Observable<ManagedRole> {
+    return this.http.put<ManagedRole>(`${API_URL}/roles/${id}/scope`, { dataScope });
+  }
+
+  listAccessGrants(): Observable<AccessGrant[]> {
+    return this.http.get<AccessGrant[]>(`${API_URL}/access-grants`);
+  }
+
+  accessGrantOptions(): Observable<{ users: AccessUserOption[]; units: AccessUnitOption[] }> {
+    return this.http.get<{ users: AccessUserOption[]; units: AccessUnitOption[] }>(
+      `${API_URL}/access-grants/options`,
+    );
+  }
+
+  createAccessGrant(
+    input: AccessGrantPayload & { userId: string; unitType: AccessUnitType; unitId: string },
+  ): Observable<{ id: string }> {
+    return this.http.post<{ id: string }>(`${API_URL}/access-grants`, input);
+  }
+
+  updateAccessGrant(id: string, input: AccessGrantPayload): Observable<{ id: string }> {
+    return this.http.patch<{ id: string }>(`${API_URL}/access-grants/${id}`, input);
+  }
+
+  deleteAccessGrant(id: string): Observable<{ id: string }> {
+    return this.http.delete<{ id: string }>(`${API_URL}/access-grants/${id}`);
   }
 
   updateRolePermissions(id: string, permissionIds: string[]): Observable<ManagedRole> {

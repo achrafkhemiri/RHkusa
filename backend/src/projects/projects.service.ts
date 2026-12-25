@@ -13,6 +13,12 @@ import {
   ProjectStatus,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import {
+  placementInScope,
+  projectScopeWhere,
+  scopeFor,
+  unitPlacement,
+} from '../auth/data-scope';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectRulesService } from './project-rules.service';
@@ -31,8 +37,8 @@ export const PROJECT_READ_ALL = 'project.all.read';
 const projectInclude = {
   company: { select: { id: true, name: true } },
   branch: { select: { id: true, name: true } },
-  department: { select: { id: true, name: true } },
-  team: { select: { id: true, name: true } },
+  department: { select: { id: true, name: true, branchId: true } },
+  team: { select: { id: true, name: true, departmentId: true } },
   createdBy: { select: { id: true, email: true } },
   members: {
     select: {
@@ -241,6 +247,7 @@ export class ProjectsService {
       teamId: dto.teamId ?? null,
     };
     await this.assertOrganization(scope);
+    await this.assertManageScope(user, scope);
     await this.assertMembers(members, scope);
     // Qui assigne les tâches : choix du formulaire, sinon la règle de l'entreprise.
     const taskAssignerRoles = dto.taskAssignerRoles?.length
@@ -311,6 +318,13 @@ export class ProjectsService {
       teamId: dto.teamId === undefined ? existing.teamId : dto.teamId,
     };
     await this.assertOrganization(scope);
+    // Rattachement modifié par un gestionnaire : la nouvelle unité doit être dans son périmètre.
+    const moved = (
+      ['companyId', 'branchId', 'departmentId', 'teamId'] as const
+    ).some((field) => scope[field] !== existing[field]);
+    if (moved && this.canManage(user)) {
+      await this.assertManageScope(user, scope);
+    }
     // Les membres (nouveaux ou actuels) doivent rester dans le périmètre du projet.
     const members =
       dto.members ??
@@ -399,17 +413,63 @@ export class ProjectsService {
     return user.permissions.includes(PROJECT_READ_ALL);
   }
 
-  /** Managers and read-all viewers see every project; others only those they are a member of. */
+  /**
+   * Projets visibles : ceux dont on est membre, plus ceux des unités de son périmètre
+   * (organigramme) avec « project.all.read ».
+   */
   private visibleTo(user: AuthenticatedUser): Prisma.ProjectWhereInput {
-    if (this.canViewAll(user)) {
-      return {};
+    const member: Prisma.ProjectWhereInput = {
+      members: { some: { employee: { is: { userId: user.id } } } },
+    };
+    if (!this.canViewAll(user)) return member;
+    const units = projectScopeWhere(scopeFor(user, PROJECT_READ_ALL));
+    return units ? { OR: [member, units] } : {};
+  }
+
+  /** Un gestionnaire de projets ne crée ni ne rattache un projet hors de son périmètre. */
+  private async assertManageScope(
+    user: AuthenticatedUser,
+    scope: ProjectScope,
+  ): Promise<void> {
+    const manage = scopeFor(user, PROJECT_MANAGE);
+    if (manage.all) return;
+    const [department, team] = await Promise.all([
+      scope.departmentId
+        ? this.prisma.department.findUnique({
+            where: { id: scope.departmentId },
+            select: { branchId: true },
+          })
+        : null,
+      scope.teamId
+        ? this.prisma.team.findUnique({
+            where: { id: scope.teamId },
+            select: { departmentId: true },
+          })
+        : null,
+    ]);
+    if (
+      !placementInScope(manage, unitPlacement({ ...scope, department, team }))
+    ) {
+      throw new ForbiddenException(
+        'Ce projet serait hors de votre périmètre : choisissez une unité que vous gérez.',
+      );
     }
-    return { members: { some: { employee: { is: { userId: user.id } } } } };
+  }
+
+  /** Gestionnaire de projets dont le périmètre couvre ce projet. */
+  private managesProject(
+    project: ProjectRecord,
+    user: AuthenticatedUser,
+  ): boolean {
+    return (
+      this.canManage(user) &&
+      placementInScope(scopeFor(user, PROJECT_MANAGE), unitPlacement(project))
+    );
   }
 
   private canEdit(project: ProjectRecord, user: AuthenticatedUser): boolean {
     return (
-      this.canManage(user) ||
+      this.managesProject(project, user) ||
       project.members.some(
         (member) =>
           member.employee.userId === user.id &&

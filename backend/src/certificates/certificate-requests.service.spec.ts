@@ -81,7 +81,10 @@ describe('CertificateRequestsService', () => {
     prisma.employee.findUnique.mockResolvedValue(employee);
     prisma.certificateTemplate.findUnique.mockResolvedValue(template);
     prisma.certificateRequest.findFirst.mockResolvedValue(null);
-    prisma.certificateRequest.create.mockResolvedValue({ id: 'req-1' });
+    prisma.certificateRequest.create.mockResolvedValue({
+      id: 'req-1',
+      employee: { userId: 'user-1', departmentId: 'dep-1' },
+    });
 
     await service.create('user-1', {
       templateId: 'tpl-1',
@@ -106,6 +109,8 @@ describe('CertificateRequestsService', () => {
       prisma,
       expect.objectContaining({ role: 'HR' }),
       expect.objectContaining({ type: 'CERTIFICATE_REQUEST_SUBMITTED' }),
+      // Place du demandeur : seuls les valideurs de son périmètre sont prévenus.
+      expect.objectContaining({ departmentId: 'dep-1' }),
     );
   });
 

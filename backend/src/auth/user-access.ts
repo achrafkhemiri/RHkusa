@@ -1,10 +1,17 @@
-import { Prisma, PrismaClient } from '@prisma/client';
+import { DataScope, Prisma, PrismaClient } from '@prisma/client';
 import { LeadershipLinks, leadershipCodesOf } from '../roles/leadership-roles';
 import {
   SELF_SERVICE_CODES,
   withImpliedPermissions,
 } from '../roles/permission-catalog';
 import { AuthenticatedUser } from './auth.types';
+import {
+  buildUserAccess,
+  ScopeAnchor,
+  ScopeGrantInput,
+  ScopeRoleInput,
+  toPlacement,
+} from './data-scope';
 
 /**
  * Données nécessaires pour calculer les droits d'un utilisateur : les permissions de ses rôles,
@@ -13,11 +20,36 @@ import { AuthenticatedUser } from './auth.types';
 export const userAccessInclude = {
   employee: {
     select: {
+      id: true,
       status: true,
-      directedBranches: { select: { id: true }, take: 1 },
-      managedDepartments: { select: { id: true }, take: 1 },
-      ledTeams: { select: { id: true }, take: 1 },
+      // Place dans l'organigramme : point de départ du périmètre de ses rôles.
+      companyId: true,
+      branchId: true,
+      departmentId: true,
+      teamId: true,
+      department: { select: { branchId: true } },
+      team: {
+        select: {
+          departmentId: true,
+          department: { select: { branchId: true } },
+        },
+      },
+      // Unités dirigées : rôles de responsabilité et leur périmètre.
+      directedBranches: { select: { id: true, companyId: true } },
+      managedDepartments: {
+        select: { id: true, companyId: true, branchId: true },
+      },
+      ledTeams: {
+        select: {
+          id: true,
+          departmentId: true,
+          department: { select: { companyId: true, branchId: true } },
+        },
+      },
     },
+  },
+  accessGrants: {
+    select: { unitType: true, unitId: true, level: true, expiresAt: true },
   },
   roles: {
     include: {
@@ -76,7 +108,8 @@ export function toAuthenticatedUser(
     UserWithAccess,
     'id' | 'email' | 'roles' | 'mustChangePassword'
   > & {
-    employee?: { status: string } | null;
+    employee?: ({ status: string } & Partial<EmployeeAccess>) | null;
+    accessGrants?: ScopeGrantInput[];
   },
   leadershipRoles: RoleWithPermissions[] = [],
 ): AuthenticatedUser {
@@ -97,6 +130,17 @@ export function toAuthenticatedUser(
     );
     return role.code;
   });
+  const leadershipIds = new Set(leadershipRoles.map((role) => role.id));
+  const scopeRoles: ScopeRoleInput[] = allRoles.map((role) => ({
+    code: role.code,
+    dataScope: role.dataScope ?? null,
+    permissions: withImpliedPermissions(
+      role.permissions.map(({ permission }) => permission.code),
+    ),
+    anchors: leadershipIds.has(role.id)
+      ? leadershipAnchors(role.code, user.employee)
+      : employeeAnchors(user.employee),
+  }));
 
   return {
     id: user.id,
@@ -107,5 +151,57 @@ export function toAuthenticatedUser(
     permissions: [...withImpliedPermissions(permissions)],
     hasEmployee,
     mustChangePassword: user.mustChangePassword,
+    access: buildUserAccess(
+      hasEmployee ? (user.employee?.id ?? null) : null,
+      scopeRoles,
+      user.accessGrants ?? [],
+    ),
   };
+}
+
+type EmployeeAccess = NonNullable<UserWithAccess['employee']>;
+
+/** Place de l'employé actif : point de départ des rôles ordinaires (aucune sans fiche active). */
+function employeeAnchors(
+  employee: ({ status: string } & Partial<EmployeeAccess>) | null | undefined,
+): ScopeAnchor[] {
+  if (employee?.status !== 'ACTIVE') return [];
+  const placement = toPlacement(employee);
+  return placement ? [{ ...placement, minLevel: DataScope.OWN }] : [];
+}
+
+/** Unités dirigées : point de départ d'un rôle de responsabilité. */
+function leadershipAnchors(
+  code: string,
+  employee: Partial<EmployeeAccess> | null | undefined,
+): ScopeAnchor[] {
+  if (!employee) return [];
+  switch (code) {
+    case 'BRANCH_DIRECTOR':
+      return (employee.directedBranches ?? []).map((branch) => ({
+        companyId: branch.companyId,
+        branchId: branch.id,
+        departmentId: null,
+        teamId: null,
+        minLevel: DataScope.BRANCH,
+      }));
+    case 'DEPARTMENT_HEAD':
+      return (employee.managedDepartments ?? []).map((department) => ({
+        companyId: department.companyId,
+        branchId: department.branchId,
+        departmentId: department.id,
+        teamId: null,
+        minLevel: DataScope.DEPARTMENT,
+      }));
+    case 'TEAM_LEAD':
+      return (employee.ledTeams ?? []).map((team) => ({
+        companyId: team.department.companyId,
+        branchId: team.department.branchId,
+        departmentId: team.departmentId,
+        teamId: team.id,
+        minLevel: DataScope.TEAM,
+      }));
+    default:
+      return [];
+  }
 }

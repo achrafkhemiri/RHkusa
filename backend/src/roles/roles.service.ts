@@ -6,7 +6,8 @@ import {
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { DataScope, Prisma } from '@prisma/client';
+import { LEADERSHIP_DATA_SCOPES } from '../auth/data-scope';
 import {
   ADMIN_ROLE_CODE,
   assertMayChangeConfigAccess,
@@ -79,6 +80,33 @@ export class RolesService implements OnModuleInit {
         `Rôles de responsabilité non vérifiés : ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+    try {
+      await this.ensureDataScopes();
+    } catch (error) {
+      this.logger.warn(
+        `Périmètres des rôles non vérifiés : ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  /**
+   * Rôle sans périmètre enregistré (créé avant les périmètres) : un rôle de responsabilité voit
+   * l'unité qu'il dirige ; les autres gardent l'accès à toute l'organisation qu'ils avaient.
+   */
+  private async ensureDataScopes(): Promise<void> {
+    const unset = {
+      OR: [{ dataScope: null }, { dataScope: { isSet: false } }],
+    } satisfies Prisma.RoleWhereInput;
+    for (const [code, dataScope] of Object.entries(LEADERSHIP_DATA_SCOPES)) {
+      await this.prisma.role.updateMany({
+        where: { code, ...unset },
+        data: { dataScope },
+      });
+    }
+    await this.prisma.role.updateMany({
+      where: unset,
+      data: { dataScope: DataScope.ALL },
+    });
   }
 
   async list() {
@@ -94,6 +122,7 @@ export class RolesService implements OnModuleInit {
       id: role.id,
       code: role.code,
       name: role.name,
+      dataScope: this.scopeOf(role),
       // Rôle de responsabilité : nombre d'employés qui dirigent une unité de ce niveau.
       userCount: isLeadershipRole(role.code)
         ? (holders[role.code] ?? 0)
@@ -188,6 +217,7 @@ export class RolesService implements OnModuleInit {
             data: {
               code,
               name: dto.name.trim(),
+              dataScope: dto.dataScope ?? DataScope.DEPARTMENT,
               permissions: {
                 create: permissionIds.map((permissionId) => ({
                   permission: { connect: { id: permissionId } },
@@ -297,6 +327,37 @@ export class RolesService implements OnModuleInit {
     return [...new Set([...requested, ...implied.map((item) => item.id)])];
   }
 
+  /**
+   * Niveau de visibilité du rôle : ses propres données, son équipe, son département, sa branche,
+   * son entreprise ou toute l'organisation. Le super administrateur voit toujours tout.
+   */
+  async updateScope(id: string, dataScope: DataScope) {
+    const role = await this.prisma.role.findUnique({
+      where: { id },
+      select: { id: true, code: true },
+    });
+    if (!role) {
+      throw new NotFoundException('Rôle introuvable.');
+    }
+    if (role.code === ADMIN_ROLE_CODE && dataScope !== DataScope.ALL) {
+      throw new BadRequestException(
+        'Le rôle Super administrateur voit toujours toute l’organisation.',
+      );
+    }
+    const updated = await this.prisma.role.update({
+      where: { id },
+      data: { dataScope },
+      include: roleInclude,
+    });
+    return this.toRoleResponse(updated);
+  }
+
+  /** Périmètre enregistré ; à défaut, celui appliqué par le contrôle d'accès. */
+  private scopeOf(role: { code: string; dataScope: DataScope | null }) {
+    if (role.code === ADMIN_ROLE_CODE) return DataScope.ALL;
+    return role.dataScope ?? DataScope.ALL;
+  }
+
   async rename(id: string, name: string) {
     const role = await this.prisma.role.findUnique({
       where: { id },
@@ -356,6 +417,7 @@ export class RolesService implements OnModuleInit {
       id: role.id,
       code: role.code,
       name: role.name,
+      dataScope: this.scopeOf(role),
       permissions: role.permissions.map(({ permission }) => ({
         id: permission.id,
         code: permission.code,

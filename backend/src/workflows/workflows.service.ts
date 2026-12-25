@@ -9,6 +9,16 @@ import { LEADERSHIP_ROLE_CODES } from '../roles/leadership-roles';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  employeeInScope,
+  PlacementSource,
+  scopeForRole,
+} from '../auth/data-scope';
+import {
+  loadLeadershipRoles,
+  toAuthenticatedUser,
+  userAccessInclude,
+} from '../auth/user-access';
+import {
   ApprovalStepState,
   DEFAULT_STEPS,
   LEGACY_HR_CODE,
@@ -272,6 +282,8 @@ export class WorkflowsService {
       message: string;
       entityId: string;
     },
+    /** Place du demandeur : seuls les titulaires dont le périmètre le couvre sont prévenus. */
+    requester?: Partial<PlacementSource> | null,
   ): Promise<void> {
     if (step.approverUserId) {
       await this.notifications.notifyUser(
@@ -284,8 +296,37 @@ export class WorkflowsService {
         tx,
         groupRoleCode(step),
         notification,
+        requester === undefined
+          ? undefined
+          : (userIds, roleCode) =>
+              this.usersReaching(tx, userIds, roleCode, requester),
       );
     }
+  }
+
+  /** Comptes dont le rôle couvre le demandeur dans l'organigramme (confidentialité). */
+  private async usersReaching(
+    tx: Prisma.TransactionClient,
+    userIds: string[],
+    roleCode: string,
+    requester: Partial<PlacementSource> | null,
+  ): Promise<string[]> {
+    const kept: string[] = [];
+    for (const userId of userIds) {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        include: userAccessInclude,
+      });
+      if (!user) continue;
+      const actor = toAuthenticatedUser(
+        user,
+        await loadLeadershipRoles(tx, user),
+      );
+      if (employeeInScope(scopeForRole(actor, roleCode), requester)) {
+        kept.push(userId);
+      }
+    }
+    return kept;
   }
 
   // ─── Outils ─────────────────────────────────────────────────────────────────

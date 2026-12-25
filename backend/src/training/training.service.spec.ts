@@ -213,6 +213,7 @@ describe('TrainingService', () => {
       userId: employee.id,
       status: CourseRequestStatus.PENDING,
       course: { id: 'course-id', isArchived: false, seats: null },
+      requester: { employee: null },
     });
     prismaMock.courseEnrollment.findUnique.mockResolvedValue(null);
     transactionMock.courseRequest.update.mockResolvedValue({
@@ -243,6 +244,7 @@ describe('TrainingService', () => {
         isCustomRequest: true,
         customCourseTitle: 'AWS Architect',
         course: null,
+        requester: { employee: null },
       });
       transactionMock.courseRequest.update.mockResolvedValue({
         course: null,
@@ -421,6 +423,7 @@ describe('TrainingService', () => {
       status: CourseRequestStatus.PENDING,
       currentStep: 0,
       course: { id: 'course-id', title: 'Angular', isArchived: false },
+      requester: { employee: null },
       approvalSteps: [
         { ...legacySteps()[0], role: 'TEAM_LEAD', approverUserId: 'lead-id' },
         legacySteps()[0],
@@ -463,6 +466,7 @@ describe('TrainingService', () => {
       userId: employee.id,
       status: CourseRequestStatus.PENDING,
       course: { id: 'course-id', isArchived: false, seats: 2 },
+      requester: { employee: null },
     });
     prismaMock.courseEnrollment.findUnique.mockResolvedValue(null);
     prismaMock.courseEnrollment.count.mockResolvedValue(2);

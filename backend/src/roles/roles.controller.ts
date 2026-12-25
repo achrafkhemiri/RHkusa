@@ -17,6 +17,7 @@ import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { RenameRoleDto } from './dto/rename-role.dto';
+import { UpdateRoleScopeDto } from './dto/update-role-scope.dto';
 import { UpdateRolePermissionsDto } from './dto/update-role-permissions.dto';
 import { RolesService } from './roles.service';
 
@@ -51,6 +52,16 @@ export class RolesController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.rolesService.updatePermissions(id, dto.permissionIds, user.id);
+  }
+
+  /** Niveau de visibilité des données (équipe, département, branche, entreprise…). */
+  @Put(':id/scope')
+  @RequirePermissions('role.manage')
+  updateScope(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateRoleScopeDto,
+  ) {
+    return this.rolesService.updateScope(id, dto.dataScope);
   }
 
   /** Change le nom affiché ; le code (utilisé par le code) ne change jamais. */

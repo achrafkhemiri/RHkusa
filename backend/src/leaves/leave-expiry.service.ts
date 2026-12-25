@@ -11,6 +11,7 @@ import {
   LeaveRequestStatus,
   LeaveType,
   NotificationType,
+  Prisma,
 } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -106,7 +107,12 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Types à échéance, avec les employés qui ont encore des jours à prendre. */
-  async overview(year: number, now = new Date()) {
+  async overview(
+    year: number,
+    now = new Date(),
+    /** Périmètre du lecteur (organigramme) ; absent : tous les employés. */
+    employees?: Prisma.EmployeeWhereInput,
+  ) {
     if (!Number.isInteger(year) || year < 2000 || year > 2100) {
       throw new BadRequestException('Year must be between 2000 and 2100');
     }
@@ -124,7 +130,7 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
         type.reminderDaysBefore !== undefined
           ? new Date(deadline.getTime() - type.reminderDaysBefore * DAY_MS)
           : null;
-      const employees = await this.expiringBalances(type, year);
+      const rows = await this.expiringBalances(type, year, employees);
       result.push({
         id: type.id,
         code: type.code,
@@ -142,9 +148,9 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
         hrAlertSent: type.reminderSentYear === year,
         employeesRemindedAt: type.employeesRemindedAt ?? null,
         totalRemainingDays: roundDays(
-          employees.reduce((sum, row) => sum + row.remainingDays, 0),
+          rows.reduce((sum, row) => sum + row.remainingDays, 0),
         ),
-        employees,
+        employees: rows,
       });
     }
     return { year, types: result };
@@ -155,6 +161,7 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
     typeId: string,
     dto: RemindBalanceDto,
     now = new Date(),
+    employees?: Prisma.EmployeeWhereInput,
   ) {
     const type = await this.prisma.leaveType.findUnique({
       where: { id: typeId },
@@ -166,7 +173,7 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('This leave type has no balance deadline');
     }
     const chosen = dto.employeeIds?.length ? new Set(dto.employeeIds) : null;
-    const rows = (await this.expiringBalances(type, year)).filter(
+    const rows = (await this.expiringBalances(type, year, employees)).filter(
       (row) => !chosen || chosen.has(row.employeeId),
     );
     const withAccount = rows.filter((row) => row.userId);
@@ -255,11 +262,16 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
   async expiringBalances(
     type: Pick<LeaveType, 'id'>,
     year: number,
+    employees?: Prisma.EmployeeWhereInput,
   ): Promise<ExpiringBalance[]> {
     await this.leaves.syncAccruedBalances(year, { leaveTypeIds: [type.id] });
     const [balances, pending] = await Promise.all([
       this.prisma.leaveBalance.findMany({
-        where: { leaveTypeId: type.id, year },
+        where: {
+          leaveTypeId: type.id,
+          year,
+          ...(employees ? { employee: { is: employees } } : {}),
+        },
         include: {
           employee: {
             select: {

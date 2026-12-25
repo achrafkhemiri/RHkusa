@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -17,6 +18,12 @@ import {
   tndToMillimes,
 } from '../common/money';
 import { PrismaService } from '../prisma/prisma.service';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import {
+  assertEmployeeInScope,
+  employeeScopeWhere,
+  scopeFor,
+} from '../auth/data-scope';
 import {
   CreatePayrollItemDto,
   CreatePayrollPeriodDto,
@@ -62,23 +69,34 @@ type PayrollPeriodRecord = Prisma.PayrollPeriodGetPayload<{
 export class PayrollService {
   constructor(private readonly prisma: PrismaService) {}
 
-  listEmployees() {
+  /** Salariés actifs du périmètre de « payroll.read » (organigramme). */
+  listEmployees(viewer?: AuthenticatedUser) {
+    const scope = this.readScope(viewer);
     return this.prisma.employee.findMany({
-      where: { status: EmployeeStatus.ACTIVE },
+      where: {
+        status: EmployeeStatus.ACTIVE,
+        ...(scope ? { AND: [scope] } : {}),
+      },
       select: employeeSelect,
       orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
     });
   }
 
-  async listSalarySettings() {
+  async listSalarySettings(viewer?: AuthenticatedUser) {
+    const scope = this.readScope(viewer);
     const settings = await this.prisma.salarySetting.findMany({
+      where: scope ? { employee: { is: scope } } : undefined,
       include: salarySettingInclude,
       orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
     });
     return settings.map((setting) => this.serializeSalarySetting(setting));
   }
 
-  async createSalarySetting(dto: CreateSalarySettingDto, actorId: string) {
+  async createSalarySetting(
+    dto: CreateSalarySettingDto,
+    actorId: string,
+    viewer?: AuthenticatedUser,
+  ) {
     const employee = await this.prisma.employee.findUnique({
       where: { id: dto.employeeId },
       select: { id: true },
@@ -86,6 +104,7 @@ export class PayrollService {
     if (!employee) {
       throw new NotFoundException('Employee not found');
     }
+    await this.assertManages(viewer, dto.employeeId);
 
     try {
       const setting = await this.prisma.salarySetting.create({
@@ -153,10 +172,20 @@ export class PayrollService {
     }
   }
 
-  async getPeriod(periodId: string) {
+  /** Période de paie ; seules les fiches des salariés de son périmètre sont jointes. */
+  async getPeriod(periodId: string, viewer?: AuthenticatedUser) {
+    const scope = this.readScope(viewer);
     const period = await this.prisma.payrollPeriod.findUnique({
       where: { id: periodId },
-      include: payrollPeriodDetails,
+      include: scope
+        ? {
+            ...payrollPeriodDetails,
+            entries: {
+              ...payrollPeriodDetails.entries,
+              where: { employee: { is: scope } },
+            },
+          }
+        : payrollPeriodDetails,
     });
     if (!period) {
       throw new NotFoundException('Payroll period not found');
@@ -164,7 +193,8 @@ export class PayrollService {
     return this.serializePeriod(period);
   }
 
-  async calculatePeriod(periodId: string) {
+  async calculatePeriod(periodId: string, viewer?: AuthenticatedUser) {
+    this.assertWholePayroll(viewer);
     await this.prisma.$transaction(async (transaction) => {
       const period = await transaction.payrollPeriod.findUnique({
         where: { id: periodId },
@@ -255,10 +285,16 @@ export class PayrollService {
         );
       }
     });
-    return this.getPeriod(periodId);
+    return this.getPeriod(periodId, viewer);
   }
 
-  async addItem(entryId: string, actorId: string, dto: CreatePayrollItemDto) {
+  async addItem(
+    entryId: string,
+    actorId: string,
+    dto: CreatePayrollItemDto,
+    viewer?: AuthenticatedUser,
+  ) {
+    await this.assertManagesEntry(viewer, entryId);
     const amountMillimes = tndToMillimes(dto.amount);
     const periodId = await this.prisma.$transaction(async (transaction) => {
       const entry = await transaction.payrollEntry.findUnique({
@@ -319,10 +355,15 @@ export class PayrollService {
       });
       return entry.periodId;
     });
-    return this.getPeriod(periodId);
+    return this.getPeriod(periodId, viewer);
   }
 
-  async deleteItem(entryId: string, itemId: string) {
+  async deleteItem(
+    entryId: string,
+    itemId: string,
+    viewer?: AuthenticatedUser,
+  ) {
+    await this.assertManagesEntry(viewer, entryId);
     const periodId = await this.prisma.$transaction(async (transaction) => {
       const item = await transaction.payrollItem.findFirst({
         where: { id: itemId, entryId },
@@ -363,10 +404,15 @@ export class PayrollService {
       });
       return item.entry.periodId;
     });
-    return this.getPeriod(periodId);
+    return this.getPeriod(periodId, viewer);
   }
 
-  async validatePeriod(periodId: string, validatorId: string) {
+  async validatePeriod(
+    periodId: string,
+    validatorId: string,
+    viewer?: AuthenticatedUser,
+  ) {
+    this.assertWholePayroll(viewer);
     await this.prisma.$transaction(async (transaction) => {
       const period = await transaction.payrollPeriod.findUnique({
         where: { id: periodId },
@@ -406,10 +452,10 @@ export class PayrollService {
         );
       }
     });
-    return this.getPeriod(periodId);
+    return this.getPeriod(periodId, viewer);
   }
 
-  async generatePayslip(entryId: string) {
+  async generatePayslip(entryId: string, viewer?: AuthenticatedUser) {
     const entry = await this.prisma.payrollEntry.findUnique({
       where: { id: entryId },
       include: {
@@ -420,6 +466,14 @@ export class PayrollService {
     });
     if (!entry) {
       throw new NotFoundException('Payroll entry not found');
+    }
+    if (viewer) {
+      await assertEmployeeInScope(
+        this.prisma,
+        viewer,
+        'payroll.read',
+        entry.employeeId,
+      );
     }
     if (entry.period.status !== PayrollPeriodStatus.VALIDATED) {
       throw new ConflictException(
@@ -445,6 +499,53 @@ export class PayrollService {
       createdAt: setting.createdAt,
       employee: setting.employee,
     };
+  }
+
+  // ─── Périmètre (organigramme) ────────────────────────────────────────────────
+
+  /** Salariés visibles avec « payroll.read » ; undefined : tous. */
+  private readScope(viewer?: AuthenticatedUser) {
+    return viewer
+      ? employeeScopeWhere(scopeFor(viewer, 'payroll.read'), viewer.id)
+      : undefined;
+  }
+
+  private async assertManages(
+    viewer: AuthenticatedUser | undefined,
+    employeeId: string,
+  ) {
+    if (!viewer) return;
+    await assertEmployeeInScope(
+      this.prisma,
+      viewer,
+      'payroll.manage',
+      employeeId,
+      {
+        allowSelf: false,
+      },
+    );
+  }
+
+  private async assertManagesEntry(
+    viewer: AuthenticatedUser | undefined,
+    entryId: string,
+  ) {
+    if (!viewer) return;
+    const entry = await this.prisma.payrollEntry.findUnique({
+      where: { id: entryId },
+      select: { employeeId: true },
+    });
+    if (!entry) throw new NotFoundException('Payroll entry not found');
+    await this.assertManages(viewer, entry.employeeId);
+  }
+
+  /** Calculer ou valider une période touche tous les salariés : périmètre complet exigé. */
+  private assertWholePayroll(viewer?: AuthenticatedUser) {
+    if (viewer && !scopeFor(viewer, 'payroll.manage').all) {
+      throw new ForbiddenException(
+        'Le calcul et la validation d’une période portent sur tous les salariés : ils demandent un périmètre « Toute l’organisation ».',
+      );
+    }
   }
 
   private serializePeriod(period: PayrollPeriodRecord) {

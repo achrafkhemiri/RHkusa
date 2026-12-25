@@ -502,6 +502,8 @@ export class OrganizationService {
       );
     }
     const company = await this.prisma.company.delete({ where: { id } });
+    // Les accès supplémentaires à cette unité n'ont plus d'objet.
+    await this.prisma.accessGrant.deleteMany({ where: { unitId: id } });
     await this.removeLogoFile(company.logoStorageKey);
     return presentCompany(company);
   }
@@ -603,7 +605,9 @@ export class OrganizationService {
         'Des employés sont encore rattachés à cette branche.',
       );
     }
-    return this.prisma.branch.delete({ where: { id } });
+    const deleted = await this.prisma.branch.delete({ where: { id } });
+    await this.prisma.accessGrant.deleteMany({ where: { unitId: id } });
+    return deleted;
   }
 
   async deleteDepartment(id: string) {
@@ -622,7 +626,9 @@ export class OrganizationService {
         'Des employés sont encore affectés à ce département.',
       );
     }
-    return this.prisma.department.delete({ where: { id } });
+    const department = await this.prisma.department.delete({ where: { id } });
+    await this.prisma.accessGrant.deleteMany({ where: { unitId: id } });
+    return department;
   }
 
   async deleteTeam(id: string) {
@@ -641,7 +647,9 @@ export class OrganizationService {
         'Des employés font encore partie de cette équipe.',
       );
     }
-    return this.prisma.team.delete({ where: { id } });
+    const deleted = await this.prisma.team.delete({ where: { id } });
+    await this.prisma.accessGrant.deleteMany({ where: { unitId: id } });
+    return deleted;
   }
 
   // ─── Affectation d'un poste à un employé ────────────────────────────────────

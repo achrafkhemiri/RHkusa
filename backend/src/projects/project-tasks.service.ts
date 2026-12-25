@@ -21,6 +21,7 @@ import {
   UpdateProjectTaskStatusDto,
 } from './dto/project-task.dto';
 import { PROJECT_MANAGE, PROJECT_READ_ALL } from './projects.service';
+import { placementInScope, scopeFor, unitPlacement } from '../auth/data-scope';
 
 const taskInclude = {
   assignee: {
@@ -41,6 +42,13 @@ const projectAccess = {
   name: true,
   isArchived: true,
   taskAssignerRoles: true,
+  // Unités du projet : périmètre des lecteurs et gestionnaires (organigramme).
+  companyId: true,
+  branchId: true,
+  departmentId: true,
+  teamId: true,
+  department: { select: { branchId: true } },
+  team: { select: { departmentId: true } },
   company: { select: { name: true } },
   members: {
     select: {
@@ -70,7 +78,10 @@ export class ProjectTasksService {
   async list(projectId: string, user: AuthenticatedUser) {
     const project = await this.project(projectId);
     if (
-      !user.permissions.includes(PROJECT_READ_ALL) &&
+      !placementInScope(
+        scopeFor(user, PROJECT_READ_ALL),
+        unitPlacement(project),
+      ) &&
       !this.isMember(project, user)
     ) {
       throw new NotFoundException('Projet introuvable.');
@@ -347,8 +358,12 @@ export class ProjectTasksService {
     };
   }
 
-  private canManage(user: AuthenticatedUser): boolean {
-    return user.permissions.includes(PROJECT_MANAGE);
+  /** Gestionnaire de projets dont le périmètre couvre ce projet. */
+  private canManage(project: ProjectAccess, user: AuthenticatedUser): boolean {
+    return placementInScope(
+      scopeFor(user, PROJECT_MANAGE),
+      unitPlacement(project),
+    );
   }
 
   private isMember(project: ProjectAccess, user: AuthenticatedUser): boolean {
@@ -362,7 +377,8 @@ export class ProjectTasksService {
       .filter((member) => member.employee.userId === user.id)
       .map((member) => member.role);
     return (
-      this.canManage(user) || canAssignTasks(project.taskAssignerRoles, myRoles)
+      this.canManage(project, user) ||
+      canAssignTasks(project.taskAssignerRoles, myRoles)
     );
   }
 
