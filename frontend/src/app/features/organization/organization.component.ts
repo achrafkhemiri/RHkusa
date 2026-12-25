@@ -58,7 +58,10 @@ export function isValidTaxId(raw: string): boolean {
 
 /** Identifiant unique d'un matricule (7 chiffres + clé), comme côté serveur. */
 function taxIdRoot(raw: string): string {
-  return raw.toUpperCase().replace(/[\s./-]/g, '').slice(0, 8);
+  return raw
+    .toUpperCase()
+    .replace(/[\s./-]/g, '')
+    .slice(0, 8);
 }
 
 const LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -118,6 +121,8 @@ export class OrganizationComponent implements OnInit, OnDestroy {
   readonly logoRemoved = signal(false);
 
   readonly canManage = () => this.auth.hasPermission('organization.manage');
+  /** Créer une entreprise demande un périmètre « Toute l’organisation ». */
+  readonly canCreateCompany = () => this.auth.hasFullScope('organization.manage');
 
   readonly entityForm = new FormGroup({
     name: new FormControl('', { nonNullable: true, validators: NAME_VALIDATORS }),
@@ -262,7 +267,9 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     this.selectedCompanyId.set(company.id);
     if (this.isBrowser) {
       requestAnimationFrame(() =>
-        document.getElementById('org-chart')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        document
+          .getElementById('org-chart')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
       );
     }
   }
@@ -460,7 +467,10 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       if (employee.status !== 'ACTIVE') return false;
       if (state.kind === 'branch') return employee.branchId === state.id;
       if (state.kind === 'department') return employee.departmentId === state.id;
-      return employee.teamId === state.id || (!employee.teamId && employee.departmentId === team?.departmentId);
+      return (
+        employee.teamId === state.id ||
+        (!employee.teamId && employee.departmentId === team?.departmentId)
+      );
     });
   }
 
@@ -471,11 +481,15 @@ export class OrganizationComponent implements OnInit, OnDestroy {
   departmentManagerGroups(state: EntityDialogState): { label: string; employees: Employee[] }[] {
     const candidates = this.employees()
       .filter((employee) => employee.status === 'ACTIVE' && employee.companyId === state.companyId)
-      .sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'fr'));
+      .sort((a, b) =>
+        `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'fr'),
+      );
     const groups = [
       {
         label: 'Déjà dans ce département',
-        employees: state.id ? candidates.filter((employee) => employee.departmentId === state.id) : [],
+        employees: state.id
+          ? candidates.filter((employee) => employee.departmentId === state.id)
+          : [],
       },
       {
         label: 'Rattachés à l’entreprise seulement',
@@ -483,7 +497,9 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       },
       {
         label: 'Dans un autre département (sera déplacé)',
-        employees: candidates.filter((employee) => employee.departmentId && employee.departmentId !== state.id),
+        employees: candidates.filter(
+          (employee) => employee.departmentId && employee.departmentId !== state.id,
+        ),
       },
     ];
     return groups.filter((group) => group.employees.length > 0);
@@ -503,23 +519,33 @@ export class OrganizationComponent implements OnInit, OnDestroy {
   /** Employés rattachés à l'entreprise seulement (ni branche ni département), en attente d'affectation. */
   directEmployeesOfCompany(companyId: string): Employee[] {
     return this.employees().filter(
-      (employee) => employee.companyId === companyId && !employee.branchId && !employee.departmentId,
+      (employee) =>
+        employee.companyId === companyId && !employee.branchId && !employee.departmentId,
     );
   }
 
   /** Employés rattachés à la branche sans département (ex. directeur uniquement). */
   directEmployeesOfBranch(branchId: string): Employee[] {
-    return this.employees().filter((employee) => employee.branchId === branchId && !employee.departmentId);
+    return this.employees().filter(
+      (employee) => employee.branchId === branchId && !employee.departmentId,
+    );
   }
 
   /** Responsabilités affichées sur la carte de l'employé dans l'organigramme. */
   rolesOf(employee: Employee): string[] {
     return [
-      ...this.branches().filter((item) => item.directorEmployeeId === employee.id).map((item) => `Directeur · ${item.name}`),
-      ...this.departments().filter((item) => item.managerEmployeeId === employee.id).map((item) => `Chef de département · ${item.name}`),
+      ...this.branches()
+        .filter((item) => item.directorEmployeeId === employee.id)
+        .map((item) => `Directeur · ${item.name}`),
+      ...this.departments()
+        .filter((item) => item.managerEmployeeId === employee.id)
+        .map((item) => `Chef de département · ${item.name}`),
       ...this.teams()
         .filter((item) => item.leadEmployeeId === employee.id)
-        .map((item) => `Chef d’équipe · ${item.name}${employee.teamId === item.id ? '' : ' (sans en être membre)'}`),
+        .map(
+          (item) =>
+            `Chef d’équipe · ${item.name}${employee.teamId === item.id ? '' : ' (sans en être membre)'}`,
+        ),
     ];
   }
 
@@ -580,7 +606,10 @@ export class OrganizationComponent implements OnInit, OnDestroy {
           catchError((error: unknown) => {
             logoFailed = true;
             this.error.set(
-              apiErrorMessage(error, 'L’entreprise est enregistrée, mais le logo n’a pas pu être envoyé.'),
+              apiErrorMessage(
+                error,
+                'L’entreprise est enregistrée, mais le logo n’a pas pu être envoyé.',
+              ),
             );
             return of(saved);
           }),
@@ -652,7 +681,10 @@ export class OrganizationComponent implements OnInit, OnDestroy {
             });
       case 'department':
         return id
-          ? this.api.updateDepartment(id, { name: value.name, managerEmployeeId: value.responsibleId })
+          ? this.api.updateDepartment(id, {
+              name: value.name,
+              managerEmployeeId: value.responsibleId,
+            })
           : this.api.createDepartment({
               companyId: state.companyId ?? '',
               branchId: value.branchId,
@@ -744,11 +776,21 @@ export class OrganizationComponent implements OnInit, OnDestroy {
   // ─── Suppression ────────────────────────────────────────────────────────────
 
   deleteCompany(company: Company): void {
-    void this.deleteEntity('Supprimer cette entreprise ?', 'Entreprise', company.name, this.api.deleteCompany(company.id));
+    void this.deleteEntity(
+      'Supprimer cette entreprise ?',
+      'Entreprise',
+      company.name,
+      this.api.deleteCompany(company.id),
+    );
   }
 
   deleteBranch(branch: Branch): void {
-    void this.deleteEntity('Supprimer cette branche ?', 'Branche', branch.name, this.api.deleteBranch(branch.id));
+    void this.deleteEntity(
+      'Supprimer cette branche ?',
+      'Branche',
+      branch.name,
+      this.api.deleteBranch(branch.id),
+    );
   }
 
   deleteDepartment(department: Department): void {
@@ -761,12 +803,25 @@ export class OrganizationComponent implements OnInit, OnDestroy {
   }
 
   deleteTeam(team: Team): void {
-    void this.deleteEntity('Supprimer cette équipe ?', 'Équipe', team.name, this.api.deleteTeam(team.id));
+    void this.deleteEntity(
+      'Supprimer cette équipe ?',
+      'Équipe',
+      team.name,
+      this.api.deleteTeam(team.id),
+    );
   }
 
-  private async deleteEntity(title: string, kind: string, name: string, request: Observable<unknown>): Promise<void> {
+  private async deleteEntity(
+    title: string,
+    kind: string,
+    name: string,
+    request: Observable<unknown>,
+  ): Promise<void> {
     if (this.saving()) return;
-    const confirmed = await this.confirmDialog.confirm({ title, details: [{ label: kind, value: name }] });
+    const confirmed = await this.confirmDialog.confirm({
+      title,
+      details: [{ label: kind, value: name }],
+    });
     if (!confirmed || this.saving()) return;
     this.saving.set(true);
     this.error.set('');

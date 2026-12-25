@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -9,6 +10,15 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import {
+  employeeScopeWhere,
+  keepVisible,
+  placementInScope,
+  projectScopeWhere,
+  scopeFor,
+  visibleUnits,
+} from '../auth/data-scope';
 import {
   CreateBranchDto,
   CreateCompanyDto,
@@ -120,42 +130,73 @@ export class OrganizationService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async orgChart() {
-    const [companies, branches, departments, teams, employees, projects] =
-      await Promise.all([
-        this.prisma.company.findMany({ orderBy: { name: 'asc' } }),
-        this.prisma.branch.findMany({
-          include: branchInclude,
-          orderBy: { name: 'asc' },
-        }),
-        this.prisma.department.findMany({
-          include: departmentInclude,
-          orderBy: { name: 'asc' },
-        }),
-        this.prisma.team.findMany({
-          include: teamInclude,
-          orderBy: { name: 'asc' },
-        }),
-        this.prisma.employee.findMany({
-          select: employeeSelect,
-          orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
-        }),
-        // Projets actifs rattachés à une entreprise, pour les cartes « Entreprises ».
-        this.prisma.project.findMany({
-          where: { isArchived: false, companyId: { not: null } },
-          select: {
-            id: true,
-            name: true,
-            status: true,
-            startDate: true,
-            endDate: true,
-            companyId: true,
-            _count: { select: { members: true, tasks: true } },
-          },
-          orderBy: { endDate: 'asc' },
-        }),
-      ]);
+  /**
+   * Organigramme limité au périmètre de « organization.read » : les unités couvertes et leurs
+   * parents (contexte), les employés et projets de ces unités seulement.
+   */
+  async orgChart(user?: AuthenticatedUser) {
+    const scope = user ? scopeFor(user, 'organization.read') : null;
+    const visible = scope ? await visibleUnits(this.prisma, scope) : null;
+    const employeeScope = scope
+      ? employeeScopeWhere(scope, user?.id)
+      : undefined;
+    const projectScope = scope ? projectScopeWhere(scope) : undefined;
+    const [
+      allCompanies,
+      allBranches,
+      allDepartments,
+      allTeams,
+      employees,
+      projects,
+    ] = await Promise.all([
+      this.prisma.company.findMany({ orderBy: { name: 'asc' } }),
+      this.prisma.branch.findMany({
+        include: branchInclude,
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.department.findMany({
+        include: departmentInclude,
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.team.findMany({
+        include: teamInclude,
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.employee.findMany({
+        where: employeeScope,
+        select: employeeSelect,
+        orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+      }),
+      // Projets actifs rattachés à une entreprise, pour les cartes « Entreprises ».
+      this.prisma.project.findMany({
+        where: {
+          isArchived: false,
+          companyId: { not: null },
+          ...(projectScope ? { AND: [projectScope] } : {}),
+        },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          startDate: true,
+          endDate: true,
+          companyId: true,
+          _count: { select: { members: true, tasks: true } },
+        },
+        orderBy: { endDate: 'asc' },
+      }),
+    ]);
 
+    const companies = visible
+      ? keepVisible(allCompanies, visible, 'companies')
+      : allCompanies;
+    const branches = visible
+      ? keepVisible(allBranches, visible, 'branches')
+      : allBranches;
+    const departments = visible
+      ? keepVisible(allDepartments, visible, 'departments')
+      : allDepartments;
+    const teams = visible ? keepVisible(allTeams, visible, 'teams') : allTeams;
     return {
       companies: companies.map(presentCompany),
       branches,
@@ -168,6 +209,74 @@ export class OrganizationService {
         taskCount: _count.tasks,
       })),
     };
+  }
+
+  // ─── Périmètre de gestion ───────────────────────────────────────────────────
+
+  /**
+   * Refuse de créer, modifier ou supprimer une unité hors du périmètre de « organization.manage ».
+   * Une entreprise demande l'entreprise entière ; créer une entreprise demande toute l'organisation.
+   */
+  async assertManagesUnit(
+    user: AuthenticatedUser,
+    kind: 'new-company' | 'company' | 'branch' | 'department' | 'team',
+    id?: string | null,
+  ): Promise<void> {
+    const scope = scopeFor(user, 'organization.manage');
+    if (scope.all) return;
+    let allowed = false;
+    if (kind === 'company') {
+      allowed = !!id && scope.companyIds.includes(id);
+    } else if (kind === 'branch' && id) {
+      const branch = await this.prisma.branch.findUnique({
+        where: { id },
+        select: { companyId: true },
+      });
+      allowed =
+        !!branch &&
+        placementInScope(scope, {
+          companyId: branch.companyId,
+          branchId: id,
+          departmentId: null,
+          teamId: null,
+        });
+    } else if (kind === 'department' && id) {
+      const department = await this.prisma.department.findUnique({
+        where: { id },
+        select: { companyId: true, branchId: true },
+      });
+      allowed =
+        !!department &&
+        placementInScope(scope, {
+          companyId: department.companyId,
+          branchId: department.branchId,
+          departmentId: id,
+          teamId: null,
+        });
+    } else if (kind === 'team' && id) {
+      const team = await this.prisma.team.findUnique({
+        where: { id },
+        select: {
+          departmentId: true,
+          department: { select: { companyId: true, branchId: true } },
+        },
+      });
+      allowed =
+        !!team &&
+        placementInScope(scope, {
+          companyId: team.department.companyId,
+          branchId: team.department.branchId,
+          departmentId: team.departmentId,
+          teamId: id,
+        });
+    }
+    if (!allowed) {
+      throw new ForbiddenException(
+        kind === 'new-company'
+          ? 'Créer une entreprise demande un périmètre « Toute l’organisation ».'
+          : 'Cette unité est hors de votre périmètre : vous ne pouvez pas la modifier.',
+      );
+    }
   }
 
   // ─── Création ───────────────────────────────────────────────────────────────

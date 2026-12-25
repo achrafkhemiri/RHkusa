@@ -18,6 +18,13 @@ export class AuthService {
     return this.userState()?.permissions.includes(permission) ?? false;
   }
 
+  /** La permission vaut-elle pour toute l'organisation (et pas seulement son périmètre) ? */
+  hasFullScope(permission: string): boolean {
+    const user = this.userState();
+    if (!user?.permissions.includes(permission)) return false;
+    return user.access?.byPermission[permission]?.all ?? true;
+  }
+
   login(credentials: LoginCredentials): Observable<AuthenticatedUser> {
     return this.http
       .post<AuthResponse>(`${API_URL}/auth/login`, credentials, {

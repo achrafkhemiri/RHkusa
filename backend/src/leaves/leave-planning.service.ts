@@ -16,8 +16,12 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import {
   employeeInScope,
   employeeScopeWhere,
+  keepVisible,
   scopeFor,
+  scopeForAny,
+  UnitScope,
   unitScopeWhere,
+  visibleUnits,
 } from '../auth/data-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -108,6 +112,11 @@ export function eventConcerns(
   return keys.some((key) => !!key && targets.includes(key));
 }
 
+type EventFilter = (event: {
+  audience: CalendarAudience | null;
+  targetIds: string[];
+}) => boolean;
+
 function fullName(person: { firstName: string; lastName: string }): string {
   return `${person.firstName} ${person.lastName}`.trim();
 }
@@ -137,6 +146,8 @@ export class LeavePlanningService {
         range,
         employees ? { employee: { is: employees } } : {},
         units ? (units.OR.length ? units : { id: { in: [] } }) : {},
+        undefined,
+        await this.eventFilter(scope, user.id),
       );
     }
     const employee = await this.prisma.employee.findUnique({
@@ -330,46 +341,107 @@ export class LeavePlanningService {
 
   // ── Événements ──
 
-  async listEvents(year: number, month: number) {
+  async listEvents(year: number, month: number, user?: AuthenticatedUser) {
     const range = this.monthRange(year, month);
     const events = await this.prisma.calendarEvent.findMany({
       where: { startDate: { lte: range.end }, endDate: { gte: range.start } },
       orderBy: { startDate: 'asc' },
     });
-    return this.withAudienceLabels(events);
+    const filter = user
+      ? await this.eventFilter(
+          scopeForAny(user, ['leave.event.manage', LEAVE_READ_ALL]),
+          user.id,
+        )
+      : undefined;
+    return this.withAudienceLabels(filter ? events.filter(filter) : events);
+  }
+
+  /**
+   * Événements visibles pour un périmètre limité : ceux de tout le personnel, et ceux qui ciblent
+   * une unité ou un employé de son périmètre. undefined : aucun filtre.
+   */
+  private async eventFilter(
+    scope: UnitScope,
+    selfUserId: string,
+  ): Promise<EventFilter | undefined> {
+    if (scope.all) return undefined;
+    const [visible, employees] = await Promise.all([
+      visibleUnits(this.prisma, scope),
+      this.prisma.employee.findMany({
+        where: employeeScopeWhere(scope, selfUserId),
+        select: { id: true },
+      }),
+    ]);
+    const reachable = new Set([
+      ...visible.covered.branches,
+      ...visible.covered.departments,
+      ...visible.covered.teams,
+      ...employees.map((item) => item.id),
+    ]);
+    return (event) =>
+      audienceOf(event) === CalendarAudience.ALL ||
+      (event.targetIds ?? []).some((id) => reachable.has(id));
   }
 
   /** Organisation pour choisir le public : branches > départements > équipes > employés. */
-  async audiences() {
-    const [branches, departments, teams, employees] = await Promise.all([
-      this.prisma.branch.findMany({
-        select: { id: true, name: true },
-        orderBy: { name: 'asc' },
-      }),
-      this.prisma.department.findMany({
-        select: { id: true, name: true, branchId: true },
-        orderBy: { name: 'asc' },
-      }),
-      this.prisma.team.findMany({
-        select: { id: true, name: true, departmentId: true },
-        orderBy: { name: 'asc' },
-      }),
-      this.prisma.employee.findMany({
-        where: { status: EmployeeStatus.ACTIVE },
-        select: {
-          id: true,
-          employeeNumber: true,
-          firstName: true,
-          lastName: true,
-          branchId: true,
-          departmentId: true,
-          teamId: true,
-          team: { select: { name: true } },
-          department: { select: { name: true } },
-        },
-        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
-      }),
-    ]);
+  /** Public possible d'un événement : les unités et employés de son périmètre. */
+  async audiences(user?: AuthenticatedUser) {
+    const scope = user ? scopeFor(user, 'leave.event.manage') : null;
+    const visible = scope ? await visibleUnits(this.prisma, scope) : null;
+    const employeeScope = scope
+      ? employeeScopeWhere(scope, user?.id)
+      : undefined;
+    const [allBranches, allDepartments, allTeams, employees] =
+      await Promise.all([
+        this.prisma.branch.findMany({
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.department.findMany({
+          select: { id: true, name: true, branchId: true },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.team.findMany({
+          select: { id: true, name: true, departmentId: true },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.employee.findMany({
+          where: {
+            status: EmployeeStatus.ACTIVE,
+            ...(employeeScope ? { AND: [employeeScope] } : {}),
+          },
+          select: {
+            id: true,
+            employeeNumber: true,
+            firstName: true,
+            lastName: true,
+            branchId: true,
+            departmentId: true,
+            teamId: true,
+            team: { select: { name: true } },
+            department: { select: { name: true } },
+          },
+          orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+        }),
+      ]);
+    // Seulement les unités couvertes : un événement ne cible pas une unité hors périmètre.
+    const branches = visible
+      ? allBranches.filter(
+          (item) => visible.all || visible.covered.branches.has(item.id),
+        )
+      : allBranches;
+    const departments = visible
+      ? allDepartments.filter(
+          (item) => visible.all || visible.covered.departments.has(item.id),
+        )
+      : allDepartments;
+    const teams = visible
+      ? keepVisible(
+          allTeams,
+          { ...visible, teams: visible.covered.teams },
+          'teams',
+        )
+      : allTeams;
     return {
       branches,
       departments: departments.map((item) => ({
@@ -397,7 +469,13 @@ export class LeavePlanningService {
       }),
     ]);
     const notified =
-      dto.notify === false ? 0 : await this.notifyAudience(event, user.id);
+      dto.notify === false
+        ? 0
+        : await this.notifyAudience(
+            event,
+            user.id,
+            employeeScopeWhere(scopeFor(user, 'leave.event.manage'), user.id),
+          );
     return { ...event, notified };
   }
 
@@ -482,6 +560,8 @@ export class LeavePlanningService {
     projectsWhere: Prisma.ProjectWhereInput,
     /** Employé qui consulte : seulement les événements qui le concernent. Absent : tous. */
     viewer?: Viewer | false,
+    /** RH à périmètre limité : événements de tout le personnel ou de ses unités seulement. */
+    eventFilter?: EventFilter,
   ) {
     const [leaves, events, projects, holidays] = await Promise.all([
       this.prisma.leaveRequest.findMany({
@@ -548,7 +628,9 @@ export class LeavePlanningService {
       })),
       events: await this.withAudienceLabels(
         viewer === undefined
-          ? events
+          ? eventFilter
+            ? events.filter(eventFilter)
+            : events
           : viewer
             ? events.filter((event) => eventConcerns(event, viewer))
             : events.filter(
@@ -731,6 +813,8 @@ export class LeavePlanningService {
   private async notifyAudience(
     event: CalendarEvent & { audience: CalendarAudience },
     authorUserId: string,
+    /** Périmètre de l'auteur : « tout le personnel » = tout le personnel de son périmètre. */
+    limit?: Prisma.EmployeeWhereInput,
   ): Promise<number> {
     const targets = event.targetIds ?? [];
     let scope: Prisma.EmployeeWhereInput = {};
@@ -759,7 +843,12 @@ export class LeavePlanningService {
       };
     }
     const employees = await this.prisma.employee.findMany({
-      where: { ...scope, status: EmployeeStatus.ACTIVE, userId: { not: null } },
+      where: {
+        ...scope,
+        status: EmployeeStatus.ACTIVE,
+        userId: { not: null },
+        ...(limit ? { AND: [limit] } : {}),
+      },
       select: { userId: true },
     });
     const userIds = [

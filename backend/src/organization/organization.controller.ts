@@ -44,13 +44,17 @@ export class OrganizationController {
 
   @Get('org-chart')
   @RequirePermissions('organization.read')
-  orgChart() {
-    return this.organizationService.orgChart();
+  orgChart(@CurrentUser() user: AuthenticatedUser) {
+    return this.organizationService.orgChart(user);
   }
 
   @Post('companies')
   @RequirePermissions('organization.manage')
-  createCompany(@Body() dto: CreateCompanyDto) {
+  async createCompany(
+    @Body() dto: CreateCompanyDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await this.organizationService.assertManagesUnit(user, 'new-company');
     return this.organizationService.createCompany(dto);
   }
 
@@ -73,19 +77,25 @@ export class OrganizationController {
       },
     }),
   )
-  uploadCompanyLogo(
+  async uploadCompanyLogo(
     @Param('id', new ParseUUIDPipe()) id: string,
     @UploadedFile() file: LogoUpload | undefined,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
     if (!file) {
       throw new BadRequestException('Choisissez une image pour le logo.');
     }
+    await this.organizationService.assertManagesUnit(user, 'company', id);
     return this.organizationService.setCompanyLogo(id, file);
   }
 
   @Delete('companies/:id/logo')
   @RequirePermissions('organization.manage')
-  removeCompanyLogo(@Param('id', new ParseUUIDPipe()) id: string) {
+  async removeCompanyLogo(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await this.organizationService.assertManagesUnit(user, 'company', id);
     return this.organizationService.removeCompanyLogo(id);
   }
 
@@ -104,83 +114,129 @@ export class OrganizationController {
 
   @Post('branches')
   @RequirePermissions('organization.manage')
-  createBranch(@Body() dto: CreateBranchDto) {
+  async createBranch(
+    @Body() dto: CreateBranchDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await this.organizationService.assertManagesUnit(
+      user,
+      'company',
+      dto.companyId,
+    );
     return this.organizationService.createBranch(dto);
   }
 
   @Post('departments')
   @RequirePermissions('organization.manage')
-  createDepartment(
+  async createDepartment(
     @Body() dto: CreateDepartmentDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    await (dto.branchId
+      ? this.organizationService.assertManagesUnit(user, 'branch', dto.branchId)
+      : this.organizationService.assertManagesUnit(
+          user,
+          'company',
+          dto.companyId,
+        ));
     return this.organizationService.createDepartment(dto, user.id);
   }
 
   @Post('teams')
   @RequirePermissions('organization.manage')
-  createTeam(@Body() dto: CreateTeamDto) {
+  async createTeam(
+    @Body() dto: CreateTeamDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await this.organizationService.assertManagesUnit(
+      user,
+      'department',
+      dto.departmentId,
+    );
     return this.organizationService.createTeam(dto);
   }
 
   @Patch('companies/:id')
   @RequirePermissions('organization.manage')
-  updateCompany(
+  async updateCompany(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateCompanyDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.organizationService.assertManagesUnit(user, 'company', id);
     return this.organizationService.updateCompany(id, dto);
   }
 
   @Delete('companies/:id')
   @RequirePermissions('organization.manage')
-  deleteCompany(@Param('id', new ParseUUIDPipe()) id: string) {
+  async deleteCompany(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await this.organizationService.assertManagesUnit(user, 'company', id);
     return this.organizationService.deleteCompany(id);
   }
 
   @Patch('branches/:id')
   @RequirePermissions('organization.manage')
-  updateBranch(
+  async updateBranch(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateBranchDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.organizationService.assertManagesUnit(user, 'branch', id);
     return this.organizationService.updateBranch(id, dto);
   }
 
   @Delete('branches/:id')
   @RequirePermissions('organization.manage')
-  deleteBranch(@Param('id', new ParseUUIDPipe()) id: string) {
+  async deleteBranch(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await this.organizationService.assertManagesUnit(user, 'branch', id);
     return this.organizationService.deleteBranch(id);
   }
 
   @Patch('departments/:id')
   @RequirePermissions('organization.manage')
-  updateDepartment(
+  async updateDepartment(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateDepartmentDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.organizationService.assertManagesUnit(user, 'department', id);
     return this.organizationService.updateDepartment(id, dto, user.id);
   }
 
   @Delete('departments/:id')
   @RequirePermissions('organization.manage')
-  deleteDepartment(@Param('id', new ParseUUIDPipe()) id: string) {
+  async deleteDepartment(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await this.organizationService.assertManagesUnit(user, 'department', id);
     return this.organizationService.deleteDepartment(id);
   }
 
   @Patch('teams/:id')
   @RequirePermissions('organization.manage')
-  updateTeam(
+  async updateTeam(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateTeamDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.organizationService.assertManagesUnit(user, 'team', id);
     return this.organizationService.updateTeam(id, dto);
   }
 
   @Delete('teams/:id')
   @RequirePermissions('organization.manage')
-  deleteTeam(@Param('id', new ParseUUIDPipe()) id: string) {
+  async deleteTeam(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await this.organizationService.assertManagesUnit(user, 'team', id);
     return this.organizationService.deleteTeam(id);
   }
 }

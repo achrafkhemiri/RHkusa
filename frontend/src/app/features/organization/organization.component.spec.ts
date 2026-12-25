@@ -16,7 +16,12 @@ function chart(): OrganizationChart {
       { id: 'co-kusa', name: 'Kusa', taxId: '1234567A/A/M/000', address: 'Tunis', phone: null },
     ],
     branches: [
-      { id: 'br-sfax', name: 'Sfax', companyId: 'co-kusa', company: { id: 'co-kusa', name: 'Kusa' } },
+      {
+        id: 'br-sfax',
+        name: 'Sfax',
+        companyId: 'co-kusa',
+        company: { id: 'co-kusa', name: 'Kusa' },
+      },
     ],
     departments: [
       {
@@ -36,7 +41,14 @@ function chart(): OrganizationChart {
         branch: { id: 'br-sfax', name: 'Sfax' },
       },
     ],
-    teams: [{ id: 'team-paie', name: 'Paie', departmentId: 'dep-rh', department: { id: 'dep-rh', name: 'Ressources humaines' } }],
+    teams: [
+      {
+        id: 'team-paie',
+        name: 'Paie',
+        departmentId: 'dep-rh',
+        department: { id: 'dep-rh', name: 'Ressources humaines' },
+      },
+    ],
     employees: [
       {
         id: 'emp-1',
@@ -90,7 +102,7 @@ describe('OrganizationComponent', () => {
         provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { hasPermission: () => true } },
+        { provide: AuthService, useValue: { hasPermission: () => true, hasFullScope: () => true } },
         provideRouter([]),
       ],
     }).compileComponents();
@@ -240,10 +252,14 @@ describe('OrganizationComponent', () => {
 
     fixture.detectChanges();
     await fixture.whenStable();
-    expect((fixture.nativeElement as HTMLElement).querySelector('#entity-responsible')).not.toBeNull();
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('#entity-responsible'),
+    ).not.toBeNull();
 
     component.entityForm.patchValue({ name: 'Achats', responsibleId: 'emp-4' });
-    expect(component.managerNotice(state)).toBe('Anis Mejri sera automatiquement rattaché à ce département.');
+    expect(component.managerNotice(state)).toBe(
+      'Anis Mejri sera automatiquement rattaché à ce département.',
+    );
     component.entityForm.controls.responsibleId.setValue('emp-2');
     expect(component.managerNotice(state)).toContain('quittera le département');
 
@@ -300,5 +316,4 @@ describe('OrganizationComponent', () => {
       );
     expect(component.dialogError()).toBe('Une équipe porte déjà ce nom dans ce département.');
   });
-
 });

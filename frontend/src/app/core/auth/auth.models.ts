@@ -9,6 +9,11 @@ export interface AuthenticatedUser {
   hasEmployee?: boolean;
   /** Vrai tant que le mot de passe par défaut n'a pas été changé. */
   mustChangePassword: boolean;
+  /**
+   * Périmètre de chaque permission dans l'organigramme (calculé par le serveur, qui l'applique
+   * toujours) : l'interface s'en sert seulement pour masquer ce qui serait refusé.
+   */
+  access?: { byPermission: Record<string, { all: boolean }> };
 }
 
 export interface AuthResponse {

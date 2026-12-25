@@ -60,18 +60,19 @@ export class LeavePlanningController {
   @Get('events')
   @RequirePermissions('leave.read')
   events(
+    @CurrentUser() user: AuthenticatedUser,
     @Query('year', new DefaultValuePipe(thisYear()), ParseIntPipe) year: number,
     @Query('month', new DefaultValuePipe(thisMonth()), ParseIntPipe)
     month: number,
   ) {
-    return this.planning.listEvents(year, month);
+    return this.planning.listEvents(year, month, user);
   }
 
   /** Branches, départements, équipes et employés, pour choisir le public d'un événement. */
   @Get('events/audiences')
   @RequirePermissions('leave.event.manage')
-  audiences() {
-    return this.planning.audiences();
+  audiences(@CurrentUser() user: AuthenticatedUser) {
+    return this.planning.audiences(user);
   }
 
   @Post('events')

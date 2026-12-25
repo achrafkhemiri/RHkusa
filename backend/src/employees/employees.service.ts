@@ -44,9 +44,12 @@ import {
   employeeScopeWhere,
   Placement,
   placementInScope,
+  keepVisible,
   placementSelect,
   resolvePlacement,
   scopeFor,
+  scopeForAny,
+  visibleUnits,
 } from '../auth/data-scope';
 import { UsersService } from '../users/users.service';
 import {
@@ -395,7 +398,9 @@ export class EmployeesService {
   // ─── Listes du formulaire ──────────────────────────────────────────────────
 
   /** Toutes les listes déroulantes du formulaire employé, en un seul appel. */
-  async referenceData() {
+  async referenceData(
+    user?: Pick<AuthenticatedUser, 'id' | 'access' | 'permissions'>,
+  ) {
     const active = {
       where: { isActive: true },
       select: { id: true, label: true },
@@ -481,10 +486,36 @@ export class EmployeesService {
       contractTypes,
       qualifications,
       roles,
-      companies,
-      branches,
-      departments,
-      teams,
+      // Unités de son périmètre (lecture ou gestion des employés) et leurs parents.
+      ...(await this.visibleUnitsOf(user, {
+        companies,
+        branches,
+        departments,
+        teams,
+      })),
+    };
+  }
+
+  /** Garde les unités visibles avec « employee.all.read » ou « employee.manage ». */
+  private async visibleUnitsOf<
+    C extends { id: string },
+    B extends { id: string },
+    D extends { id: string },
+    T extends { id: string },
+  >(
+    user: Pick<AuthenticatedUser, 'id' | 'access' | 'permissions'> | undefined,
+    units: { companies: C[]; branches: B[]; departments: D[]; teams: T[] },
+  ) {
+    if (!user) return units;
+    const visible = await visibleUnits(
+      this.prisma,
+      scopeForAny(user, ['employee.all.read', 'employee.manage']),
+    );
+    return {
+      companies: keepVisible(units.companies, visible, 'companies'),
+      branches: keepVisible(units.branches, visible, 'branches'),
+      departments: keepVisible(units.departments, visible, 'departments'),
+      teams: keepVisible(units.teams, visible, 'teams'),
     };
   }
 

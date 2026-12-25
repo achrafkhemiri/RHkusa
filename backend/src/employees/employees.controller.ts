@@ -75,8 +75,8 @@ export class EmployeesController {
   /** Listes déroulantes du formulaire (niveaux, spécialités, rôles, branches...). */
   @Get('reference-data')
   @RequirePermissions('employee.all.read')
-  referenceData() {
-    return this.employeesService.referenceData();
+  referenceData(@CurrentUser() user: AuthenticatedUser) {
+    return this.employeesService.referenceData(user);
   }
 
   /** Ajoute une valeur à une liste du formulaire (ex. un nouvel établissement). */

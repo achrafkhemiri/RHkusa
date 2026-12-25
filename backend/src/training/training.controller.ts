@@ -152,14 +152,21 @@ export class TrainingController {
 
   @Post('courses/:id/enrollments')
   @RequirePermissions('training.manage')
-  enrollUsers(@Param('id', uuid) id: string, @Body() dto: EnrollUsersDto) {
-    return this.training.enrollUsers(id, dto.userIds);
+  enrollUsers(
+    @Param('id', uuid) id: string,
+    @Body() dto: EnrollUsersDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.training.enrollUsers(id, dto.userIds, user);
   }
 
   @Post('courses/:id/enroll-audience')
   @RequirePermissions('training.manage')
-  enrollAudience(@Param('id', uuid) id: string) {
-    return this.training.enrollAudience(id);
+  enrollAudience(
+    @Param('id', uuid) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.training.enrollAudience(id, user);
   }
 
   /** « Mon équipe » : membres encadrés (chef d'équipe / manager de département). */
@@ -185,8 +192,9 @@ export class TrainingController {
   updateEnrollmentStatus(
     @Param('id', uuid) id: string,
     @Body() dto: UpdateEnrollmentStatusDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.training.updateEnrollmentStatus(id, dto.status);
+    return this.training.updateEnrollmentStatus(id, dto.status, user);
   }
 
   @Patch('enrollments/:id/progress')

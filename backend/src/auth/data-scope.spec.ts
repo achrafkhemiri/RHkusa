@@ -4,10 +4,12 @@ import {
   buildUserAccess,
   employeeInScope,
   employeeScopeWhere,
+  keepVisible,
   placementInScope,
   projectScopeWhere,
   scopeFor,
   ScopeAnchor,
+  visibleUnits,
 } from './data-scope';
 import { toAuthenticatedUser } from './user-access';
 
@@ -333,5 +335,66 @@ describe('Contrôle d’accès selon l’organigramme', () => {
     expect(scope.departmentIds).toEqual([ORG.it]);
     expect(employeeInScope(scope, frontendDev)).toBe(true);
     expect(employeeInScope(scope, accountant)).toBe(false);
+  });
+});
+
+describe('Unités visibles de l’organigramme', () => {
+  const prisma = {
+    branch: {
+      findMany: () =>
+        Promise.resolve([
+          { id: 'b-tunis', companyId: 'c-demo' },
+          { id: 'b-sousse', companyId: 'c-kusa' },
+        ]),
+    },
+    department: {
+      findMany: () =>
+        Promise.resolve([
+          { id: 'd-it', companyId: 'c-demo', branchId: 'b-tunis' },
+          { id: 'd-rh', companyId: 'c-kusa', branchId: null },
+          { id: 'd-ventes', companyId: 'c-kusa', branchId: 'b-sousse' },
+        ]),
+    },
+    team: {
+      findMany: () =>
+        Promise.resolve([
+          { id: 't-front', departmentId: 'd-it' },
+          { id: 't-paie', departmentId: 'd-rh' },
+        ]),
+    },
+  };
+  const scope = (extra: Partial<Parameters<typeof visibleUnits>[1]>) => ({
+    all: false,
+    companyIds: [],
+    branchIds: [],
+    departmentIds: [],
+    teamIds: [],
+    ...extra,
+  });
+
+  it('un RH « Son entreprise » ne voit que son entreprise et ses unités', async () => {
+    const visible = await visibleUnits(
+      prisma as never,
+      scope({ companyIds: ['c-kusa'] }),
+    );
+    expect([...visible.companies]).toEqual(['c-kusa']);
+    expect([...visible.branches]).toEqual(['b-sousse']);
+    expect([...visible.departments].sort()).toEqual(['d-rh', 'd-ventes']);
+    expect([...visible.teams]).toEqual(['t-paie']);
+    expect(
+      keepVisible([{ id: 'c-demo' }, { id: 'c-kusa' }], visible, 'companies'),
+    ).toEqual([{ id: 'c-kusa' }]);
+  });
+
+  it('un chef d’équipe voit son équipe, avec ses parents pour le contexte, sans les unités sœurs', async () => {
+    const visible = await visibleUnits(
+      prisma as never,
+      scope({ teamIds: ['t-front'] }),
+    );
+    expect([...visible.teams]).toEqual(['t-front']);
+    expect([...visible.departments]).toEqual(['d-it']);
+    expect([...visible.branches]).toEqual(['b-tunis']);
+    expect([...visible.companies]).toEqual(['c-demo']);
+    expect([...visible.covered.departments]).toEqual([]);
   });
 });

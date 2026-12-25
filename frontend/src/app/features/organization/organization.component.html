@@ -6,7 +6,7 @@
       <p class="page-description">Construisez la hiérarchie de l’entreprise : les employés s’y ajoutent automatiquement depuis leur fiche.</p>
     </div>
     <div class="heading-actions">
-      @if (canManage()) {
+      @if (canCreateCompany()) {
         <button class="button button-primary" type="button" (click)="openCreate('company')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
           Nouvelle entreprise
@@ -146,7 +146,7 @@
         <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20h16M6 20V7l6-3 6 3v13M9 9h.01M15 9h.01M9 12h.01M15 12h.01" /></svg></span>
         <h3>Aucune entreprise</h3>
         <p>Commencez par créer l’entreprise : vous y ajouterez ensuite ses branches, départements et équipes.</p>
-        @if (canManage()) {
+        @if (canCreateCompany()) {
           <button class="button button-primary" type="button" (click)="openCreate('company')">Créer l’entreprise</button>
         }
       </div>

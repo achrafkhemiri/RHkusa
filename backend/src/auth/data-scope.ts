@@ -488,3 +488,104 @@ export function projectScopeWhere(
   if (scope.teamIds.length) or.push({ teamId: { in: scope.teamIds } });
   return or.length ? { OR: or } : { id: { in: [] } };
 }
+
+/**
+ * Unités de l'organigramme visibles pour un périmètre : celles qu'il couvre, plus leurs parents
+ * (une équipe s'affiche dans son département, sa branche et son entreprise), jamais les unités
+ * sœurs hors périmètre. `all` : toutes les unités.
+ */
+export interface VisibleUnits {
+  all: boolean;
+  companies: Set<string>;
+  branches: Set<string>;
+  departments: Set<string>;
+  teams: Set<string>;
+  /** Unités couvertes elles-mêmes (sans les parents ajoutés pour le contexte). */
+  covered: {
+    companies: Set<string>;
+    branches: Set<string>;
+    departments: Set<string>;
+    teams: Set<string>;
+  };
+}
+
+export async function visibleUnits(
+  prisma: Pick<PrismaClient, 'branch' | 'department' | 'team'>,
+  scope: UnitScope,
+): Promise<VisibleUnits> {
+  const empty = () => ({
+    companies: new Set<string>(),
+    branches: new Set<string>(),
+    departments: new Set<string>(),
+    teams: new Set<string>(),
+  });
+  if (scope.all) return { all: true, ...empty(), covered: empty() };
+  const [branches, departments, teams] = await Promise.all([
+    prisma.branch.findMany({ select: { id: true, companyId: true } }),
+    prisma.department.findMany({
+      select: { id: true, companyId: true, branchId: true },
+    }),
+    prisma.team.findMany({ select: { id: true, departmentId: true } }),
+  ]);
+  const covered = empty();
+  const visible = empty();
+  scope.companyIds.forEach((id) => {
+    covered.companies.add(id);
+    visible.companies.add(id);
+  });
+  for (const branch of branches) {
+    const placement = {
+      companyId: branch.companyId,
+      branchId: branch.id,
+      departmentId: null,
+      teamId: null,
+    };
+    if (!placementInScope(scope, placement)) continue;
+    covered.branches.add(branch.id);
+    visible.branches.add(branch.id);
+    visible.companies.add(branch.companyId);
+  }
+  const departmentById = new Map(departments.map((item) => [item.id, item]));
+  for (const department of departments) {
+    const placement = {
+      companyId: department.companyId,
+      branchId: department.branchId,
+      departmentId: department.id,
+      teamId: null,
+    };
+    if (!placementInScope(scope, placement)) continue;
+    covered.departments.add(department.id);
+    visible.departments.add(department.id);
+    visible.companies.add(department.companyId);
+    if (department.branchId) visible.branches.add(department.branchId);
+  }
+  for (const team of teams) {
+    const department = departmentById.get(team.departmentId);
+    const placement = {
+      companyId: department?.companyId ?? null,
+      branchId: department?.branchId ?? null,
+      departmentId: team.departmentId,
+      teamId: team.id,
+    };
+    if (!placementInScope(scope, placement)) continue;
+    covered.teams.add(team.id);
+    visible.teams.add(team.id);
+    visible.departments.add(team.departmentId);
+    if (department) {
+      visible.companies.add(department.companyId);
+      if (department.branchId) visible.branches.add(department.branchId);
+    }
+  }
+  return { all: false, ...visible, covered };
+}
+
+/** Garde les unités visibles d'une liste (toutes si le périmètre est complet). */
+export function keepVisible<T extends { id: string }>(
+  items: T[],
+  visible: VisibleUnits,
+  kind: 'companies' | 'branches' | 'departments' | 'teams',
+): T[] {
+  return visible.all
+    ? items
+    : items.filter((item) => visible[kind].has(item.id));
+}

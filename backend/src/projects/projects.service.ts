@@ -14,10 +14,14 @@ import {
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import {
+  employeeScopeWhere,
+  keepVisible,
   placementInScope,
   projectScopeWhere,
   scopeFor,
+  scopeForAny,
   unitPlacement,
+  visibleUnits,
 } from '../auth/data-scope';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -179,58 +183,79 @@ export class ProjectsService {
     return { name, available: !existing };
   }
 
-  async options() {
-    const [companies, employees, branches, departments, teams, qualifications] =
-      await Promise.all([
-        this.prisma.company.findMany({
-          select: { id: true, name: true },
-          orderBy: { name: 'asc' },
-        }),
-        this.prisma.employee.findMany({
-          where: { status: EmployeeStatus.ACTIVE },
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            employeeNumber: true,
-            qualificationId: true,
-            qualificationLinks: { select: { qualificationId: true } },
-            companyId: true,
-            branchId: true,
-            departmentId: true,
-            teamId: true,
-          },
-          orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
-        }),
-        this.prisma.branch.findMany({
-          select: { id: true, name: true, companyId: true },
-          orderBy: { name: 'asc' },
-        }),
-        this.prisma.department.findMany({
-          select: { id: true, name: true, companyId: true, branchId: true },
-          orderBy: { name: 'asc' },
-        }),
-        this.prisma.team.findMany({
-          select: { id: true, name: true, departmentId: true },
-          orderBy: { name: 'asc' },
-        }),
-        // Spécialités proposées comme rôle des membres, regroupées par poste
-        this.prisma.qualification.findMany({
-          where: { isActive: true },
-          select: {
-            id: true,
-            label: true,
-            role: { select: { id: true, name: true } },
-          },
-          orderBy: { label: 'asc' },
-        }),
-      ]);
-    return {
-      companies,
+  /** Choix du formulaire projet : unités et employés de son périmètre (organigramme). */
+  async options(user?: AuthenticatedUser) {
+    const scope = user
+      ? scopeForAny(user, [PROJECT_READ_ALL, PROJECT_MANAGE])
+      : null;
+    const visible = scope ? await visibleUnits(this.prisma, scope) : null;
+    const employeeScope = scope
+      ? employeeScopeWhere(scope, user?.id)
+      : undefined;
+    const [
+      allCompanies,
       employees,
-      branches,
-      departments,
-      teams,
+      allBranches,
+      allDepartments,
+      allTeams,
+      qualifications,
+    ] = await Promise.all([
+      this.prisma.company.findMany({
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.employee.findMany({
+        where: {
+          status: EmployeeStatus.ACTIVE,
+          ...(employeeScope ? { AND: [employeeScope] } : {}),
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          employeeNumber: true,
+          qualificationId: true,
+          qualificationLinks: { select: { qualificationId: true } },
+          companyId: true,
+          branchId: true,
+          departmentId: true,
+          teamId: true,
+        },
+        orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+      }),
+      this.prisma.branch.findMany({
+        select: { id: true, name: true, companyId: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.department.findMany({
+        select: { id: true, name: true, companyId: true, branchId: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.team.findMany({
+        select: { id: true, name: true, departmentId: true },
+        orderBy: { name: 'asc' },
+      }),
+      // Spécialités proposées comme rôle des membres, regroupées par poste
+      this.prisma.qualification.findMany({
+        where: { isActive: true },
+        select: {
+          id: true,
+          label: true,
+          role: { select: { id: true, name: true } },
+        },
+        orderBy: { label: 'asc' },
+      }),
+    ]);
+    const keep = <T extends { id: string }>(
+      items: T[],
+      kind: 'companies' | 'branches' | 'departments' | 'teams',
+    ) => (visible ? keepVisible(items, visible, kind) : items);
+    return {
+      companies: keep(allCompanies, 'companies'),
+      employees,
+      branches: keep(allBranches, 'branches'),
+      departments: keep(allDepartments, 'departments'),
+      teams: keep(allTeams, 'teams'),
       qualifications,
     };
   }
@@ -381,7 +406,7 @@ export class ProjectsService {
   }
 
   async archive(id: string, dto: ArchiveProjectDto, user: AuthenticatedUser) {
-    await this.findExisting(id);
+    await this.assertManagesExisting(id, user);
     const project = await this.prisma.project.update({
       where: { id },
       data: {
@@ -395,7 +420,7 @@ export class ProjectsService {
   }
 
   async restore(id: string, user: AuthenticatedUser) {
-    await this.findExisting(id);
+    await this.assertManagesExisting(id, user);
     const project = await this.prisma.project.update({
       where: { id },
       data: { isArchived: false, archivedAt: null, archivedReason: null },
@@ -513,6 +538,22 @@ export class ProjectsService {
     }
     const elapsed = startOfToday.getTime() - project.startDate.getTime();
     return Math.round(Math.min(Math.max(elapsed / total, 0), 1) * 100);
+  }
+
+  /** Archiver ou restaurer : le projet doit être dans son périmètre de gestion. */
+  private async assertManagesExisting(id: string, user: AuthenticatedUser) {
+    const project = await this.prisma.project.findUnique({
+      where: { id },
+      include: projectInclude,
+    });
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+    if (!this.managesProject(project, user)) {
+      throw new ForbiddenException(
+        'Ce projet est hors de votre périmètre de gestion.',
+      );
+    }
   }
 
   private async findExisting(id: string) {

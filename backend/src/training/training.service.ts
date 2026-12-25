@@ -22,10 +22,13 @@ import {
 import type { AuthenticatedUser } from '../auth/auth.types';
 import {
   employeeInScope,
+  keepVisible,
   PlacementSource,
   placementSelect,
   scopeFor,
+  scopeForAny,
   userScopeWhere,
+  visibleUnits,
 } from '../auth/data-scope';
 import { millimesToTnd, tndToMillimes } from '../common/money';
 import { CODE_PREFIXES, nextSequentialCode } from '../common/sequential-code';
@@ -581,12 +584,26 @@ export class TrainingService {
       }),
       this.listCategories(),
     ]);
-    return { users, departments, teams, categories };
+    if (!user) return { users, departments, teams, categories };
+    const visible = await visibleUnits(
+      this.prisma,
+      scopeForAny(user, [TRAINING_READ_ALL, TRAINING_MANAGE]),
+    );
+    return {
+      users,
+      departments: keepVisible(departments, visible, 'departments'),
+      teams: keepVisible(teams, visible, 'teams'),
+      categories,
+    };
   }
 
   // ── Enrollments ──
 
-  async enrollUsers(courseId: string, userIds: string[]) {
+  async enrollUsers(
+    courseId: string,
+    userIds: string[],
+    manager?: AuthenticatedUser,
+  ) {
     const course = await this.enrollableCourse(courseId);
     const unique = [...new Set(userIds)];
     const found = await this.prisma.user.count({
@@ -595,11 +612,25 @@ export class TrainingService {
     if (found !== unique.length) {
       throw new BadRequestException('Every user must exist and be active');
     }
+    // Inscriptions limitées aux comptes de son périmètre (organigramme).
+    const allowed = manager
+      ? userScopeWhere(scopeFor(manager, TRAINING_MANAGE), manager.id)
+      : undefined;
+    if (
+      allowed &&
+      (await this.prisma.user.count({
+        where: { AND: [{ id: { in: unique } }, allowed] },
+      })) !== unique.length
+    ) {
+      throw new ForbiddenException(
+        'Certains employés sont hors de votre périmètre : vous ne pouvez pas les inscrire.',
+      );
+    }
     return this.enroll(course, unique, CourseEnrollmentSource.MANUAL);
   }
 
   /** Enrolls every active user the mandatory course is meant for. */
-  async enrollAudience(courseId: string) {
+  async enrollAudience(courseId: string, manager?: AuthenticatedUser) {
     const course = await this.enrollableCourse(courseId);
     if (!course.isMandatory) {
       throw new BadRequestException(
@@ -616,8 +647,11 @@ export class TrainingService {
             status: UserStatus.ACTIVE,
             OR: this.audienceUserFilters(audiences),
           };
+    const allowed = manager
+      ? userScopeWhere(scopeFor(manager, TRAINING_MANAGE), manager.id)
+      : undefined;
     const users = await this.prisma.user.findMany({
-      where,
+      where: allowed ? { AND: [where, allowed] } : where,
       select: { id: true },
     });
     return this.enroll(
@@ -878,7 +912,11 @@ export class TrainingService {
     });
   }
 
-  async updateEnrollmentStatus(id: string, status: CourseEnrollmentStatus) {
+  async updateEnrollmentStatus(
+    id: string,
+    status: CourseEnrollmentStatus,
+    manager?: AuthenticatedUser,
+  ) {
     const enrollment = await this.findOr404(
       this.prisma.courseEnrollment.findUnique({
         where: { id },
@@ -886,6 +924,7 @@ export class TrainingService {
       }),
       'Enrollment',
     );
+    if (manager) await this.assertManagesUser(manager, enrollment.userId);
     if (
       enrollment.status === CourseEnrollmentStatus.CANCELLED &&
       status !== CourseEnrollmentStatus.CANCELLED
@@ -1159,6 +1198,7 @@ export class TrainingService {
       this.prisma.courseRequest.findUnique({ where: { id } }),
       'Request',
     );
+    await this.assertManagesUser(user, request.userId);
     if (
       !request.isCustomRequest ||
       request.status !== CourseRequestStatus.APPROVED
@@ -1446,6 +1486,23 @@ export class TrainingService {
 
   private canViewAll(user: AuthenticatedUser): boolean {
     return user.permissions.includes(TRAINING_READ_ALL);
+  }
+
+  /** Refuse une action sur le compte d'un employé hors du périmètre de « training.manage ». */
+  private async assertManagesUser(
+    manager: AuthenticatedUser,
+    userId: string,
+  ): Promise<void> {
+    const allowed = userScopeWhere(scopeFor(manager, TRAINING_MANAGE));
+    if (!allowed) return;
+    const count = await this.prisma.user.count({
+      where: { AND: [{ id: userId }, allowed] },
+    });
+    if (count === 0) {
+      throw new ForbiddenException(
+        'Cet employé est hors de votre périmètre d’accès.',
+      );
+    }
   }
 
   /** Comptes couverts par « training.all.read » (organigramme), plus soi-même. */

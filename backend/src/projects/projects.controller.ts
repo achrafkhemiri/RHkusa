@@ -45,8 +45,8 @@ export class ProjectsController {
 
   @Get('options')
   @RequirePermissions('project.read')
-  options() {
-    return this.projectsService.options();
+  options(@CurrentUser() user: AuthenticatedUser) {
+    return this.projectsService.options(user);
   }
 
   @Get('name-availability')
