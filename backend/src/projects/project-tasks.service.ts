@@ -89,7 +89,7 @@ export class ProjectTasksService {
     const tasks = await this.prisma.projectTask.findMany({
       where: { projectId },
       include: taskInclude,
-      orderBy: [{ status: 'asc' }, { dueDate: 'asc' }, { createdAt: 'asc' }],
+      orderBy: { createdAt: 'desc' },
     });
     const canEdit = this.canEdit(project, user);
     const myEmployeeId = this.myEmployeeId(project, user);
@@ -237,7 +237,7 @@ export class ProjectTasksService {
           project: { isArchived: false },
         },
         include: taskInclude,
-        orderBy: [{ status: 'asc' }, { dueDate: 'asc' }, { createdAt: 'asc' }],
+        orderBy: { createdAt: 'desc' },
       }),
     ]);
     return {

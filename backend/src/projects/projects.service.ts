@@ -131,7 +131,7 @@ export class ProjectsService {
     const projects = await this.prisma.project.findMany({
       where: { AND: and },
       include: projectInclude,
-      orderBy: [{ startDate: 'desc' }, { name: 'asc' }],
+      orderBy: { createdAt: 'desc' },
     });
     return projects.map((project) => this.present(project, user));
   }

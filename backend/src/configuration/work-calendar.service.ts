@@ -80,7 +80,7 @@ export class WorkCalendarService {
 
   listHolidays() {
     return this.prisma.publicHoliday.findMany({
-      orderBy: [{ isRecurring: 'desc' }, { date: 'asc' }],
+      orderBy: { createdAt: 'desc' },
     });
   }
 
@@ -162,7 +162,7 @@ export class WorkCalendarService {
 
   listSchedules() {
     return this.prisma.workSchedule.findMany({
-      orderBy: [{ isStandard: 'desc' }, { startDate: 'asc' }, { name: 'asc' }],
+      orderBy: { createdAt: 'desc' },
     });
   }
 

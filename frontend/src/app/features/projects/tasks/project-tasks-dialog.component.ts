@@ -302,7 +302,7 @@ export class ProjectTasksDialogComponent {
     this.board.update((board) => {
       if (!board) return board;
       const tasks = added
-        ? [...board.tasks, task]
+        ? [task, ...board.tasks]
         : board.tasks.map((item) => (item.id === task.id ? { ...item, ...task } : item));
       return { ...board, tasks };
     });

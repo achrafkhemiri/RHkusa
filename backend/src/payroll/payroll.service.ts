@@ -78,7 +78,7 @@ export class PayrollService {
         ...(scope ? { AND: [scope] } : {}),
       },
       select: employeeSelect,
-      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+      orderBy: { createdAt: 'desc' },
     });
   }
 

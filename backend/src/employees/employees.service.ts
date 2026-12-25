@@ -259,7 +259,7 @@ export class EmployeesService {
         ? employeeScopeWhere(scopeFor(user, 'employee.all.read'), user.id)
         : undefined,
       include: employeeListInclude,
-      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+      orderBy: { createdAt: 'desc' },
     });
   }
 

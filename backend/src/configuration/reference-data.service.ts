@@ -48,7 +48,7 @@ export class ReferenceDataService {
   async list(kind: ReferenceKind) {
     const items = await this.delegate(kind).findMany({
       select: this.select(kind),
-      orderBy: { label: 'asc' },
+      orderBy: { createdAt: 'desc' },
     });
     return items.map((item) => this.withUsage(item));
   }

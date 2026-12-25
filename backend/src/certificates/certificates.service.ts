@@ -184,7 +184,7 @@ export class CertificatesService {
   listTemplates(includeInactive: boolean) {
     return this.prisma.certificateTemplate.findMany({
       where: includeInactive ? undefined : { isActive: true },
-      orderBy: [{ name: 'asc' }],
+      orderBy: { createdAt: 'desc' },
     });
   }
 

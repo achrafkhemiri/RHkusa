@@ -149,18 +149,18 @@ export class OrganizationService {
       employees,
       projects,
     ] = await Promise.all([
-      this.prisma.company.findMany({ orderBy: { name: 'asc' } }),
+      this.prisma.company.findMany({ orderBy: { createdAt: 'desc' } }),
       this.prisma.branch.findMany({
         include: branchInclude,
-        orderBy: { name: 'asc' },
+        orderBy: { createdAt: 'desc' },
       }),
       this.prisma.department.findMany({
         include: departmentInclude,
-        orderBy: { name: 'asc' },
+        orderBy: { createdAt: 'desc' },
       }),
       this.prisma.team.findMany({
         include: teamInclude,
-        orderBy: { name: 'asc' },
+        orderBy: { createdAt: 'desc' },
       }),
       this.prisma.employee.findMany({
         where: employeeScope,

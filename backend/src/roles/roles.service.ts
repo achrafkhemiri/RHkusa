@@ -113,7 +113,7 @@ export class RolesService implements OnModuleInit {
     const [roles, holders] = await Promise.all([
       this.prisma.role.findMany({
         include: { ...roleInclude, _count: { select: { users: true } } },
-        orderBy: { code: 'asc' },
+        orderBy: { createdAt: 'desc' },
       }),
       this.leadershipHolders(),
     ]);

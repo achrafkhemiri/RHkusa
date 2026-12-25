@@ -83,7 +83,7 @@ export class AccountingService {
 
   listAccounts() {
     return this.prisma.account.findMany({
-      orderBy: { code: 'asc' },
+      orderBy: { createdAt: 'desc' },
     });
   }
 
@@ -136,7 +136,7 @@ export class AccountingService {
 
   listJournals() {
     return this.prisma.journal.findMany({
-      orderBy: { code: 'asc' },
+      orderBy: { createdAt: 'desc' },
     });
   }
 
@@ -193,7 +193,7 @@ export class AccountingService {
   async listEntries() {
     const entries = await this.prisma.journalEntry.findMany({
       include: entryInclude,
-      orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }],
+      orderBy: { createdAt: 'desc' },
       take: 100,
     });
     return entries.map((entry) => this.serializeEntry(entry));
@@ -351,7 +351,7 @@ export class AccountingService {
   async listMovements() {
     const movements = await this.prisma.financialMovement.findMany({
       include: movementInclude,
-      orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
+      orderBy: { createdAt: 'desc' },
       take: 100,
     });
     return movements.map((movement) => this.serializeMovement(movement));

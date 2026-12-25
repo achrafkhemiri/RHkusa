@@ -83,7 +83,7 @@ export class LegalService implements OnModuleInit, OnModuleDestroy {
   listRecords() {
     return this.prisma.legalRecord.findMany({
       include: recordsInclude,
-      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+      orderBy: { createdAt: 'desc' },
     });
   }
 
@@ -256,7 +256,7 @@ export class LegalService implements OnModuleInit, OnModuleDestroy {
     await this.notifyUpcomingDeadlines();
     return this.prisma.legalDeadline.findMany({
       include: deadlinesInclude,
-      orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
+      orderBy: { createdAt: 'desc' },
     });
   }
 

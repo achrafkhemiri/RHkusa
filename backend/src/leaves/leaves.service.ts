@@ -129,7 +129,7 @@ export class LeavesService {
   listTypes(includeInactive: boolean) {
     return this.prisma.leaveType.findMany({
       where: includeInactive ? undefined : { isActive: true },
-      orderBy: { name: 'asc' },
+      orderBy: { createdAt: 'desc' },
     });
   }
 
@@ -287,10 +287,7 @@ export class LeavesService {
         },
         leaveType: true,
       },
-      orderBy: [
-        { employee: { lastName: 'asc' } },
-        { leaveType: { name: 'asc' } },
-      ],
+      orderBy: { createdAt: 'desc' },
     });
   }
 
