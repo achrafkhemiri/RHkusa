@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -150,6 +150,35 @@ describe('LeavesService', () => {
       }),
       expect.anything(),
     );
+  });
+
+  it('renvoie la demande qui chevauche la période, pour proposer un lien vers elle', async () => {
+    prismaMock.leaveRequest.findFirst.mockResolvedValue({
+      id: 'existing-id',
+      startDate: new Date('2026-12-10T00:00:00.000Z'),
+      endDate: new Date('2026-12-15T00:00:00.000Z'),
+      status: 'PENDING',
+      leaveType: { name: 'Congé annuel' },
+    });
+    const error = await service
+      .createRequest('user-id', {
+        leaveTypeId: 'leave-type-id',
+        startDate: '2026-12-11',
+        endDate: '2026-12-14',
+        reason: 'Chevauchement',
+      })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toEqual(
+      expect.objectContaining({
+        conflictingRequest: expect.objectContaining({
+          id: 'existing-id',
+          status: 'PENDING',
+          leaveTypeName: 'Congé annuel',
+        }) as unknown,
+      }),
+    );
+    expect(createRequestMock).not.toHaveBeenCalled();
   });
 
   it('rejects a period containing only weekend days', async () => {

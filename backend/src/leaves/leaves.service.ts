@@ -652,12 +652,29 @@ export class LeavesService {
         startDate: { lte: endDate },
         endDate: { gte: startDate },
       },
-      select: { id: true },
+      select: {
+        id: true,
+        startDate: true,
+        endDate: true,
+        status: true,
+        leaveType: { select: { name: true } },
+      },
     });
     if (overlap) {
-      throw new ConflictException(
-        'Cette période chevauche une demande déjà en attente ou approuvée.',
-      );
+      // La demande existante est renvoyée pour que l'écran propose un lien vers elle.
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        message:
+          'Cette période chevauche une demande déjà en attente ou approuvée.',
+        conflictingRequest: {
+          id: overlap.id,
+          startDate: overlap.startDate,
+          endDate: overlap.endDate,
+          status: overlap.status,
+          leaveTypeName: overlap.leaveType.name,
+        },
+      });
     }
 
     // Dépassement du solde : la demande part quand même, avec une alerte pour les valideurs.

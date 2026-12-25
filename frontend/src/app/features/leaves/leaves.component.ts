@@ -6,6 +6,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { Subject, catchError, debounceTime, forkJoin, map, Observable, of, switchMap } from 'rxjs';
 import { apiErrorMessage } from '../../core/http-error';
@@ -24,6 +25,15 @@ import { LeaveReviewDialogComponent } from './calendar/leave-review-dialog.compo
 import { LeaveCancelDialogComponent } from './cancel-dialog/leave-cancel-dialog.component';
 
 import { PaginatorComponent, pager } from '../../shared/pagination';
+
+/** Demande existante renvoyée par le serveur quand la période chevauche (409). */
+interface ConflictingRequest {
+  id: string;
+  startDate: string;
+  endDate: string;
+  status: LeaveRequest['status'];
+  leaveTypeName: string;
+}
 
 @Component({
   selector: 'app-leaves',
@@ -96,6 +106,12 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
           <button class="icon-button" type="button" (click)="closeRequestDialog()" aria-label="Fermer la fenêtre"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </header>
         @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+        @if (conflict(); as existing) {
+          <p class="conflict-link" role="status">
+            <span>Demande existante : <strong>{{ existing.leaveTypeName }}</strong> du {{ formatDate(existing.startDate) }} au {{ formatDate(existing.endDate) }} ({{ statusLabel(existing.status) }}).</span>
+            <button class="link-button" type="button" (click)="goToRequest(existing.id)">Voir cette demande →</button>
+          </p>
+        }
         @if (!hasEmployee()) {
           <p class="notice error" role="alert">Ce compte n’est lié à aucune fiche employé active (par exemple un compte administrateur) : il ne peut pas demander de congé. Connectez-vous avec le compte de l’employé concerné.</p>
         }
@@ -200,7 +216,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
               </thead>
               <tbody>
                 @for (request of requestsPager.items(); track request.id) {
-                  <tr>
+                  <tr [id]="'leave-request-' + request.id" [class.is-highlighted]="highlightedRequestId() === request.id">
                     @if (isManager()) {
                       <td><span class="employee-code">{{ request.employee.employeeNumber || '—' }}</span></td>
                       <td>{{ employeeName(request.employee) }}</td>
@@ -334,6 +350,35 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
     </section>
   `,
   styles: `
+    .conflict-link {
+      align-items: center;
+      background: var(--accent-soft, #eef0ff);
+      border: 1px solid var(--accent-line, #c7cdfa);
+      border-radius: 0.6rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem 0.8rem;
+      justify-content: space-between;
+      margin: 0 0 0.8rem;
+      padding: 0.6rem 0.8rem;
+    }
+    .link-button {
+      background: none;
+      border: 0;
+      color: var(--accent-text, #3b4fd0);
+      cursor: pointer;
+      font: inherit;
+      font-weight: 700;
+      padding: 0;
+    }
+    .link-button:hover { text-decoration: underline; }
+    tr.is-highlighted td {
+      animation: request-flash 4s ease-out;
+    }
+    @keyframes request-flash {
+      0%, 60% { background: var(--accent-soft, #e0e7ff); }
+      100% { background: transparent; }
+    }
     .page-heading,
     .section-heading {
       align-items: center;
@@ -684,6 +729,10 @@ export class LeavesComponent implements OnInit {
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly error = signal('');
+  /** Demande existante qui chevauche la nouvelle (renvoyée par le serveur), avec lien vers elle. */
+  readonly conflict = signal<ConflictingRequest | null>(null);
+  readonly highlightedRequestId = signal<string | null>(null);
+  private highlightTimer?: ReturnType<typeof setTimeout>;
   readonly selectedYear = signal(new Date().getFullYear());
   readonly requestFilter = signal<'ALL' | LeaveRequest['status']>('ALL');
   readonly adminTab = signal<'balances' | 'types'>('balances');
@@ -740,6 +789,7 @@ export class LeavesComponent implements OnInit {
 
   openRequestDialog(): void {
     this.error.set('');
+    this.conflict.set(null);
     this.refreshEstimate();
     const dialog = this.requestDialog?.nativeElement;
     if (dialog && !dialog.open) dialog.showModal();
@@ -893,6 +943,7 @@ export class LeavesComponent implements OnInit {
       this.requestForm.markAllAsTouched();
       return;
     }
+    this.conflict.set(null);
     this.run(
       this.api.createRequest(this.requestForm.getRawValue()),
       'La demande n’a pas pu être envoyée. Vérifiez les dates, le solde et le profil employé.',
@@ -900,7 +951,31 @@ export class LeavesComponent implements OnInit {
         this.requestForm.reset();
         this.closeRequestDialog();
       },
+      (error) => {
+        const body = error instanceof HttpErrorResponse ? (error.error as { conflictingRequest?: ConflictingRequest } | null) : null;
+        this.conflict.set(body?.conflictingRequest ?? null);
+      },
     );
+  }
+
+  /**
+   * Ferme la fenêtre et amène l'utilisateur sur la demande existante dans le tableau :
+   * filtre « Toutes », bonne page, ligne mise en évidence quelques secondes.
+   */
+  goToRequest(id: string): void {
+    this.closeRequestDialog();
+    this.error.set('');
+    this.conflict.set(null);
+    this.requestFilter.set('ALL');
+    const index = this.filteredRequests().findIndex((request) => request.id === id);
+    this.requestsPager.page();
+    if (index >= 0) this.requestsPager.page.set(Math.floor(index / this.requestsPager.size()) + 1);
+    this.highlightedRequestId.set(id);
+    clearTimeout(this.highlightTimer);
+    setTimeout(() =>
+      document.getElementById(`leave-request-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+    );
+    this.highlightTimer = setTimeout(() => this.highlightedRequestId.set(null), 4000);
   }
 
   saveBalance(): void {
@@ -992,6 +1067,7 @@ export class LeavesComponent implements OnInit {
     request: Observable<unknown>,
     errorMessage: string,
     onSuccess?: () => void,
+    onError?: (error: unknown) => void,
   ): void {
     if (this.saving()) return;
     this.saving.set(true);
@@ -1003,6 +1079,7 @@ export class LeavesComponent implements OnInit {
       },
       error: (error: unknown) => {
         this.error.set(apiErrorMessage(error, errorMessage));
+        onError?.(error);
         this.saving.set(false);
       },
       complete: () => this.saving.set(false),
