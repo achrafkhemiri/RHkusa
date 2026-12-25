@@ -1,12 +1,18 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { NotificationsController } from './notifications.controller';
+import { NotificationsGateway } from './notifications.gateway';
+import { NotificationsStreamService } from './notifications-stream.service';
 import { NotificationsService } from './notifications.service';
 
 @Module({
   imports: [AuthModule],
   controllers: [NotificationsController],
-  providers: [NotificationsService],
+  providers: [
+    NotificationsService,
+    NotificationsGateway,
+    NotificationsStreamService,
+  ],
   exports: [NotificationsService],
 })
 export class NotificationsModule {}

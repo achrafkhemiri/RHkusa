@@ -6,6 +6,7 @@ import {
   AppNotification,
   NotificationsApiService,
 } from '../../core/notifications/notifications-api.service';
+import { NotificationsRealtimeService } from '../../core/notifications/notifications-realtime.service';
 
 @Component({
   selector: 'app-notification-center',
@@ -14,10 +15,15 @@ import {
       <button
         class="notification-toggle"
         type="button"
-        [attr.aria-label]="unreadCount() > 0 ? 'Notifications : ' + unreadCount() + ' non lue(s)' : 'Notifications'"
-        [title]="unreadCount() > 0 ? unreadCount() + ' notification(s) non lue(s)' : 'Notifications'"
+        [attr.aria-label]="
+          unreadCount() > 0 ? 'Notifications : ' + unreadCount() + ' non lue(s)' : 'Notifications'
+        "
+        [title]="
+          unreadCount() > 0 ? unreadCount() + ' notification(s) non lue(s)' : 'Notifications'
+        "
         [attr.aria-expanded]="open()"
         [class.has-unread]="unreadCount() > 0"
+        [class.ringing]="ringing()"
         (click)="toggle()"
       >
         <svg class="bell" viewBox="0 0 24 24" aria-hidden="true">
@@ -25,7 +31,9 @@ import {
           <path d="M13.7 21a2 2 0 0 1-3.4 0" />
         </svg>
         @if (unreadCount() > 0) {
-          <span class="badge" aria-hidden="true">{{ unreadCount() > 99 ? '99+' : unreadCount() }}</span>
+          <span class="badge" aria-hidden="true">{{
+            unreadCount() > 99 ? '99+' : unreadCount()
+          }}</span>
         }
       </button>
 
@@ -34,7 +42,9 @@ import {
           <div class="panel-heading">
             <strong>Notifications</strong>
             @if (newCount() > 0) {
-              <span class="unread-label">{{ newCount() }} nouvelle{{ newCount() > 1 ? 's' : '' }}</span>
+              <span class="unread-label"
+                >{{ newCount() }} nouvelle{{ newCount() > 1 ? 's' : '' }}</span
+              >
             }
           </div>
           @if (error()) {
@@ -79,7 +89,10 @@ import {
       height: 2.6rem;
       justify-content: center;
       position: relative;
-      transition: background 0.15s, border-color 0.15s, color 0.15s;
+      transition:
+        background 0.15s,
+        border-color 0.15s,
+        color 0.15s;
       width: 2.6rem;
     }
     .notification-toggle:hover,
@@ -97,16 +110,28 @@ import {
       stroke-width: 1.9;
       width: 1.3rem;
     }
-    .has-unread .bell {
+    .has-unread .bell,
+    .ringing .bell {
       animation: ring 0.9s ease-in-out 1;
       transform-origin: 50% 10%;
     }
     @keyframes ring {
-      0%, 100% { transform: rotate(0); }
-      20% { transform: rotate(14deg); }
-      40% { transform: rotate(-12deg); }
-      60% { transform: rotate(8deg); }
-      80% { transform: rotate(-4deg); }
+      0%,
+      100% {
+        transform: rotate(0);
+      }
+      20% {
+        transform: rotate(14deg);
+      }
+      40% {
+        transform: rotate(-12deg);
+      }
+      60% {
+        transform: rotate(8deg);
+      }
+      80% {
+        transform: rotate(-4deg);
+      }
     }
     .badge {
       align-items: center;
@@ -198,6 +223,8 @@ export class NotificationCenterComponent implements OnInit {
   private readonly api = inject(NotificationsApiService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly realtime = inject(NotificationsRealtimeService);
+  private ringTimer?: ReturnType<typeof setTimeout>;
 
   readonly unreadCount = signal(0);
   /** Non lues au moment de l'ouverture du panneau (surlignées « nouvelles »). */
@@ -206,14 +233,21 @@ export class NotificationCenterComponent implements OnInit {
   readonly open = signal(false);
   readonly loading = signal(false);
   readonly error = signal('');
+  /** Secoue la cloche à l’arrivée d’une notification en temps réel. */
+  readonly ringing = signal(false);
 
   ngOnInit(): void {
-    // Toutes les 30 s, mais aussi à chaque changement de page et quand l'onglet redevient
-    // visible : une notification reçue apparaît sans attendre le prochain cycle.
+    // Le WebSocket prévient dès qu'une notification arrive ou est lue ailleurs. En secours,
+    // le compteur est relu toutes les 30 s sans WebSocket (toutes les 2 min avec), à chaque
+    // changement de page et quand l'onglet redevient visible.
     merge(
-      timer(0, 30_000),
+      timer(0, 30_000).pipe(filter((tick) => tick % 4 === 0 || !this.realtime.connected())),
+      this.realtime.created$,
+      this.realtime.changed$,
       this.router.events.pipe(filter((event) => event instanceof NavigationEnd)),
-      fromEvent(document, 'visibilitychange').pipe(filter(() => document.visibilityState === 'visible')),
+      fromEvent(document, 'visibilitychange').pipe(
+        filter(() => document.visibilityState === 'visible'),
+      ),
     )
       .pipe(
         debounceTime(300),
@@ -225,6 +259,21 @@ export class NotificationCenterComponent implements OnInit {
         next: (count) => this.unreadCount.set(count),
         error: () => this.error.set('Le nombre de notifications n’a pas pu être actualisé.'),
       });
+
+    this.realtime.created$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.ring();
+      // Panneau ouvert : la nouvelle notification s'affiche tout de suite.
+      if (this.open()) this.load();
+    });
+    this.destroyRef.onDestroy(() => clearTimeout(this.ringTimer));
+  }
+
+  private ring(): void {
+    clearTimeout(this.ringTimer);
+    this.ringing.set(false);
+    // Laisse le navigateur retirer la classe pour rejouer l'animation.
+    setTimeout(() => this.ringing.set(true));
+    this.ringTimer = setTimeout(() => this.ringing.set(false), 1_000);
   }
 
   toggle(): void {
