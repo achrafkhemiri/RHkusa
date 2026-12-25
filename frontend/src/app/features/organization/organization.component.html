@@ -222,12 +222,16 @@
         <div class="node-copy"><span class="node-kind">Département</span><strong>{{ department.name }}</strong>@if (responsibleName(department.managerEmployeeId); as manager) { <small>Chef de département : {{ manager }}</small> }</div>
         @if (canManage()) {
           <div class="node-actions">
+            <button class="action-icon is-add" type="button" (click)="openAssign('department', department)" [attr.aria-label]="'Ajouter un employé au département ' + department.name" title="Ajouter un employé au département"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
             <button class="action-icon is-add" type="button" (click)="openCreate('team', { departmentId: department.id })" [attr.aria-label]="'Ajouter une équipe à ' + department.name" title="Ajouter une équipe"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" /><path d="M3 20v-1.2a4.2 4.2 0 0 1 4.2-4.2h3.6a4.2 4.2 0 0 1 4.2 4.2V20M19 8v6M16 11h6" /></svg></button>
             <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'department', item: department, name: department.name }" />
           </div>
         }
       </div>
       <ul class="org-children">
+        @for (employee of directEmployeesOf(department.id); track employee.id) {
+          <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
+        }
         @for (team of teamsOf(department.id); track team.id) {
           <li>
             <div class="node node-team">
@@ -235,6 +239,7 @@
               <div class="node-copy"><span class="node-kind">Équipe</span><strong>{{ team.name }}</strong>@if (responsibleName(team.leadEmployeeId); as lead) { <small>Chef d’équipe : {{ lead }}</small> }</div>
               @if (canManage()) {
                 <div class="node-actions">
+                  <button class="action-icon is-add" type="button" (click)="openAssign('team', team)" [attr.aria-label]="'Ajouter un employé à l’équipe ' + team.name" title="Ajouter un employé à l’équipe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
                   <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'team', item: team, name: team.name }" />
                 </div>
               }
@@ -243,13 +248,10 @@
               @for (employee of employeesOfTeam(team.id); track employee.id) {
                 <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
               } @empty {
-                <li class="org-empty">Aucun employé : ils s’ajoutent automatiquement depuis leur fiche.</li>
+                <li class="org-empty">Aucun employé : ajoutez-en avec le bouton + ou depuis leur fiche.</li>
               }
             </ul>
           </li>
-        }
-        @for (employee of directEmployeesOf(department.id); track employee.id) {
-          <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
         }
         @if (teamsOf(department.id).length === 0 && directEmployeesOf(department.id).length === 0) {
           <li class="org-empty">Ajoutez une équipe ; les employés rattachés à ce département apparaîtront ici.</li>
@@ -426,6 +428,52 @@
             <div class="form-actions">
               <button class="button button-quiet" type="button" (click)="closeEntityDialog()">Annuler</button>
               <button class="button button-primary" type="submit" [disabled]="saving() || !!nameConflict() || !!taxIdConflict()">{{ saving() ? 'Enregistrement…' : state.mode === 'edit' ? 'Enregistrer' : 'Ajouter' }}</button>
+            </div>
+          </form>
+        </section>
+      }
+    </dialog>
+
+    <dialog #assignDialog class="org-dialog" aria-labelledby="assign-dialog-title" (close)="assignState.set(null)" (click)="onAssignBackdropClick($event)">
+      @if (assignState(); as state) {
+        <section class="dialog-panel">
+          <header class="dialog-heading">
+            <span class="level-dot level-{{ state.kind }} level-dot-large" aria-hidden="true"></span>
+            <div class="dialog-heading-copy">
+              <h2 id="assign-dialog-title">Ajouter un employé {{ state.kind === 'team' ? 'à l’équipe' : 'au département' }}</h2>
+              <p class="breadcrumb">Dans : <strong>{{ assignPath(state) }}</strong></p>
+            </div>
+            <button class="icon-button" type="button" (click)="closeAssign()" aria-label="Fermer la fenêtre" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+          </header>
+
+          <form class="dialog-form" (submit)="$event.preventDefault(); saveAssign()" novalidate>
+            <div class="field">
+              <label for="assign-employee">Employé</label>
+              <select class="field-control" id="assign-employee" [value]="assignEmployeeId()" (change)="assignEmployeeId.set($any($event.target).value); assignError.set('')">
+                <option value="">Choisir un employé…</option>
+                @for (group of assignGroups(state); track group.label) {
+                  <optgroup [label]="group.label">
+                    @for (employee of group.employees; track employee.id) {
+                      <option [value]="employee.id">{{ employee.firstName }} {{ employee.lastName }} · {{ employee.employeeNumber }}</option>
+                    }
+                  </optgroup>
+                }
+              </select>
+              @if (assignNotice(state); as notice) {
+                <span class="field-hint">{{ notice }}</span>
+              } @else if (assignGroups(state).length === 0) {
+                <span class="field-hint">Aucun autre employé actif dans cette entreprise.</span>
+              } @else {
+                <span class="field-hint">Employés actifs de l’entreprise. Pour un nouveau collaborateur, <a routerLink="/employees" [queryParams]="{ nouveau: 1 }">créez d’abord sa fiche</a>.</span>
+              }
+            </div>
+
+            @if (assignError()) {
+              <div class="notice error" role="alert"><span>{{ assignError() }}</span></div>
+            }
+            <div class="form-actions">
+              <button class="button button-quiet" type="button" (click)="closeAssign()">Annuler</button>
+              <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Ajout…' : 'Ajouter' }}</button>
             </div>
           </form>
         </section>

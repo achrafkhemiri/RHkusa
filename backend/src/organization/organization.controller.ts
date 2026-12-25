@@ -23,6 +23,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
 import {
+  AssignEmployeeDto,
   CreateBranchDto,
   CreateCompanyDto,
   CreateDepartmentDto,
@@ -217,6 +218,36 @@ export class OrganizationController {
   ) {
     await this.organizationService.assertManagesUnit(user, 'department', id);
     return this.organizationService.deleteDepartment(id);
+  }
+
+  @Post('departments/:id/employees')
+  @RequirePermissions('organization.manage')
+  async assignToDepartment(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: AssignEmployeeDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await this.organizationService.assertManagesUnit(user, 'department', id);
+    return this.organizationService.assignEmployee(
+      { departmentId: id },
+      dto.employeeId,
+      user.id,
+    );
+  }
+
+  @Post('teams/:id/employees')
+  @RequirePermissions('organization.manage')
+  async assignToTeam(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: AssignEmployeeDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await this.organizationService.assertManagesUnit(user, 'team', id);
+    return this.organizationService.assignEmployee(
+      { teamId: id },
+      dto.employeeId,
+      user.id,
+    );
   }
 
   @Patch('teams/:id')

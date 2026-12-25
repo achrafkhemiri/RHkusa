@@ -14,6 +14,7 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Observable, catchError, map, of, switchMap } from 'rxjs';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { findDuplicate } from '../../shared/duplicates';
 import { apiErrorMessage } from '../../core/http-error';
@@ -31,6 +32,14 @@ import {
 export type EntityKind = 'company' | 'branch' | 'department' | 'team';
 
 /** Fenêtre de création / modification : le parent vient de l'endroit où l'on a cliqué dans l'arbre. */
+export interface AssignState {
+  kind: 'department' | 'team';
+  id: string;
+  name: string;
+  departmentId: string;
+  companyId: string;
+}
+
 export interface EntityDialogState {
   kind: EntityKind;
   mode: 'create' | 'edit';
@@ -79,7 +88,7 @@ export interface CompanyCard {
 
 @Component({
   selector: 'app-organization',
-  imports: [NgTemplateOutlet, ReactiveFormsModule],
+  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink],
   templateUrl: './organization.component.html',
   styleUrl: './organization.component.scss',
 })
@@ -89,6 +98,11 @@ export class OrganizationComponent implements OnInit, OnDestroy {
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   readonly auth = inject(AuthService);
   @ViewChild('entityDialog') private entityDialog?: ElementRef<HTMLDialogElement>;
+  @ViewChild('assignDialog') private assignDialog?: ElementRef<HTMLDialogElement>;
+  /** Fenêtre « Ajouter un employé » à un département ou à une équipe. */
+  readonly assignState = signal<AssignState | null>(null);
+  readonly assignEmployeeId = signal('');
+  readonly assignError = signal('');
 
   readonly companies = signal<Company[]>([]);
   readonly branches = signal<Branch[]>([]);
@@ -353,6 +367,118 @@ export class OrganizationComponent implements OnInit, OnDestroy {
 
   teamsOf(departmentId: string): Team[] {
     return this.teams().filter((team) => team.departmentId === departmentId);
+  }
+
+  openAssign(kind: 'department' | 'team', item: Department | Team): void {
+    const departmentId = kind === 'team' ? (item as Team).departmentId : item.id;
+    const department = this.departments().find((entry) => entry.id === departmentId);
+    if (!department) return;
+    this.assignState.set({ kind, id: item.id, name: item.name, departmentId, companyId: department.companyId });
+    this.assignEmployeeId.set('');
+    this.assignError.set('');
+    this.success.set('');
+    const dialog = this.assignDialog?.nativeElement;
+    if (dialog && !dialog.open) dialog.showModal();
+  }
+
+  closeAssign(): void {
+    const dialog = this.assignDialog?.nativeElement;
+    if (dialog?.open) dialog.close();
+    this.assignState.set(null);
+  }
+
+  onAssignBackdropClick(event: MouseEvent): void {
+    if (event.target === this.assignDialog?.nativeElement) this.closeAssign();
+  }
+
+  /** Chemin affiché en haut de la fenêtre (ex. Kusa › Sfax › Développement › Front-End). */
+  assignPath(state: AssignState): string {
+    const department = this.departments().find((item) => item.id === state.departmentId);
+    const path = department ? this.departmentPath(department) : '';
+    return state.kind === 'team' ? `${path} › ${state.name}` : path;
+  }
+
+  /** Employés actifs de l'entreprise qui ne sont pas déjà à cet endroit, groupés selon leur position. */
+  assignGroups(state: AssignState): { label: string; employees: Employee[] }[] {
+    const candidates = this.employees()
+      .filter(
+        (employee) =>
+          employee.status === 'ACTIVE' &&
+          employee.companyId === state.companyId &&
+          !(state.kind === 'team'
+            ? employee.teamId === state.id
+            : employee.departmentId === state.id && !employee.teamId),
+      )
+      .sort((a, b) =>
+        `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'fr'),
+      );
+    const groups = [
+      {
+        label: 'Rattachés à l’entreprise seulement',
+        employees: candidates.filter((employee) => !employee.departmentId),
+      },
+      {
+        label:
+          state.kind === 'team'
+            ? 'Dans ce département (changera d’équipe)'
+            : 'Dans une équipe de ce département (quittera son équipe)',
+        employees: candidates.filter((employee) => employee.departmentId === state.departmentId),
+      },
+      {
+        label: 'Dans un autre département (sera déplacé)',
+        employees: candidates.filter(
+          (employee) => employee.departmentId && employee.departmentId !== state.departmentId,
+        ),
+      },
+    ];
+    return groups.filter((group) => group.employees.length > 0);
+  }
+
+  /** Conséquence du choix, affichée sous la liste. */
+  assignNotice(state: AssignState): string {
+    const employee = this.employees().find((item) => item.id === this.assignEmployeeId());
+    if (!employee) return '';
+    const name = `${employee.firstName} ${employee.lastName}`;
+    const target = state.kind === 'team' ? `à l’équipe « ${state.name} »` : `au département « ${state.name} »`;
+    const team = this.teams().find((item) => item.id === employee.teamId);
+    const department = this.departments().find((item) => item.id === employee.departmentId);
+    const leaves = team
+      ? ` quittera l’équipe « ${team.name} »${department && department.id !== state.departmentId ? ` (département « ${department.name} »)` : ''} et`
+      : department && department.id !== state.departmentId
+        ? ` quittera le département « ${department.name} » et`
+        : '';
+    return `${name}${leaves} sera rattaché ${target}.`;
+  }
+
+  saveAssign(): void {
+    const state = this.assignState();
+    const employeeId = this.assignEmployeeId();
+    if (!state) return;
+    if (!employeeId) {
+      this.assignError.set('Choisissez un employé.');
+      return;
+    }
+    const employee = this.employees().find((item) => item.id === employeeId);
+    this.saving.set(true);
+    this.assignError.set('');
+    const request =
+      state.kind === 'team'
+        ? this.api.assignToTeam(state.id, employeeId)
+        : this.api.assignToDepartment(state.id, employeeId);
+    request.subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.closeAssign();
+        this.success.set(
+          `${employee ? `${employee.firstName} ${employee.lastName}` : 'L’employé'} a été ajouté ${state.kind === 'team' ? 'à l’équipe' : 'au département'} « ${state.name} ».`,
+        );
+        this.load();
+      },
+      error: (error: unknown) => {
+        this.saving.set(false);
+        this.assignError.set(apiErrorMessage(error, 'Impossible d’ajouter cet employé.'));
+      },
+    });
   }
 
   /** Employés de l'équipe : ajoutés automatiquement depuis leur fiche. */

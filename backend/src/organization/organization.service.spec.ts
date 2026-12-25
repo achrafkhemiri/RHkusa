@@ -3,6 +3,13 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../prisma/prisma.service';
 import { OrganizationService } from './organization.service';
 
+jest.mock('node:fs', () => ({
+  ...jest.requireActual<typeof import('node:fs')>('node:fs'),
+  existsSync: jest.fn(() => true),
+}));
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { existsSync } = require('node:fs') as { existsSync: jest.Mock };
+
 const ID = {
   company: '1b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a01',
   otherCompany: '1b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a02',
@@ -159,6 +166,22 @@ describe('OrganizationService', () => {
         expect.objectContaining({ id: ID.company, hasLogo: true }),
       );
       expect(chart.companies[0]).not.toHaveProperty('logoStorageKey');
+    });
+
+    it('n’annonce pas de logo quand son fichier manque sur le disque', async () => {
+      existsSync.mockReturnValueOnce(false);
+      prismaMock.company.findMany.mockResolvedValue([
+        {
+          id: ID.company,
+          name: 'Kusa',
+          logoStorageKey: 'absent.png',
+          logoMimeType: 'image/png',
+        },
+      ]);
+      const chart = await service.orgChart();
+      expect(chart.companies[0]).toEqual(
+        expect.objectContaining({ hasLogo: false }),
+      );
     });
 
     it('refuse un logo dont le contenu n’est pas une image', async () => {
@@ -373,6 +396,87 @@ describe('OrganizationService', () => {
           leadEmployeeId: ID.employee,
         }),
       ).rejects.toThrow('Le chef d’équipe doit être un employé actif');
+      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('ajout d’un employé depuis l’organigramme', () => {
+    beforeEach(() => {
+      prismaMock.team.findUnique.mockResolvedValue({
+        id: ID.team,
+        name: 'Front-End',
+        departmentId: ID.department,
+      });
+      prismaMock.department.findUnique.mockResolvedValue({
+        id: ID.department,
+        name: 'Développement',
+        companyId: ID.company,
+        branchId: ID.branch,
+      });
+    });
+
+    it('rattache un employé de l’entreprise à une équipe', async () => {
+      prismaMock.employee.findFirst.mockResolvedValue({
+        id: ID.employee,
+        branchId: null,
+        departmentId: null,
+        teamId: null,
+      });
+      await service.assignEmployee({ teamId: ID.team }, ID.employee, ID.actor);
+      expect(prismaMock.employee.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: ID.employee, companyId: ID.company, status: 'ACTIVE' },
+        }),
+      );
+      expect(transactionMock.employee.update).toHaveBeenCalledWith({
+        where: { id: ID.employee },
+        data: {
+          departmentId: ID.department,
+          branchId: ID.branch,
+          teamId: ID.team,
+        },
+      });
+      expect(transactionMock.department.updateMany).toHaveBeenCalled();
+      expect(transactionMock.employeeHistory.create).toHaveBeenCalled();
+    });
+
+    it('rattache un employé directement au département (sans équipe)', async () => {
+      prismaMock.employee.findFirst.mockResolvedValue({
+        id: ID.employee,
+        branchId: ID.branch,
+        departmentId: ID.department,
+        teamId: ID.team,
+      });
+      await service.assignEmployee(
+        { departmentId: ID.department },
+        ID.employee,
+      );
+      expect(transactionMock.employee.update).toHaveBeenCalledWith({
+        where: { id: ID.employee },
+        data: {
+          departmentId: ID.department,
+          branchId: ID.branch,
+          teamId: null,
+        },
+      });
+      expect(transactionMock.department.updateMany).not.toHaveBeenCalled();
+      expect(transactionMock.branch.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('refuse un employé d’une autre entreprise ou déjà dans l’équipe', async () => {
+      prismaMock.employee.findFirst.mockResolvedValue(null);
+      await expect(
+        service.assignEmployee({ teamId: ID.team }, ID.employee),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      prismaMock.employee.findFirst.mockResolvedValue({
+        id: ID.employee,
+        branchId: ID.branch,
+        departmentId: ID.department,
+        teamId: ID.team,
+      });
+      await expect(
+        service.assignEmployee({ teamId: ID.team }, ID.employee),
+      ).rejects.toBeInstanceOf(ConflictException);
       expect(prismaMock.$transaction).not.toHaveBeenCalled();
     });
   });

@@ -133,12 +133,13 @@ describe('OrganizationComponent', () => {
   });
 
   it('remplit automatiquement l’organigramme avec les employés de leur fiche', () => {
-    // Lina est dans Opérations (branche Sfax), Amel dans l'équipe Paie, Sami directement dans le département RH.
-    expect(text('.node-position strong')).toEqual(['Lina Ben Ali', 'Amel Trabelsi', 'Sami Gharbi']);
+    // Lina est dans Opérations (branche Sfax), Sami directement dans le département RH
+    // (affiché avant les équipes), Amel dans l'équipe Paie.
+    expect(text('.node-position strong')).toEqual(['Lina Ben Ali', 'Sami Gharbi', 'Amel Trabelsi']);
     expect(text('.node-position small')).toEqual([
       'Sans poste · EMP-0003',
-      'Gestionnaire paie · EMP-0001',
       'Directeur RH · EMP-0002',
+      'Gestionnaire paie · EMP-0001',
     ]);
     expect(component.employeesOfTeam('team-paie').map((e) => e.id)).toEqual(['emp-1']);
     expect(component.directEmployeesOf('dep-rh').map((e) => e.id)).toEqual(['emp-2']);
@@ -271,6 +272,21 @@ describe('OrganizationComponent', () => {
       name: 'Achats',
       managerEmployeeId: 'emp-4',
     });
+  });
+
+  it('ajoute un employé existant à une équipe depuis l’organigramme', () => {
+    const team = component.teams().find((item) => item.id === 'team-paie')!;
+    component.openAssign('team', team);
+    const state = component.assignState()!;
+    const proposed = component.assignGroups(state).flatMap((group) => group.employees);
+    expect(proposed.some((employee) => employee.teamId === 'team-paie')).toBeFalse();
+    expect(proposed.length).toBeGreaterThan(0);
+    component.assignEmployeeId.set(proposed[0].id);
+    component.saveAssign();
+    const request = http.expectOne(`${BASE}/teams/team-paie/employees`);
+    expect(request.request.body).toEqual({ employeeId: proposed[0].id });
+    request.flush({});
+    http.expectOne(`${BASE}/org-chart`).flush(chart());
   });
 
   it('crée une équipe dans un département', () => {

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
@@ -117,7 +118,15 @@ function presentCompany<
   T extends { logoStorageKey: string | null; logoMimeType: string | null },
 >(company: T) {
   const { logoStorageKey, logoMimeType, ...rest } = company;
-  return { ...rest, hasLogo: Boolean(logoStorageKey && logoMimeType) };
+  // Le fichier peut manquer (base partagée, autre poste) : pas de logo annoncé dans ce cas.
+  const hasLogo = Boolean(
+    logoStorageKey &&
+    logoMimeType &&
+    existsSync(
+      join(process.cwd(), 'storage', 'company-logos', basename(logoStorageKey)),
+    ),
+  );
+  return { ...rest, hasLogo };
 }
 
 @Injectable()
@@ -441,6 +450,107 @@ export class OrganizationService {
     });
   }
 
+  /**
+   * Rattache un employé actif de la même entreprise à un département (sans équipe)
+   * ou à une équipe (et donc à son département et à sa branche). Les responsabilités
+   * devenues incohérentes lui sont retirées : chef d'une autre équipe, chef de son
+   * ancien département, directeur de son ancienne branche.
+   */
+  async assignEmployee(
+    target: { departmentId: string } | { teamId: string },
+    employeeId: string,
+    actorId?: string,
+  ) {
+    let team: { id: string; name: string } | null = null;
+    let departmentId: string;
+    if ('teamId' in target) {
+      const found = await this.prisma.team.findUnique({
+        where: { id: target.teamId },
+        select: { id: true, name: true, departmentId: true },
+      });
+      if (!found) throw new NotFoundException('Équipe introuvable.');
+      team = { id: found.id, name: found.name };
+      departmentId = found.departmentId;
+    } else {
+      departmentId = target.departmentId;
+    }
+    const department = await this.prisma.department.findUnique({
+      where: { id: departmentId },
+      select: { id: true, name: true, companyId: true, branchId: true },
+    });
+    if (!department) throw new NotFoundException('Département introuvable.');
+    const employee = await this.prisma.employee.findFirst({
+      where: {
+        id: employeeId,
+        companyId: department.companyId,
+        status: 'ACTIVE',
+      },
+      select: {
+        id: true,
+        branchId: true,
+        departmentId: true,
+        teamId: true,
+      },
+    });
+    if (!employee) {
+      throw new BadRequestException(
+        'L’employé doit être un employé actif de cette entreprise.',
+      );
+    }
+    const branchId = department.branchId ?? null;
+    const teamId = team?.id ?? null;
+    if (
+      employee.departmentId === department.id &&
+      (employee.teamId ?? null) === teamId
+    ) {
+      throw new ConflictException(
+        team
+          ? 'Cet employé fait déjà partie de cette équipe.'
+          : 'Cet employé est déjà rattaché directement à ce département.',
+      );
+    }
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.employee.update({
+        where: { id: employee.id },
+        data: { departmentId: department.id, branchId, teamId },
+      });
+      // Il ne dirige plus que son équipe ; rattaché au département sans équipe,
+      // il garde la direction des équipes de ce département.
+      await transaction.team.updateMany({
+        where: {
+          leadEmployeeId: employee.id,
+          ...(teamId
+            ? { id: { not: teamId } }
+            : { departmentId: { not: department.id } }),
+        },
+        data: { leadEmployeeId: null },
+      });
+      if (employee.departmentId !== department.id) {
+        await transaction.department.updateMany({
+          where: { managerEmployeeId: employee.id },
+          data: { managerEmployeeId: null },
+        });
+      }
+      if ((employee.branchId ?? null) !== branchId) {
+        await transaction.branch.updateMany({
+          where: { directorEmployeeId: employee.id },
+          data: { directorEmployeeId: null },
+        });
+      }
+      await transaction.employeeHistory.create({
+        data: {
+          employeeId: employee.id,
+          actorId: actorId ?? null,
+          type: 'PROFILE_UPDATED',
+          description: team
+            ? `Rattaché à l’équipe « ${team.name} » (département « ${department.name} »)`
+            : `Rattaché au département « ${department.name} »`,
+        },
+      });
+    });
+    return { employeeId: employee.id, departmentId: department.id, teamId };
+  }
+
   // ─── Modification ───────────────────────────────────────────────────────────
 
   async updateCompany(id: string, dto: UpdateCompanyDto) {
@@ -756,11 +866,14 @@ export class OrganizationService {
       where: { id },
       select: { logoStorageKey: true, logoMimeType: true },
     });
-    if (!company?.logoStorageKey || !company.logoMimeType) {
+    const path = company?.logoStorageKey
+      ? join(this.logosDirectory, basename(company.logoStorageKey))
+      : null;
+    if (!path || !company?.logoMimeType || !existsSync(path)) {
       throw new NotFoundException('Cette entreprise n’a pas de logo.');
     }
     return {
-      path: join(this.logosDirectory, basename(company.logoStorageKey)),
+      path,
       mimeType: company.logoMimeType,
     };
   }

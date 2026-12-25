@@ -182,6 +182,16 @@ export class OrganizationApiService {
     return this.http.delete(`${this.baseUrl}/departments/${id}`);
   }
 
+  /** Rattache un employé existant de l'entreprise au département (sans équipe). */
+  assignToDepartment(departmentId: string, employeeId: string): Observable<unknown> {
+    return this.http.post(`${this.baseUrl}/departments/${departmentId}/employees`, { employeeId });
+  }
+
+  /** Rattache un employé existant de l'entreprise à l'équipe (et à son département). */
+  assignToTeam(teamId: string, employeeId: string): Observable<unknown> {
+    return this.http.post(`${this.baseUrl}/teams/${teamId}/employees`, { employeeId });
+  }
+
   deleteTeam(id: string): Observable<unknown> {
     return this.http.delete(`${this.baseUrl}/teams/${id}`);
   }

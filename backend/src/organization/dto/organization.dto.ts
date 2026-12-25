@@ -112,6 +112,12 @@ export class CreateTeamDto {
   leadEmployeeId?: string | null;
 }
 
+/** Rattache un employé existant (de la même entreprise) à un département ou à une équipe. */
+export class AssignEmployeeDto {
+  @IsUUID('4')
+  employeeId!: string;
+}
+
 export class UpdateCompanyDto {
   @IsOptional()
   @Transform(trim)
