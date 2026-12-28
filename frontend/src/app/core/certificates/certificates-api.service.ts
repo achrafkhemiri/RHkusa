@@ -1,7 +1,8 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
+import { SKIP_SUCCESS_DIALOG } from '../../shared/success-dialog/success.interceptor';
 
 export interface CertificateTemplate {
   id: string;
@@ -91,7 +92,8 @@ export class CertificatesApiService {
     return this.http.post(
       `${this.baseUrl}/generate`,
       { templateId, employeeId },
-      { responseType: 'blob' },
+      // Le PDF s'affiche directement (aperçu, téléchargement ou impression) : pas de fenêtre « Document généré ».
+      { responseType: 'blob', context: new HttpContext().set(SKIP_SUCCESS_DIALOG, true) },
     );
   }
 

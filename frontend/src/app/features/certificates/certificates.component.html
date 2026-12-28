@@ -153,6 +153,10 @@
             </select>
           </div>
           <div class="generate-actions">
+            <button class="button button-secondary" type="button" [disabled]="generateForm.invalid || generating()" (click)="generatePdf('preview')">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+              Aperçu
+            </button>
             <button class="button button-primary" type="button" [disabled]="generateForm.invalid || generating()" (click)="generatePdf('download')">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v3h14v-3" /></svg>
               {{ generating() ? 'Préparation…' : 'Télécharger le PDF' }}
@@ -259,3 +263,4 @@
     </form>
   </section>
 </dialog>
+<app-pdf-preview-dialog />

@@ -1,4 +1,5 @@
 import { Component, ElementRef, OnInit, ViewChild, inject, signal, computed } from '@angular/core';
+import { PdfPreviewDialogComponent } from '../../shared/pdf-preview/pdf-preview-dialog.component';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { previewCode } from '../../shared/sequential-code';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -59,7 +60,7 @@ const previewValues: Record<string, string> = {
 
 @Component({
   selector: 'app-certificates',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, PdfPreviewDialogComponent],
   templateUrl: './certificates.component.html',
   styleUrl: './certificates.component.scss',
 })
@@ -68,6 +69,7 @@ export class CertificatesComponent implements OnInit {
   private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly employeesApi = inject(EmployeesApiService);
   @ViewChild('templateDialog') private templateDialog?: ElementRef<HTMLDialogElement>;
+  @ViewChild(PdfPreviewDialogComponent) private pdfPreview?: PdfPreviewDialogComponent;
   readonly auth = inject(AuthService);
   /** Gérer les modèles (créer, modifier, supprimer). */
   readonly isManager = () => this.auth.hasPermission('certificate.manage');
@@ -294,7 +296,7 @@ export class CertificatesComponent implements OnInit {
     });
   }
 
-  generatePdf(action: 'download' | 'print'): void {
+  generatePdf(action: 'download' | 'print' | 'preview'): void {
     if (this.generateForm.invalid || this.generating()) {
       this.generateForm.markAllAsTouched();
       return;
@@ -310,6 +312,11 @@ export class CertificatesComponent implements OnInit {
     this.error.set('');
     this.api.generate(templateId, employeeId).subscribe({
       next: (pdf) => {
+        if (action === 'preview') {
+          const template = this.templates().find((item) => item.id === templateId);
+          this.pdfPreview?.open(pdf, 'attestation.pdf', template?.name ?? 'Attestation');
+          return;
+        }
         const url = URL.createObjectURL(pdf);
         if (printWindow) {
           printWindow.location.href = url;
