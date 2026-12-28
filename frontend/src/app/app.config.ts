@@ -9,13 +9,14 @@ import { provideClientHydration, withEventReplay } from '@angular/platform-brows
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { authInterceptor } from './core/auth/auth.interceptor';
 import { successInterceptor } from './shared/success-dialog/success.interceptor';
+import { formErrorInterceptor } from './shared/form-error/form-error.interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideZonelessChangeDetection(),
     provideRouter(routes),
-    provideHttpClient(withInterceptors([successInterceptor, authInterceptor])),
+    provideHttpClient(withInterceptors([successInterceptor, formErrorInterceptor, authInterceptor])),
     provideClientHydration(withEventReplay()),
   ],
 };

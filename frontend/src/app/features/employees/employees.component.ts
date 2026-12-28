@@ -11,6 +11,7 @@ import {
   untracked,
 } from '@angular/core';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
+import { FormErrorService } from '../../shared/form-error/form-error.service';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
@@ -1607,6 +1608,7 @@ export class EmployeesComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly formErrors = inject(FormErrorService);
   readonly auth = inject(AuthService);
   /** Créer, modifier et désactiver les employés. */
   readonly isManager = () => this.auth.hasPermission('employee.manage');
@@ -2304,6 +2306,12 @@ export class EmployeesComponent implements OnInit {
             messages.length === 1
               ? `${messages[0]} : corrigez-le avant de continuer.`
               : 'Plusieurs informations sont déjà utilisées par une autre fiche : corrigez les champs signalés en rouge.',
+          );
+          // Fenêtre d'erreur, puis le premier champ concerné (ex. numéro CIN déjà utilisé).
+          // Après l'affichage, qui marque les champs en rouge.
+          setTimeout(
+            () => this.formErrors.reportInvalid({ title: 'Information déjà utilisée', message: messages[0] }),
+            60,
           );
         },
         // Serveur injoignable : on laisse avancer, la création revérifiera ces valeurs.

@@ -1,0 +1,32 @@
+<dialog
+  #dialog
+  class="form-error-dialog"
+  aria-labelledby="form-error-title"
+  aria-describedby="form-error-message"
+  (close)="onClose()"
+  (click)="onBackdropClick($event)"
+>
+  @if (service.current(); as notice) {
+    <div class="form-error-card" role="alertdialog">
+      <div class="form-error-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7.5v5.5M12 16.5h.01" />
+        </svg>
+      </div>
+
+      <h2 id="form-error-title">{{ notice.title }}</h2>
+      <p id="form-error-message" class="form-error-message">{{ notice.message }}</p>
+
+      @if (notice.fieldLabel) {
+        <p class="form-error-field">
+          Champ concerné : <strong>{{ notice.fieldLabel }}</strong>
+        </p>
+      }
+
+      <button class="form-error-close" type="button" (click)="close()">
+        {{ notice.fieldLabel ? 'Corriger' : 'Fermer' }}
+      </button>
+    </div>
+  }
+</dialog>

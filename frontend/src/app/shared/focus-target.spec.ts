@@ -49,7 +49,8 @@ describe('FocusTargetDirective', () => {
     expect(first.classList).not.toContain(FOCUS_HIGHLIGHT_CLASS);
 
     await wait(400);
-    expect(scroll).toHaveBeenCalledTimes(1);
+    // Seuls les appels sur cet élément (d'autres tests peuvent défiler en parallèle).
+    expect(scroll.calls.all().filter((call) => call.object === second).length).toBe(1);
     expect(TestBed.inject(FocusTargetService).id()).toBeNull();
     expect(TestBed.inject(Router).url).toBe('/page?x=1');
     expect(FOCUS_HIGHLIGHT_MS).toBe(2_000);

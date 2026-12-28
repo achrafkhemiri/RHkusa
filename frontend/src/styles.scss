@@ -538,3 +538,24 @@ tr.focus-highlight > :last-child {
     background-color: color-mix(in srgb, var(--accent) 22%, var(--surface));
   }
 }
+
+/*
+ * Champ à corriger, après la fenêtre d'erreur de validation : cadre rouge et pulsation
+ * pendant 2 s (la classe est retirée par FormErrorService).
+ */
+.field-error-focus {
+  animation: field-error-pulse 1s ease-in-out 2;
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 30%, transparent);
+  outline: none;
+}
+
+@keyframes field-error-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 30%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--danger) 16%, transparent);
+  }
+}

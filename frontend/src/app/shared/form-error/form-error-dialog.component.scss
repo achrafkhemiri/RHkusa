@@ -1,0 +1,112 @@
+.form-error-dialog {
+  background: transparent;
+  border: 0;
+  max-height: calc(100dvh - 2rem);
+  max-width: min(420px, calc(100vw - 2rem));
+  padding: 0;
+  width: 100%;
+}
+
+.form-error-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  display: grid;
+  gap: 0.75rem;
+  justify-items: center;
+  padding: 1.6rem;
+  text-align: center;
+}
+
+.form-error-badge {
+  align-items: center;
+  animation: form-error-shake 0.45s ease-in-out both;
+  background: var(--danger-soft);
+  border-radius: 999px;
+  color: var(--danger-text);
+  display: flex;
+  height: 3.4rem;
+  justify-content: center;
+  width: 3.4rem;
+}
+
+.form-error-badge svg {
+  fill: none;
+  height: 1.8rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.2;
+  width: 1.8rem;
+}
+
+.form-error-card h2 {
+  color: var(--text);
+  font-size: 1.15rem;
+  font-weight: 720;
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+
+.form-error-message {
+  color: var(--text-2);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  margin: -0.35rem 0 0;
+}
+
+.form-error-field {
+  background: var(--danger-soft);
+  border-radius: 10px;
+  color: var(--danger-text);
+  font-size: 0.84rem;
+  margin: 0;
+  padding: 0.45rem 0.8rem;
+}
+
+.form-error-close {
+  background: var(--danger);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 620;
+  min-height: 2.4rem;
+  min-width: 7rem;
+  padding: 0.5rem 1.1rem;
+  transition: transform var(--dur-fast) ease;
+}
+
+.form-error-close:hover {
+  transform: translateY(-1px);
+}
+
+.form-error-close:focus-visible {
+  outline: 2px solid var(--danger);
+  outline-offset: 2px;
+}
+
+@keyframes form-error-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .form-error-badge {
+    animation: none;
+  }
+}
