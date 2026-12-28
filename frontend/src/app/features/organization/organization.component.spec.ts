@@ -96,6 +96,7 @@ describe('OrganizationComponent', () => {
   let http: HttpTestingController;
 
   beforeEach(async () => {
+    localStorage.removeItem('rhkusa.org-chart.collapsed');
     await TestBed.configureTestingModule({
       imports: [OrganizationComponent],
       providers: [
@@ -130,6 +131,30 @@ describe('OrganizationComponent', () => {
     // « Opérations » est dans la branche, « Ressources humaines » directement sous l'entreprise.
     expect(text('.node-department strong')).toEqual(['Opérations', 'Ressources humaines']);
     expect(text('.node-team strong')).toEqual(['Paie']);
+  });
+
+  it('replie chaque niveau indépendamment et garde l’état des enfants', () => {
+    const toggle = (selector: string) => {
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(`${selector} .node-toggle`)!.click();
+      fixture.detectChanges();
+    };
+    // Replier l'équipe Paie : Amel disparaît, le reste reste visible.
+    toggle('.node-team');
+    expect(text('.node-position strong')).toEqual(['Lina Ben Ali', 'Sami Gharbi']);
+    expect(text('.node-team .node-summary')).toEqual(['Replié — 1 employé']);
+
+    // Replier puis rouvrir l'entreprise : l'équipe Paie reste repliée.
+    toggle('.node-company');
+    expect(text('.node-department strong')).toEqual([]);
+    expect(text('.node-company .node-summary')[0]).toContain('2 départements');
+    toggle('.node-company');
+    expect(text('.node-department strong')).toEqual(['Opérations', 'Ressources humaines']);
+    expect(text('.node-position strong')).toEqual(['Lina Ben Ali', 'Sami Gharbi']);
+    expect(component.isCollapsed('team', 'team-paie')).toBeTrue();
+
+    component.expandAll();
+    fixture.detectChanges();
+    expect(text('.node-position strong')).toEqual(['Lina Ben Ali', 'Sami Gharbi', 'Amel Trabelsi']);
   });
 
   it('remplit automatiquement l’organigramme avec les employés de leur fiche', () => {
