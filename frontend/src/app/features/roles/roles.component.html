@@ -195,16 +195,18 @@
 
             @if (!role.isLeadership) {
               <div class="member-scopes" aria-labelledby="member-scope-title">
-                <div class="member-heading">
-                  <div>
-                    <h4 id="member-scope-title">Périmètre par personne</h4>
-                    <p>Pour une personne qui a ce rôle mais un autre périmètre (ex. un RH qui ne voit que son équipe, un autre tout son département). Sans réglage, elle suit le périmètre du rôle.</p>
-                  </div>
+                <button type="button" class="member-heading" [attr.aria-expanded]="membersOpen()" aria-controls="member-scope-body" (click)="membersOpen.set(!membersOpen())">
+                  <svg class="member-caret" [class.is-open]="membersOpen()" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                  <span class="member-title">
+                    <strong id="member-scope-title">Périmètre par personne</strong>
+                    <small>Une personne de ce rôle peut avoir son propre périmètre ; sans réglage, elle suit celui du rôle.</small>
+                  </span>
                   @if (members(); as list) {
-                    <span class="member-count">{{ memberExceptions().length }} exception{{ memberExceptions().length === 1 ? '' : 's' }} · {{ list.length }} personne{{ list.length === 1 ? '' : 's' }}</span>
+                    <span class="member-count" [class.has-exceptions]="memberExceptions().length > 0">{{ memberExceptions().length }} exception{{ memberExceptions().length === 1 ? '' : 's' }} · {{ list.length }} personne{{ list.length === 1 ? '' : 's' }}</span>
                   }
-                </div>
-                @if (membersError()) {
+                </button>
+                @if (!membersOpen()) {
+                } @else if (membersError()) {
                   <p class="member-empty">{{ membersError() }}</p>
                 } @else if (members() === null) {
                   <p class="member-empty">Chargement des personnes…</p>
@@ -214,7 +216,7 @@
                   @if (permissionMode() === 'edit' && members()!.length > 6) {
                     <input class="member-search" type="search" [value]="memberSearch()" (input)="onMemberSearch($event)" placeholder="Rechercher une personne" aria-label="Rechercher une personne de ce rôle" />
                   }
-                  <ul class="member-list">
+                  <ul class="member-list" id="member-scope-body">
                     @for (member of shownMembers(); track member.userId) {
                       <li [class.has-own]="!!member.dataScope">
                         <div class="member-name">

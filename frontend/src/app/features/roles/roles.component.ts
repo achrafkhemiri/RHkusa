@@ -69,6 +69,8 @@ export class RolesComponent implements OnInit {
   readonly members = signal<RoleMember[] | null>(null);
   readonly membersError = signal('');
   readonly memberSearch = signal('');
+  /** « Périmètre par personne » : repliée à chaque ouverture de la fenêtre. */
+  readonly membersOpen = signal(false);
   /** Personne dont le périmètre est en cours d'enregistrement. */
   readonly savingMember = signal('');
   readonly memberExceptions = computed(() => (this.members() ?? []).filter((member) => !!member.dataScope));
@@ -217,6 +219,7 @@ export class RolesComponent implements OnInit {
     this.members.set(null);
     this.membersError.set('');
     this.memberSearch.set('');
+    this.membersOpen.set(false);
     if (this.selectedRole()?.isLeadership) return;
     this.api.listRoleMembers(roleId).subscribe({
       next: (members) => {

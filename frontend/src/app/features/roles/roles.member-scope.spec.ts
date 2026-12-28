@@ -62,7 +62,8 @@ describe('RolesComponent — périmètre par personne', () => {
     http.expectOne(`${API_URL}/roles/r1/members`).flush(members);
   });
 
-  it('charge les personnes du rôle et compte les exceptions', () => {
+  it('charge les personnes du rôle et compte les exceptions, partie repliée au départ', () => {
+    expect(component.membersOpen()).toBeFalse();
     expect(component.members()?.length).toBe(2);
     expect(component.memberExceptions().map((member) => member.name)).toEqual(['Bea Demo']);
   });

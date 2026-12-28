@@ -368,9 +368,14 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .scope-current { align-items: center; color: var(--text-3); display: flex; flex-wrap: wrap; font-size: .8rem; gap: .5rem; margin: 0; }
 @media (max-width: 720px) { .scope-options { grid-template-columns: 1fr; } }
 .member-scopes { border-top: 1px solid var(--accent-line); display: grid; gap: .6rem; padding-top: .8rem; }
-.member-heading { align-items: flex-start; display: flex; gap: .75rem; justify-content: space-between; }
-.member-heading h4 { color: var(--text); font-size: .86rem; font-weight: 720; margin: 0 0 .2rem; }
-.member-heading p { color: var(--text-3); font-size: .75rem; line-height: 1.45; margin: 0; }
+.member-heading { align-items: center; background: none; border: 0; border-radius: .6rem; color: inherit; cursor: pointer; display: flex; font: inherit; gap: .6rem; margin: -.3rem -.4rem; padding: .3rem .4rem; text-align: left; width: calc(100% + .8rem); }
+.member-heading:hover { background: var(--surface); }
+.member-caret { fill: none; flex: none; height: 1rem; stroke: var(--text-3); stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.2; transition: transform 160ms ease; width: 1rem; }
+.member-caret.is-open { transform: rotate(90deg); }
+.member-title { display: grid; flex: 1; gap: .15rem; min-width: 0; }
+.member-title strong { color: var(--text); font-size: .86rem; font-weight: 720; }
+.member-title small { color: var(--text-3); font-size: .74rem; line-height: 1.4; }
+.member-count.has-exceptions { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
 .member-count { background: var(--surface); border: 1px solid var(--accent-line); border-radius: 999px; color: var(--text-2); flex: none; font-size: .7rem; font-weight: 680; padding: .2rem .6rem; white-space: nowrap; }
 .member-search { background: var(--surface); border: 1px solid var(--accent-line); border-radius: .6rem; color: var(--text); font: inherit; font-size: .8rem; padding: .45rem .7rem; }
 .member-list { display: grid; gap: .35rem; list-style: none; margin: 0; max-height: 15rem; overflow-y: auto; padding: 0; }
