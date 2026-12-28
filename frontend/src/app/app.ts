@@ -6,6 +6,7 @@ import { AuthService } from './core/auth/auth.service';
 import { ThemeService } from './core/theme/theme.service';
 import { NotificationCenterComponent } from './features/notifications/notification-center.component';
 import { ConfirmDialogComponent } from './shared/confirm-dialog/confirm-dialog.component';
+import { SuccessDialogComponent } from './shared/success-dialog/success-dialog.component';
 
 const SIDEBAR_KEY = 'rh.sidebarCollapsed';
 
@@ -125,7 +126,7 @@ const NAVIGATION: NavGroup[] = [
 
 @Component({
   selector: 'app-root',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet, NotificationCenterComponent, ConfirmDialogComponent],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet, NotificationCenterComponent, ConfirmDialogComponent, SuccessDialogComponent],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
