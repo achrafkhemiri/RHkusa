@@ -33,8 +33,11 @@ export class WorkflowsController {
 
   /** Rôles proposés comme étapes (Rôles et permissions). */
   @Get('roles')
-  roles() {
-    return this.workflows.availableSteps();
+  roles(
+    @Query('companyId', new ParseUUIDPipe({ optional: true }))
+    companyId?: string,
+  ) {
+    return this.workflows.availableSteps(companyId ?? null);
   }
 
   @Put()

@@ -10,6 +10,7 @@ import {
   WorkflowGroup,
   WorkflowRequestType,
   WorkflowStepKind,
+  AvailableWorkflowStep,
 } from '../../../core/configuration/configuration-api.service';
 import { apiErrorMessage } from '../../../core/http-error';
 import { LeavesApiService } from '../../../core/leaves/leaves-api.service';
@@ -133,6 +134,9 @@ const KIND_ORDER: WorkflowStepKind[] = ['LEADER', 'ROLE', 'ADMIN'];
       font: inherit; font-size: 0.85rem; max-width: 28rem; min-height: 2.4rem; padding: 0.4rem 0.6rem;
     }
     .add-step small { color: var(--text-4); flex-basis: 100%; font-size: 0.74rem; }
+    .add-step .role-hint { align-items: center; color: var(--text-3); display: flex; gap: 0.35rem; }
+    .add-step .role-hint svg { fill: none; flex: none; height: 0.9rem; stroke: currentColor; stroke-width: 2; width: 0.9rem; }
+    .step-warning { background: #fef3c7; border-radius: 999px; color: #92400e; font-size: 0.7rem; font-weight: 650; margin-left: 0.4rem; padding: 0.1rem 0.5rem; white-space: nowrap; }
 
     .wf-foot { align-items: center; background: var(--surface-2); border-top: 1px solid var(--accent-line); display: flex; gap: 0.6rem; padding: 0.85rem 1.4rem; }
     .wf-foot .label { color: var(--text-3); flex: 1; font-size: 0.8rem; }
@@ -355,7 +359,7 @@ const KIND_ORDER: WorkflowStepKind[] = ['LEADER', 'ROLE', 'ADMIN'];
               <svg viewBox="0 0 24 24"><path [attr.d]="meta(code, chain).icon" /></svg>
             </span>
             <span class="step-text">
-              <strong>{{ stepName(code, chain) }}</strong>
+              <strong>{{ stepName(code, chain) }}@if (stepProblem(code, chain); as problem) { <span class="step-warning" [title]="problem">⚠ {{ problem }}</span> }</strong>
               <small>{{ meta(code, chain).description }}</small>
             </span>
             <span class="step-actions">
@@ -377,7 +381,7 @@ const KIND_ORDER: WorkflowStepKind[] = ['LEADER', 'ROLE', 'ADMIN'];
       <div class="add-step">
         <label [attr.for]="'add-step-' + key(chain)">Ajouter une étape</label>
         <select [id]="'add-step-' + key(chain)" (change)="addStep(chain, $any($event.target))" [disabled]="addableGroups(chain).length === 0">
-          <option value="">{{ addableGroups(chain).length ? 'Choisir un rôle…' : 'Tous les rôles sont déjà dans le circuit' }}</option>
+          <option value="">{{ addableGroups(chain).length ? 'Choisir un rôle…' : 'Aucun autre rôle disponible' }}</option>
           @for (group of addableGroups(chain); track group.kind) {
             <optgroup [label]="group.label">
               @for (role of group.roles; track role.code) {
@@ -386,7 +390,7 @@ const KIND_ORDER: WorkflowStepKind[] = ['LEADER', 'ROLE', 'ADMIN'];
             </optgroup>
           }
         </select>
-        <small>Les rôles proposés sont ceux de « Rôles et permissions » : un rôle créé là-bas apparaît ici.</small>
+        <small class="role-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>Si vous ne trouvez pas un rôle, cela signifie qu’il ne dispose pas des permissions nécessaires pour gérer cette étape.</small>
       </div>
     </ng-template>
   `,
@@ -400,7 +404,7 @@ export class WorkflowsComponent implements OnInit {
   readonly tabs = TABS;
   readonly groups = signal<WorkflowGroup[]>([]);
   /** Rôles proposés comme étapes (Rôles et permissions). */
-  readonly roleOptions = signal<WorkflowChainStep[]>([]);
+  readonly roleOptions = signal<AvailableWorkflowStep[]>([]);
   /** Étape en cours de glissement, et place visée. */
   readonly dragging = signal<{ key: string; index: number } | null>(null);
   readonly dropIndex = signal<number | null>(null);
@@ -444,7 +448,7 @@ export class WorkflowsComponent implements OnInit {
     this.loading.set(true);
     forkJoin({
       groups: this.api.listWorkflows(this.scope() || null),
-      roles: this.api.listWorkflowRoles(),
+      roles: this.api.listWorkflowRoles(this.scope() || null),
       types: this.leavesApi.listTypes(),
       certificateTypes: this.certificatesApi.requestTypes(),
       companies: this.api.listCompanies(),
@@ -495,6 +499,15 @@ export class WorkflowsComponent implements OnInit {
     );
   }
 
+  /** Étape déjà dans le circuit mais qui ne peut plus être traitée (permission retirée, rôle absent). */
+  stepProblem(code: string, chain: WorkflowChain): string {
+    const role = this.roleOptions().find((item) => item.code === code);
+    if (!role) return '';
+    if (!role.present) return this.scope() ? 'Absent de l’entreprise' : 'Aucun titulaire';
+    if (!role.eligibleFor.includes(chain.requestType)) return 'Sans permission de traitement';
+    return '';
+  }
+
   stepName(code: string, chain: WorkflowChain): string {
     return this.stepInfo(code, chain).name;
   }
@@ -509,7 +522,10 @@ export class WorkflowsComponent implements OnInit {
     return KIND_ORDER.map((kind) => ({
       kind,
       label: KIND_META[kind].group,
-      roles: this.roleOptions().filter((role) => role.kind === kind && !used.has(role.code)),
+      // Seuls les rôles qui peuvent traiter ce type de demande et existent dans l'entreprise.
+      roles: this.roleOptions().filter(
+        (role) => role.kind === kind && !used.has(role.code) && role.eligibleFor.includes(chain.requestType),
+      ),
     })).filter((group) => group.roles.length > 0);
   }
 

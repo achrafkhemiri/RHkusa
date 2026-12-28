@@ -215,6 +215,13 @@ export interface WorkflowChainStep {
   kind: WorkflowStepKind;
 }
 
+/** Rôle proposable comme étape : types de demande qu'il peut traiter dans l'entreprise. */
+export interface AvailableWorkflowStep extends WorkflowChainStep {
+  eligibleFor: WorkflowRequestType[];
+  /** Le rôle existe dans l'entreprise (ou l'organisation, en vue générale). */
+  present: boolean;
+}
+
 export interface WorkflowChain {
   requestType: WorkflowRequestType;
   subTypeCode: string | null;
@@ -321,8 +328,10 @@ export class ConfigurationApiService {
   }
 
   /** Rôles proposés comme étapes (ceux de « Rôles et permissions »). */
-  listWorkflowRoles(): Observable<WorkflowChainStep[]> {
-    return this.http.get<WorkflowChainStep[]>(`${this.baseUrl}/workflows/roles`);
+  listWorkflowRoles(companyId?: string | null): Observable<AvailableWorkflowStep[]> {
+    return this.http.get<AvailableWorkflowStep[]>(`${this.baseUrl}/workflows/roles`, {
+      params: companyId ? { companyId } : {},
+    });
   }
 
   saveWorkflow(payload: WorkflowPayload): Observable<WorkflowChain> {

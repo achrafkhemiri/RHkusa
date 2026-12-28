@@ -107,3 +107,90 @@ describe('WorkflowsService — circuits par entreprise', () => {
     expect(certificate.global.companyId).toBe(COMPANY);
   });
 });
+
+describe('WorkflowsService — rôles proposés comme étapes', () => {
+  const COMPANY = '1b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a01';
+  const perms = (...codes: string[]) =>
+    codes.map((code) => ({ permission: { code } }));
+  const prisma = {
+    role: {
+      findMany: jest.fn(() =>
+        Promise.resolve([
+          {
+            code: 'ADMIN',
+            name: 'Super admin',
+            permissions: perms(
+              'leave.manage',
+              'certificate.manage',
+              'training.manage',
+            ),
+          },
+          {
+            code: 'HR_MANAGER',
+            name: 'Responsable RH',
+            permissions: perms('leave.manage', 'certificate.manage'),
+          },
+          {
+            code: 'DEVELOPER',
+            name: 'Développeur',
+            permissions: perms('leave.read'),
+          },
+          {
+            code: 'TEAM_LEAD',
+            name: 'Chef d’équipe',
+            permissions: perms('leave.manage'),
+          },
+          {
+            code: 'DEPARTMENT_HEAD',
+            name: 'Chef de département',
+            permissions: perms('leave.manage'),
+          },
+        ]),
+      ),
+    },
+    branch: { count: jest.fn(() => Promise.resolve(0)) },
+    department: { count: jest.fn(() => Promise.resolve(0)) },
+    team: { count: jest.fn(() => Promise.resolve(1)) },
+    userRole: {
+      findMany: jest.fn(() =>
+        Promise.resolve([
+          { role: { code: 'ADMIN' }, user: { employee: null } },
+          {
+            role: { code: 'HR_MANAGER' },
+            user: { employee: { companyId: COMPANY, status: 'ACTIVE' } },
+          },
+          {
+            role: { code: 'DEVELOPER' },
+            user: { employee: { companyId: COMPANY, status: 'ACTIVE' } },
+          },
+        ]),
+      ),
+    },
+  };
+  const service = new WorkflowsService(
+    prisma as unknown as PrismaService,
+    {} as NotificationsService,
+  );
+
+  it('ne garde que les rôles avec la permission de traitement et présents dans l’entreprise', async () => {
+    const steps = await service.availableSteps(COMPANY);
+    const eligible = (type: WorkflowRequestType) =>
+      steps
+        .filter((s) => s.eligibleFor.includes(type))
+        .map((s) => s.code)
+        .sort();
+    // Développeur : pas de leave.manage ; Chef de département : aucun dans l'entreprise.
+    expect(eligible(WorkflowRequestType.LEAVE)).toEqual([
+      'ADMIN',
+      'HR_MANAGER',
+      'TEAM_LEAD',
+    ]);
+    expect(eligible(WorkflowRequestType.TRAINING)).toEqual(['ADMIN']);
+    expect(steps.find((s) => s.code === 'DEPARTMENT_HEAD')?.present).toBe(
+      false,
+    );
+    expect(prisma.department.count).toHaveBeenCalledWith({
+      where: { companyId: COMPANY, managerEmployeeId: { not: null } },
+    });
+  });
+});

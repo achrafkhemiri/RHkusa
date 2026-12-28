@@ -43,6 +43,22 @@ export interface WorkflowChainStep {
   kind: WorkflowStepKind;
 }
 
+/** Rôle proposable comme étape, avec les types de demande qu'il peut traiter. */
+export interface AvailableWorkflowStep extends WorkflowChainStep {
+  /** Types de demande pour lesquels le rôle a la permission de traitement et existe dans l'entreprise. */
+  eligibleFor: WorkflowRequestType[];
+  /** Le rôle existe-t-il dans l'entreprise (ou l'organisation, en vue générale) ? */
+  present: boolean;
+}
+
+/** Permission nécessaire pour gérer et valider une étape, par type de demande. */
+export const WORKFLOW_MANAGE_PERMISSIONS: Record<WorkflowRequestType, string> =
+  {
+    LEAVE: 'leave.manage',
+    CERTIFICATE: 'certificate.manage',
+    TRAINING: 'training.manage',
+  };
+
 export interface WorkflowChain {
   requestType: WorkflowRequestType;
   subTypeCode: string | null;
@@ -167,11 +183,21 @@ export class WorkflowsService {
    * Rôles proposés comme étapes (Rôles et permissions) : les rôles de responsabilité
    * (responsable du demandeur), les autres rôles (comptes qui ont ce rôle), puis l'administrateur.
    */
-  async availableSteps(): Promise<WorkflowChainStep[]> {
+  async availableSteps(
+    companyId: string | null = null,
+  ): Promise<AvailableWorkflowStep[]> {
     const roles = await this.prisma.role.findMany({
-      select: { code: true, name: true },
+      select: {
+        code: true,
+        name: true,
+        permissions: { select: { permission: { select: { code: true } } } },
+      },
       orderBy: { name: 'asc' },
     });
+    const present = await this.presentRoleCodes(
+      roles.map((role) => role.code),
+      companyId,
+    );
     const rank = (step: WorkflowChainStep) =>
       step.kind === 'LEADER'
         ? LEADERSHIP_ROLE_CODES.indexOf(step.code)
@@ -179,8 +205,76 @@ export class WorkflowsService {
           ? 10
           : 20;
     return roles
-      .map((role) => this.describe(stepFromCode(role.code), role.name))
+      .map((role) => {
+        const held = new Set(
+          role.permissions.map((item) => item.permission.code),
+        );
+        const exists = present.has(role.code);
+        const eligibleFor = exists
+          ? (
+              Object.keys(WORKFLOW_MANAGE_PERMISSIONS) as WorkflowRequestType[]
+            ).filter((type) => held.has(WORKFLOW_MANAGE_PERMISSIONS[type]))
+          : [];
+        return {
+          ...this.describe(stepFromCode(role.code), role.name),
+          eligibleFor,
+          present: exists,
+        };
+      })
       .sort((a, b) => rank(a) - rank(b));
+  }
+
+  /**
+   * Rôles présents dans l'entreprise (toute l'organisation si companyId est null) :
+   * - rôle de responsabilité : au moins une unité de l'entreprise a ce responsable désigné
+   *   (directeur de branche, chef de département, chef d'équipe) ;
+   * - autre rôle : au moins un compte actif l'a, employé de l'entreprise ou compte
+   *   sans fiche employé (compte de l'organisation, ex. administrateur, RH).
+   */
+  private async presentRoleCodes(
+    codes: string[],
+    companyId: string | null,
+  ): Promise<Set<string>> {
+    const company = companyId ? { companyId } : {};
+    const [branches, departments, teams, links] = await Promise.all([
+      this.prisma.branch.count({
+        where: { ...company, directorEmployeeId: { not: null } },
+      }),
+      this.prisma.department.count({
+        where: { ...company, managerEmployeeId: { not: null } },
+      }),
+      this.prisma.team.count({
+        where: {
+          leadEmployeeId: { not: null },
+          ...(companyId ? { department: { is: { companyId } } } : {}),
+        },
+      }),
+      this.prisma.userRole.findMany({
+        where: {
+          role: { is: { code: { in: codes } } },
+          user: { is: { status: 'ACTIVE' } },
+        },
+        select: {
+          role: { select: { code: true } },
+          user: {
+            select: { employee: { select: { companyId: true, status: true } } },
+          },
+        },
+      }),
+    ]);
+    const found = new Set<string>();
+    if (branches > 0) found.add('BRANCH_DIRECTOR');
+    if (departments > 0) found.add('DEPARTMENT_HEAD');
+    if (teams > 0) found.add('TEAM_LEAD');
+    for (const link of links) {
+      const employee = link.user.employee;
+      const inCompany = !employee
+        ? true
+        : employee.status === 'ACTIVE' &&
+          (!companyId || employee.companyId === companyId);
+      if (inCompany) found.add(link.role.code);
+    }
+    return found;
   }
 
   /**
