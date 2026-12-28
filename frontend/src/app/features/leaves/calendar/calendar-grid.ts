@@ -4,6 +4,7 @@ import {
   PlanningLeave,
   PlanningMonth,
   ReviewDay,
+  SpecificScheduleDay,
 } from '../../../core/leaves/leave-planning-api.service';
 
 /** Nature d'une pastille dans une case : sa couleur vient de là (voir la légende). */
@@ -42,6 +43,28 @@ export interface CalendarCell {
   alert: CalendarAlert;
   alertLabel: string;
   items: CalendarItem[];
+  /** Employés à horaire spécifique au repos (l'entreprise travaille) ou au travail (jour de repos). */
+  specific: SpecificScheduleDay | null;
+}
+
+/** Infobulle de l'indication « horaire spécifique » d'une case. */
+export function specificTitle(day: SpecificScheduleDay): string {
+  const list = (people: SpecificScheduleDay['resting']) =>
+    people.map((person) => `${person.name} (${person.schedule})`).join(', ');
+  return [
+    day.resting.length ? `Au repos (horaire spécifique) : ${list(day.resting)}` : '',
+    day.working.length ? `Au travail (horaire spécifique) : ${list(day.working)}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** Texte court de l'indication : « 1 repos », « 2 au travail », « 1 repos · 2 trav. ». */
+export function specificShort(day: SpecificScheduleDay): string {
+  const resting = day.resting.length;
+  const working = day.working.length;
+  if (resting && working) return `${resting} repos · ${working} trav.`;
+  return resting ? `${resting} repos` : `${working} au travail`;
 }
 
 export interface BuildOptions {
@@ -79,6 +102,7 @@ export function buildMonth(data: PlanningMonth, options: BuildOptions = {}): Cal
   const holidays = new Map(data.holidays.map((holiday) => [holiday.date, holiday.name]));
   const analysis = new Map((options.days ?? []).map((item) => [item.date, item]));
   const daysOff = data.daysOff ? new Map(data.daysOff.map((item) => [item.date, item])) : null;
+  const specificDays = new Map((data.specificDays ?? []).map((item) => [item.date, item]));
   const focusLeave = options.focusId ? data.leaves.find((leave) => leave.id === options.focusId) : undefined;
   const empty = (): CalendarCell => ({
     date: null,
@@ -92,6 +116,7 @@ export function buildMonth(data: PlanningMonth, options: BuildOptions = {}): Cal
     alert: 'none',
     alertLabel: '',
     items: [],
+    specific: null,
   });
 
   const cells: CalendarCell[] = Array.from({ length: firstWeekday }, empty);
@@ -117,6 +142,7 @@ export function buildMonth(data: PlanningMonth, options: BuildOptions = {}): Cal
       inFocus,
       ...alertOf(review),
       items: [],
+      specific: specificDays.get(iso) ?? null,
     };
     cell.items = itemsFor(iso, data, options, cell.holiday);
     cells.push(cell);

@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
+import { EventAudiences } from '../leaves/leave-planning-api.service';
 
 export type ReferenceKind =
   | 'degreeLevels'
@@ -187,6 +188,10 @@ export interface WorkSchedulePayload extends Session {
   /** Entreprise concernée ; null = horaire général (toutes les entreprises). */
   companyId?: string | null;
   isStandard: boolean;
+  /** Horaire spécifique : permanent, pour les employés choisis (employeeIds). */
+  isSpecific?: boolean;
+  /** Employés de l'horaire spécifique (un employé n'en a qu'un). */
+  employeeIds?: string[];
   startDate?: string | null;
   endDate?: string | null;
   workingDays: WeekDay[];
@@ -197,6 +202,13 @@ export interface WorkSchedulePayload extends Session {
 
 export interface WorkSchedule extends WorkSchedulePayload {
   id: string;
+  /** Employés de l'horaire spécifique. */
+  employees?: { id: string; employeeNumber: string; name: string }[];
+}
+
+/** Organisation pour affecter un horaire spécifique (employés avec leur horaire spécifique actuel). */
+export interface SchedulePeople extends EventAudiences {
+  employees: (EventAudiences['employees'][number] & { workScheduleId?: string | null })[];
 }
 
 // ─── Workflows de validation ───────────────────────────────────────────────
@@ -292,6 +304,10 @@ export class ConfigurationApiService {
 
   deleteHoliday(id: string): Observable<unknown> {
     return this.http.delete(`${this.baseUrl}/holidays/${id}`);
+  }
+
+  listSchedulePeople(): Observable<SchedulePeople> {
+    return this.http.get<SchedulePeople>(`${this.baseUrl}/work-schedules/people`);
   }
 
   listCompanies(): Observable<{ id: string; name: string }[]> {

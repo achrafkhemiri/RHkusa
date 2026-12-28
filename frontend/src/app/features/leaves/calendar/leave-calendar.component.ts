@@ -1,6 +1,14 @@
 import { Component, computed, ElementRef, input, output, signal, viewChild } from '@angular/core';
 import { CALENDAR_EVENT_LABELS, CalendarEvent, PlanningMonth } from '../../../core/leaves/leave-planning-api.service';
-import { BuildOptions, buildMonth, CalendarCell, CalendarItem, monthLabel } from './calendar-grid';
+import {
+  BuildOptions,
+  buildMonth,
+  CalendarCell,
+  CalendarItem,
+  monthLabel,
+  specificShort,
+  specificTitle,
+} from './calendar-grid';
 
 /**
  * Calendrier mensuel des congés : congés validés et souhaités, demande examinée, alertes
@@ -36,6 +44,10 @@ export class LeaveCalendarComponent {
   });
   /** Légende : repos partiels (une partie des entreprises) présents ce mois-ci. */
   readonly hasPartialDaysOff = computed(() => this.cells().some((cell) => cell.dayOff === 'partial'));
+  /** Légende : employés à horaire spécifique ce mois-ci. */
+  readonly hasSpecific = computed(() => this.cells().some((cell) => !!cell.specific));
+  readonly specificShort = specificShort;
+  readonly specificTitle = specificTitle;
   readonly label = computed(() => {
     const data = this.data();
     return data ? monthLabel(data.year, data.month) : '';

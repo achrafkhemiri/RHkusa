@@ -31,6 +31,12 @@
     @if (hasPartialDaysOff()) {
       <li><span class="swatch swatch-day-off-partial"></span>Repos d'une partie des entreprises</li>
     }
+    @if (hasSpecific()) {
+      <li>
+        <span class="specific-tag legend-tag" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l2.5 2" /></svg></span>
+        Horaire spécifique (cliquez pour le détail)
+      </li>
+    }
   </ul>
 
   <div class="cal-scroll">
@@ -43,6 +49,12 @@
           @if (cell.day !== null) {
             <div class="cell-top">
               <span class="num">{{ cell.day }}</span>
+              @if (cell.specific; as specific) {
+                <button type="button" class="specific-tag" [title]="specificTitle(specific)" (click)="openDay(cell, $event)" [attr.aria-label]="'Horaires spécifiques : ' + specificShort(specific) + ' — voir le détail'">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l2.5 2" /></svg>
+                  <span>{{ specificShort(specific) }}</span>
+                </button>
+              }
               @if (cell.dayOff && cell.alert === 'none') {
                 <span class="day-off-tag">{{ cell.dayOff === 'full' ? 'Repos' : 'Repos partiel' }}</span>
               }
@@ -90,6 +102,27 @@
         <div [class]="'day-alert day-alert-' + cell.alert" role="status">
           <strong>{{ alertText(cell) }}</strong> · {{ cell.alertLabel }}
         </div>
+      }
+      @if (cell.specific; as specific) {
+        <section class="day-specific" aria-label="Horaires spécifiques">
+          <h3>Horaires spécifiques</h3>
+          @if (specific.resting.length) {
+            <p class="specific-group">Au repos ce jour, alors que leur entreprise travaille</p>
+            <ul class="specific-people">
+              @for (person of specific.resting; track person.id) {
+                <li><strong>{{ person.name }}</strong><span>{{ person.schedule }}{{ person.team ? ' · ' + person.team : '' }}</span></li>
+              }
+            </ul>
+          }
+          @if (specific.working.length) {
+            <p class="specific-group">Au travail ce jour, jour de repos de leur entreprise</p>
+            <ul class="specific-people">
+              @for (person of specific.working; track person.id) {
+                <li><strong>{{ person.name }}</strong><span>{{ person.schedule }}{{ person.team ? ' · ' + person.team : '' }}</span></li>
+              }
+            </ul>
+          }
+        </section>
       }
       <ul class="day-list">
         @for (item of cell.items; track $index) {

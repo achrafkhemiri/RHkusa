@@ -58,6 +58,7 @@ const leaveSelect = {
       firstName: true,
       lastName: true,
       companyId: true,
+      workScheduleId: true,
       team: { select: { name: true } },
     },
   },
@@ -88,6 +89,8 @@ function parseDay(value: string): Date {
 interface Viewer {
   id: string;
   companyId?: string | null;
+  /** Horaire spécifique de l'employé : ses jours de repos sont hachurés. */
+  workScheduleId?: string | null;
   branchId: string | null;
   departmentId: string | null;
   teamId: string | null;
@@ -186,6 +189,7 @@ export class LeavePlanningService {
         companies.map((item) => item.companyId ?? null),
         undefined,
         await this.eventFilter(scope, user.id),
+        employees ?? {},
       );
     }
     const employee = await this.prisma.employee.findUnique({
@@ -193,6 +197,7 @@ export class LeavePlanningService {
       select: {
         id: true,
         companyId: true,
+        workScheduleId: true,
         teamId: true,
         departmentId: true,
         branchId: true,
@@ -234,6 +239,7 @@ export class LeavePlanningService {
         teamId: employee.teamId,
         departmentId,
         branchId,
+        workScheduleId: employee.workScheduleId ?? null,
         companyId:
           employee.companyId ??
           department?.companyId ??
@@ -638,6 +644,8 @@ export class LeavePlanningService {
     viewer?: Viewer | false,
     /** RH à périmètre limité : événements de tout le personnel ou de ses unités seulement. */
     eventFilter?: EventFilter,
+    /** Calendrier du responsable : employés (de son périmètre) dont l'horaire spécifique est indiqué. */
+    specificEmployees?: Prisma.EmployeeWhereInput,
   ) {
     const [leaves, events, projects, holidays, schedules] = await Promise.all([
       this.prisma.leaveRequest.findMany({
@@ -690,6 +698,7 @@ export class LeavePlanningService {
           id: true,
           companyId: true,
           isStandard: true,
+          isSpecific: true,
           startDate: true,
           endDate: true,
           workingDays: true,
@@ -724,6 +733,7 @@ export class LeavePlanningService {
           leave.startDate,
           leave.endDate,
           leave.employee.companyId ?? null,
+          leave.employee.workScheduleId,
         ),
       })),
       events: await this.withAudienceLabels(
@@ -739,8 +749,63 @@ export class LeavePlanningService {
       ),
       projects,
       holidays: this.holidaysIn(range, await this.withCompanyNames(holidays)),
-      daysOff: calendar.daysOff(await this.companyNames(companyIds)),
+      // Calendrier personnel : les jours de repos de son horaire spécifique, s'il en a un.
+      daysOff: calendar.daysOff(
+        (await this.companyNames(companyIds)).map((company) => ({
+          ...company,
+          workScheduleId: viewer ? viewer.workScheduleId : null,
+        })),
+      ),
+      specificDays: specificEmployees
+        ? calendar.specificDays(
+            await this.specificPeople(
+              specificEmployees,
+              schedules.filter((schedule) => schedule.isSpecific),
+            ),
+          )
+        : [],
     };
+  }
+
+  /** Employés actifs du périmètre affectés à un horaire spécifique actif. */
+  private async specificPeople(
+    where: Prisma.EmployeeWhereInput,
+    specific: { id: string }[],
+  ) {
+    if (!specific.length) return [];
+    const [employees, names] = await Promise.all([
+      this.prisma.employee.findMany({
+        where: {
+          AND: [
+            where,
+            { status: EmployeeStatus.ACTIVE },
+            { workScheduleId: { in: specific.map((item) => item.id) } },
+          ],
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          companyId: true,
+          workScheduleId: true,
+          team: { select: { name: true } },
+        },
+        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+      }),
+      this.prisma.workSchedule.findMany({
+        where: { id: { in: specific.map((item) => item.id) } },
+        select: { id: true, name: true },
+      }),
+    ]);
+    const scheduleName = new Map(names.map((item) => [item.id, item.name]));
+    return employees.map((employee) => ({
+      id: employee.id,
+      name: fullName(employee),
+      team: employee.team?.name ?? null,
+      companyId: employee.companyId ?? null,
+      workScheduleId: employee.workScheduleId as string,
+      schedule: scheduleName.get(employee.workScheduleId as string) ?? '',
+    }));
   }
 
   /** Entreprises (avec leur nom) dont les jours de repos sont affichés. */

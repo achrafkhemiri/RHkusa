@@ -322,6 +322,8 @@ model Employee {
   branchId            String?
   departmentId        String?
   teamId              String?
+  // Horaire spécifique de l'employé (WorkSchedule.isSpecific) ; vide = horaire de son entreprise
+  workScheduleId      String?
   user                User?                   @relation(fields: [userId], references: [id])
   degreeLevel         DegreeLevel?            @relation(fields: [degreeLevelId], references: [id])
   degreeName          DegreeName?             @relation(fields: [degreeNameId], references: [id])
@@ -1366,6 +1368,10 @@ model WorkSchedule {
   isActive           Boolean                   @default(true)
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
+
+  // Horaire spécifique : permanent, pour les employés qui y sont affectés (Employee.workScheduleId),
+  // à la place de l'horaire de leur entreprise
+  isSpecific Boolean @default(false)
 
   @@index([isActive, isStandard])
   @@index([companyId])

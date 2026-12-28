@@ -4,7 +4,7 @@ import {
   DEFAULT_WORKING_DAYS,
   isHoliday,
   scheduleForDate,
-  schedulesForCompany,
+  schedulesForEmployee,
   WEEK_DAYS,
 } from '../configuration/working-calendar';
 
@@ -30,6 +30,25 @@ interface CompanyDays {
 }
 
 const iso = (date: Date) => date.toISOString().slice(0, 10);
+
+/** Employé à horaire spécifique, dans le calendrier du responsable. */
+export interface SpecificPerson {
+  id: string;
+  name: string;
+  team: string | null;
+  /** Nom de son horaire spécifique. */
+  schedule: string;
+}
+
+/**
+ * Jour où l'horaire spécifique d'employés diffère de celui de leur entreprise : au repos
+ * alors qu'elle travaille, ou au travail un jour de repos de l'entreprise.
+ */
+export interface SpecificScheduleDay {
+  date: string;
+  resting: SpecificPerson[];
+  working: SpecificPerson[];
+}
 
 /**
  * Calendrier de travail d'un mois, par entreprise (chacune a ses horaires et ses jours
@@ -59,10 +78,16 @@ export class MonthWorkCalendar {
    * Jours du congé (dans le mois) qui ne sont pas décomptés de son solde : repos de
    * l'horaire de son entreprise et jours fériés. Ils n'apparaissent pas comme jours de congé.
    */
-  offDays(start: Date, end: Date, companyId: string | null): string[] {
+  offDays(
+    start: Date,
+    end: Date,
+    companyId: string | null,
+    /** Horaire spécifique de l'employé, qui remplace celui de son entreprise. */
+    workScheduleId?: string | null,
+  ): string[] {
     const from = iso(start);
     const to = iso(end);
-    const { off } = this.of(companyId);
+    const { off } = this.of(companyId, workScheduleId);
     return [...off].filter((day) => day >= from && day <= to);
   }
 
@@ -70,13 +95,20 @@ export class MonthWorkCalendar {
    * Jours de repos de l'horaire pour les entreprises affichées. Un jour de repos d'une partie
    * seulement d'entre elles est « partiel », avec leurs noms.
    */
-  daysOff(companies: { id: string | null; name: string }[]): CalendarDayOff[] {
+  daysOff(
+    companies: {
+      id: string | null;
+      name: string;
+      /** Horaire spécifique (calendrier personnel d'un employé). */
+      workScheduleId?: string | null;
+    }[],
+  ): CalendarDayOff[] {
     const list = companies.length ? companies : [{ id: null, name: '' }];
     const result: CalendarDayOff[] = [];
     for (const date of this.days) {
       const day = iso(date);
       const resting = list.filter((company) =>
-        this.of(company.id).rest.has(day),
+        this.of(company.id, company.workScheduleId).rest.has(day),
       );
       if (!resting.length) continue;
       const partial = resting.length < list.length;
@@ -91,11 +123,43 @@ export class MonthWorkCalendar {
     return result;
   }
 
-  private of(companyId: string | null): CompanyDays {
-    const key = companyId ?? '';
+  /** Jours du mois où chacun de ces employés ne suit pas le rythme de son entreprise. */
+  specificDays(
+    people: (SpecificPerson & {
+      companyId: string | null;
+      workScheduleId: string;
+    })[],
+  ): SpecificScheduleDay[] {
+    const result: SpecificScheduleDay[] = [];
+    for (const date of this.days) {
+      const day = iso(date);
+      const resting: SpecificPerson[] = [];
+      const working: SpecificPerson[] = [];
+      for (const { companyId, workScheduleId, ...person } of people) {
+        const own = this.of(companyId, workScheduleId).rest.has(day);
+        const company = this.of(companyId).rest.has(day);
+        if (own && !company) resting.push(person);
+        if (!own && company) working.push(person);
+      }
+      if (resting.length || working.length) {
+        result.push({ date: day, resting, working });
+      }
+    }
+    return result;
+  }
+
+  private of(
+    companyId: string | null,
+    workScheduleId?: string | null,
+  ): CompanyDays {
+    const key = `${companyId ?? ''}|${workScheduleId ?? ''}`;
     const cached = this.cache.get(key);
     if (cached) return cached;
-    const schedules = schedulesForCompany(this.schedules, companyId);
+    const schedules = schedulesForEmployee(
+      this.schedules,
+      companyId,
+      workScheduleId,
+    );
     const holidays = this.holidays.filter(
       (holiday) => !holiday.companyId || holiday.companyId === companyId,
     );

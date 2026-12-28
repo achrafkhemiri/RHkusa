@@ -4,9 +4,13 @@ import { Component, ElementRef, OnInit, computed, inject, signal, viewChild } fr
 import { FormsModule } from '@angular/forms';
 import { Observable, forkJoin } from 'rxjs';
 import { apiErrorMessage } from '../../../core/http-error';
+import { buildAudienceTree, employeesUnder } from '../../leaves/calendar/audience-tree';
+import { AudienceTreeComponent } from '../../leaves/calendar/audience-tree.component';
+import { EventAudiences } from '../../../core/leaves/leave-planning-api.service';
 import {
   ConfigurationApiService,
   DayOverride,
+  SchedulePeople,
   Session,
   WEEK_DAYS,
   WORK_REGIMES,
@@ -23,6 +27,10 @@ interface ScheduleForm {
   /** '' = horaire général (toutes les entreprises). */
   companyId: string;
   isStandard: boolean;
+  /** Horaire spécifique : permanent, pour les employés choisis. */
+  isSpecific: boolean;
+  /** Éléments cochés dans l'arbre (entreprise, branche, département, équipe, employé). */
+  targetIds: string[];
   /** '' = régime non précisé. */
   regime: WorkRegime | '';
   startDate: string;
@@ -45,11 +53,17 @@ interface ScheduleForm {
   isActive: boolean;
 }
 
-function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
+/** standard : toute l'année ; special : daté (été, Ramadan) ; specific : pour des employés choisis. */
+export type ScheduleKind = 'standard' | 'special' | 'specific';
+
+function emptyForm(kind: ScheduleKind, companyId = ''): ScheduleForm {
+  const isStandard = kind === 'standard';
   return {
     name: isStandard ? 'Horaire standard' : '',
     companyId,
     isStandard,
+    isSpecific: kind === 'specific',
+    targetIds: [],
     regime: isStandard ? 'REGIME_40H' : '',
     startDate: '',
     endDate: '',
@@ -65,10 +79,38 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
   };
 }
 
-/** « Plan d'horaire » : horaire standard et horaires spéciaux datés (été, Ramadan…). */
+/**
+ * Tri de l'organisation pour l'arbre des employés d'un horaire spécifique : l'entreprise choisie
+ * seulement (toutes pour un horaire général) ; l'horaire spécifique actuel d'un employé est
+ * indiqué à côté de son matricule.
+ */
+export function scheduleTreeLists(
+  people: SchedulePeople,
+  companyId: string,
+  scheduleNames: ReadonlyMap<string, string>,
+  editingId: string | null,
+): EventAudiences {
+  const current = (id?: string | null) => (id && id !== editingId ? scheduleNames.get(id) : undefined);
+  const employees = people.employees.map((employee) => {
+    const name = current(employee.workScheduleId);
+    return name ? { ...employee, employeeNumber: `${employee.employeeNumber} · ${name}` } : employee;
+  });
+  if (!companyId) return { ...people, employees };
+  const departments = people.departments.filter((item) => item.companyId === companyId);
+  const departmentIds = new Set(departments.map((item) => item.id));
+  return {
+    companies: (people.companies ?? []).filter((item) => item.id === companyId),
+    branches: people.branches.filter((item) => item.companyId === companyId),
+    departments,
+    teams: people.teams.filter((item) => departmentIds.has(item.departmentId)),
+    employees: employees.filter((item) => item.companyId === companyId),
+  };
+}
+
+/** « Plan d'horaire » : horaire standard, horaires spéciaux datés (été, Ramadan…) et horaires spécifiques d'employés. */
 @Component({
   selector: 'app-work-schedules',
-  imports: [DatePipe, FormsModule],
+  imports: [AudienceTreeComponent, DatePipe, FormsModule],
   styleUrls: ['../../../shared/page.scss', '../configuration.scss'],
   styles: `
     .regime-hint { color: var(--text-3); font-size: 0.78rem; line-height: 1.4; }
@@ -84,19 +126,25 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
       padding: 0.55rem 0.75rem;
     }
     .weekly-total.is-over { border-color: var(--warning-text, #b45309); }
+    .chip-violet { background: color-mix(in srgb, #8b5cf6 14%, transparent); color: #7c3aed; }
+    .members { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+    .member { background: var(--surface-2, #f6f7fb); border: 1px solid var(--border, #e5e7ef); border-radius: 999px; font-size: 0.78rem; padding: 0.1rem 0.55rem; }
+    .assign-summary { align-items: center; display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; }
+    .kind-hint { color: var(--text-3); font-size: 0.82rem; line-height: 1.45; margin: 0; }
   `,
   template: `
     <section class="page-heading">
       <div>
         <p class="section-kicker">Configuration</p>
         <h1>Plan d’horaire</h1>
-        <p>L’horaire standard s’applique toute l’année ; un horaire spécial actif le remplace sur sa période. Les jours travaillés servent au décompte des congés : les jours de repos (week-end) ne sont pas comptés.</p>
+        <p>L’horaire standard s’applique toute l’année ; un horaire spécial actif le remplace sur sa période. Un horaire spécifique s’applique toute l’année aux employés qui y sont affectés, à la place de celui de leur entreprise. Les jours travaillés servent au décompte des congés : les jours de repos ne sont pas comptés.</p>
       </div>
       <div class="heading-actions">
-        <button class="button button-secondary" type="button" (click)="openCreate(true)">Nouvel horaire standard</button>
-        <button class="button button-primary" type="button" (click)="openCreate(false)">
+        <button class="button button-secondary" type="button" (click)="openCreate('standard')">Nouvel horaire standard</button>
+        <button class="button button-secondary" type="button" (click)="openCreate('special')">Horaire spécial</button>
+        <button class="button button-primary" type="button" (click)="openCreate('specific')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-          Horaire spécial
+          Horaire spécifique
         </button>
       </div>
     </section>
@@ -143,6 +191,8 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
                 <h3>{{ schedule.name }}</h3>
                 @if (schedule.isStandard) {
                   <span class="chip chip-blue">Standard — toute l’année</span>
+                } @else if (schedule.isSpecific) {
+                  <span class="chip chip-violet">Spécifique — {{ schedule.employees?.length ?? 0 }} employé(s)</span>
                 } @else {
                   <span class="chip chip-amber">Du {{ schedule.startDate | date: 'd MMM yyyy' : 'UTC' }} au {{ schedule.endDate | date: 'd MMM yyyy' : 'UTC' }}</span>
                 }
@@ -158,7 +208,25 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
               @for (override of schedule.dayOverrides; track override.day) {
                 <div><dt>{{ dayName(override.day) }}</dt><dd>{{ sessionLabel(override) }}</dd></div>
               }
-              @if (!schedule.isStandard) {
+              @if (schedule.isSpecific) {
+                <div>
+                  <dt>Employés</dt>
+                  <dd>
+                    @if (schedule.employees?.length) {
+                      <span class="members">
+                        @for (employee of schedule.employees!.slice(0, 6); track employee.id) {
+                          <span class="member" [title]="employee.employeeNumber">{{ employee.name }}</span>
+                        }
+                        @if (schedule.employees!.length > 6) {
+                          <span class="member">+{{ schedule.employees!.length - 6 }}</span>
+                        }
+                      </span>
+                    } @else {
+                      Aucun — modifiez l’horaire pour affecter des employés.
+                    }
+                  </dd>
+                </div>
+              } @else if (!schedule.isStandard) {
                 <div><dt>Priorité</dt><dd>{{ schedule.priority }}</dd></div>
               }
             </dl>
@@ -185,7 +253,7 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
       <form class="dialog-card" (ngSubmit)="save()">
         <header class="dialog-heading">
           <div>
-            <p class="section-kicker">{{ form.isStandard ? 'Horaire standard' : 'Horaire spécial' }}</p>
+            <p class="section-kicker">{{ form.isStandard ? 'Horaire standard' : form.isSpecific ? 'Horaire spécifique' : 'Horaire spécial' }}</p>
             <h2 id="schedule-dialog-title">{{ editingId() ? 'Modifier l’horaire' : 'Nouvel horaire' }}</h2>
           </div>
           <button class="icon-button" type="button" (click)="closeDialog()" aria-label="Fermer la fenêtre" title="Fermer">
@@ -200,13 +268,16 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
         <div class="form-grid">
           <label class="field span-2">
             <span>Nom *</span>
-            <input name="name" [(ngModel)]="form.name" maxlength="120" placeholder="Ex. Horaire d’été, Ramadan" />
+            <input name="name" [(ngModel)]="form.name" maxlength="120" [placeholder]="form.isSpecific ? 'Ex. Équipe de week-end, repos le jeudi' : 'Ex. Horaire d’été, Ramadan'" />
           </label>
+          @if (form.isSpecific) {
+            <p class="kind-hint span-2">Les employés affectés suivent cet horaire toute l’année (jours travaillés, jours de repos et heures), à la place de l’horaire de leur entreprise, horaires spéciaux compris. Un employé n’a qu’un horaire spécifique.</p>
+          }
           @if (companies().length > 0) {
             <label class="field span-2">
               <span>Entreprise</span>
-              <select name="companyId" [(ngModel)]="form.companyId">
-                <option value="">Général — toutes les entreprises sans horaire propre</option>
+              <select name="companyId" [ngModel]="form.companyId" (ngModelChange)="setCompany($event)">
+                <option value="">{{ form.isSpecific ? 'Toutes les entreprises' : 'Général — toutes les entreprises sans horaire propre' }}</option>
                 @for (company of companies(); track company.id) {
                   <option [value]="company.id">{{ company.name }}</option>
                 }
@@ -229,7 +300,7 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
               }
             </small>
           </label>
-          @if (!form.isStandard) {
+          @if (!form.isStandard && !form.isSpecific) {
             <label class="field">
               <span>Du *</span>
               <input type="date" name="startDate" [(ngModel)]="form.startDate" />
@@ -318,6 +389,26 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
             </button>
           </div>
 
+          @if (form.isSpecific) {
+            <p class="form-section span-2">Employés concernés</p>
+            <p class="kind-hint span-2">Choisissez des personnes une par une, ou cochez une équipe, un département, une branche ou l’entreprise pour affecter tous leurs employés actuels.</p>
+            <div class="span-2">
+              @if (people()) {
+                <app-audience-tree [lists]="treeLists()" [selected]="form.targetIds" (selectedChange)="form.targetIds = $event" />
+              } @else if (peopleError()) {
+                <div class="notice notice-error" role="alert">{{ peopleError() }}</div>
+              } @else {
+                <div class="loading-card"><span class="loading-dot"></span>Chargement des employés…</div>
+              }
+            </div>
+            <p class="assign-summary span-2" role="status">
+              <strong>{{ assignedCount() }}</strong> employé(s) affecté(s)
+              @if (movingLabel(); as moving) {
+                <span class="chip chip-amber">Changent d’horaire spécifique : {{ moving }}</span>
+              }
+            </p>
+          }
+
           <label class="checkbox span-2">
             <input type="checkbox" name="isActive" [(ngModel)]="form.isActive" />
             Actif{{ form.isStandard ? ' (désactive l’autre horaire standard)' : '' }}
@@ -356,7 +447,24 @@ export class WorkSchedulesComponent implements OnInit {
     this.schedules().some((schedule) => !schedule.companyId && schedule.isStandard && schedule.isActive),
   );
 
-  form: ScheduleForm = emptyForm(true);
+  form: ScheduleForm = emptyForm('standard');
+
+  /** Organisation pour affecter un horaire spécifique (chargée à la première ouverture). */
+  readonly people = signal<SchedulePeople | null>(null);
+  readonly peopleError = signal('');
+  /** Entreprise choisie dans la fenêtre (l'arbre n'en montre que les employés). */
+  readonly formCompany = signal('');
+  private readonly scheduleNames = computed(
+    () => new Map(this.schedules().map((schedule) => [schedule.id, schedule.name])),
+  );
+  readonly treeLists = computed(() => {
+    const people = this.people();
+    return people ? scheduleTreeLists(people, this.formCompany(), this.scheduleNames(), this.editingId()) : null;
+  });
+  private readonly treeRoots = computed(() => {
+    const lists = this.treeLists();
+    return lists ? buildAudienceTree(lists) : [];
+  });
 
   ngOnInit(): void {
     this.load();
@@ -441,6 +549,46 @@ export class WorkSchedulesComponent implements OnInit {
     return total > max ? `Dépasse ${regime.maxHours} h` : '';
   }
 
+  setCompany(companyId: string): void {
+    this.form.companyId = companyId;
+    this.formCompany.set(companyId);
+  }
+
+  /** Employés de l'horaire spécifique : ceux cochés, ou sous un niveau coché. */
+  assignedEmployees(): string[] {
+    return employeesUnder(this.treeRoots(), this.form.targetIds);
+  }
+
+  assignedCount(): number {
+    return this.assignedEmployees().length;
+  }
+
+  /** Employés qui quittent un autre horaire spécifique (« Ali Demo (Repos le jeudi) »), sinon ''. */
+  movingLabel(): string {
+    const people = this.people();
+    if (!people) return '';
+    const chosen = new Set(this.assignedEmployees());
+    const names = this.scheduleNames();
+    const moving = people.employees.filter(
+      (employee) =>
+        chosen.has(employee.id) && !!employee.workScheduleId && employee.workScheduleId !== this.editingId(),
+    );
+    const shown = moving
+      .slice(0, 3)
+      .map((employee) => `${employee.name} (${names.get(employee.workScheduleId!) ?? 'autre horaire'})`);
+    return moving.length > 3 ? `${shown.join(', ')} et ${moving.length - 3} autre(s)` : shown.join(', ');
+  }
+
+  private loadPeople(): void {
+    if (this.people()) return;
+    this.peopleError.set('');
+    this.api.listSchedulePeople().subscribe({
+      next: (people) => this.people.set(people),
+      error: (error: unknown) =>
+        this.peopleError.set(apiErrorMessage(error, 'Impossible de charger les employés.')),
+    });
+  }
+
   /** Choix du régime : préremplit jours et heures (les horaires particuliers sont retirés). */
   applyRegime(value: WorkRegime | ''): void {
     this.form.regime = value;
@@ -479,9 +627,11 @@ export class WorkSchedulesComponent implements OnInit {
     this.form.dayOverrides = this.form.dayOverrides.filter((_, position) => position !== index);
   }
 
-  openCreate(isStandard: boolean): void {
+  openCreate(kind: ScheduleKind): void {
     this.editingId.set(null);
-    this.form = emptyForm(isStandard, this.scope());
+    this.form = emptyForm(kind, this.scope());
+    this.formCompany.set(this.form.companyId);
+    if (kind === 'specific') this.loadPeople();
     this.showDialog();
   }
 
@@ -491,6 +641,8 @@ export class WorkSchedulesComponent implements OnInit {
       name: schedule.name,
       companyId: schedule.companyId ?? '',
       isStandard: schedule.isStandard,
+      isSpecific: !!schedule.isSpecific,
+      targetIds: [...(schedule.employeeIds ?? schedule.employees?.map((item) => item.id) ?? [])],
       regime: schedule.regime ?? '',
       startDate: schedule.startDate?.slice(0, 10) ?? '',
       endDate: schedule.endDate?.slice(0, 10) ?? '',
@@ -508,6 +660,8 @@ export class WorkSchedulesComponent implements OnInit {
       priority: schedule.priority,
       isActive: schedule.isActive,
     };
+    this.formCompany.set(this.form.companyId);
+    if (this.form.isSpecific) this.loadPeople();
     this.showDialog();
   }
 
@@ -522,7 +676,11 @@ export class WorkSchedulesComponent implements OnInit {
     this.run(
       id ? this.api.updateSchedule(id, payload) : this.api.createSchedule(payload),
       id ? 'L’horaire a été modifié.' : `« ${payload.name} » a été créé.`,
-      () => this.closeDialog(),
+      () => {
+        this.closeDialog();
+        // Horaire spécifique actuel de chaque employé : à recharger à la prochaine ouverture.
+        if (payload.isSpecific) this.people.set(null);
+      },
       (message) => this.dialogError.set(message),
     );
   }
@@ -540,7 +698,9 @@ export class WorkSchedulesComponent implements OnInit {
       details: [{ label: 'Horaire', value: schedule.name }],
     });
     if (!confirmed) return;
-    this.run(this.api.deleteSchedule(schedule.id), `« ${schedule.name} » a été supprimé.`);
+    this.run(this.api.deleteSchedule(schedule.id), `« ${schedule.name} » a été supprimé.`, () => {
+      if (schedule.isSpecific) this.people.set(null);
+    });
   }
 
   /** Vérifications simples avant l'envoi ; le serveur contrôle aussi tout. */
@@ -551,7 +711,8 @@ export class WorkSchedulesComponent implements OnInit {
       return null;
     };
     if (form.name.trim().length < 2) return fail('Saisissez le nom de l’horaire.');
-    if (!form.isStandard && (!form.startDate || !form.endDate || form.endDate < form.startDate)) {
+    if (form.isSpecific && !this.people()) return fail('Patientez pendant le chargement des employés.');
+    if (!form.isStandard && !form.isSpecific && (!form.startDate || !form.endDate || form.endDate < form.startDate)) {
       return fail('Choisissez une période valide pour cet horaire spécial.');
     }
     if (form.workingDays.length === 0) return fail('Choisissez au moins un jour travaillé.');
@@ -587,9 +748,11 @@ export class WorkSchedulesComponent implements OnInit {
       name: form.name.trim(),
       companyId: form.companyId || null,
       isStandard: form.isStandard,
+      isSpecific: form.isSpecific,
+      ...(form.isSpecific ? { employeeIds: this.assignedEmployees() } : {}),
       regime: form.regime || null,
-      startDate: form.isStandard ? null : form.startDate,
-      endDate: form.isStandard ? null : form.endDate,
+      startDate: form.isStandard || form.isSpecific ? null : form.startDate,
+      endDate: form.isStandard || form.isSpecific ? null : form.endDate,
       workingDays: form.workingDays,
       ...session(form),
       dayOverrides: form.dayOverrides.map((item): DayOverride => ({ day: item.day, ...session(item) })),

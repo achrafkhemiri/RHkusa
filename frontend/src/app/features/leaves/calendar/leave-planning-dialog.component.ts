@@ -69,16 +69,31 @@ export class LeavePlanningDialogComponent {
   readonly formatDate = formatShortDate;
   readonly options: BuildOptions = { today: todayIso() };
 
-  /** Équipes présentes dans les congés du mois (filtre des RH). */
-  readonly teams = computed(() =>
-    [...new Set((this.data()?.leaves ?? []).map((leave) => leave.employee.team).filter((team): team is string => !!team))].sort(),
-  );
+  /** Équipes présentes dans les congés et les horaires spécifiques du mois (filtre des RH). */
+  readonly teams = computed(() => {
+    const data = this.data();
+    const specific = (data?.specificDays ?? []).flatMap((day) => [...day.resting, ...day.working]);
+    return [
+      ...new Set(
+        [...(data?.leaves ?? []).map((leave) => leave.employee.team), ...specific.map((person) => person.team)].filter(
+          (team): team is string => !!team,
+        ),
+      ),
+    ].sort();
+  });
 
   readonly shown = computed<PlanningMonth | null>(() => {
     const data = this.data();
     const team = this.teamFilter();
     if (!data || !team) return data;
-    return { ...data, leaves: data.leaves.filter((leave) => leave.employee.team === team) };
+    const inTeam = (person: { team: string | null }) => person.team === team;
+    return {
+      ...data,
+      leaves: data.leaves.filter((leave) => leave.employee.team === team),
+      specificDays: (data.specificDays ?? [])
+        .map((day) => ({ ...day, resting: day.resting.filter(inTeam), working: day.working.filter(inTeam) }))
+        .filter((day) => day.resting.length || day.working.length),
+    };
   });
 
   readonly approvedCount = computed(() => this.shown()?.leaves.filter((leave) => leave.status === 'APPROVED').length ?? 0);

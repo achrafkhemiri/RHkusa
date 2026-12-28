@@ -117,6 +117,12 @@ export class ConfigurationController {
     return this.calendar.listCompanies();
   }
 
+  /** Organisation (entreprises > … > employés) pour affecter un horaire spécifique. */
+  @Get('work-schedules/people')
+  schedulePeople() {
+    return this.calendar.schedulePeople();
+  }
+
   @Post('work-schedules')
   createSchedule(@Body() dto: WorkScheduleDto) {
     return this.calendar.createSchedule(dto);

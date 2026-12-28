@@ -1,5 +1,5 @@
 import { PlanningMonth } from '../../../core/leaves/leave-planning-api.service';
-import { buildMonth, formatShortDate, shiftMonth } from './calendar-grid';
+import { buildMonth, formatShortDate, shiftMonth, specificShort, specificTitle } from './calendar-grid';
 
 // Données fictives : juin 2026 commence un lundi.
 function month(overrides: Partial<PlanningMonth> = {}): PlanningMonth {
@@ -22,6 +22,28 @@ const leave = (id: string, name: string, status: 'APPROVED' | 'PENDING', start: 
   requestedDays: 1,
   leaveType: 'Congé annuel',
   employee: { id: `e-${id}`, employeeNumber: id, name, team: 'Équipe A' },
+});
+
+describe('buildMonth — horaires spécifiques', () => {
+  it('indique les employés au repos ou au travail selon leur horaire spécifique', () => {
+    const ali = { id: 'e1', name: 'Ali Demo', team: 'Équipe A', schedule: 'Repos le jeudi' };
+    const bea = { id: 'e2', name: 'Bea Demo', team: null, schedule: 'Week-end' };
+    const cells = buildMonth(
+      month({
+        specificDays: [
+          { date: '2026-06-04', resting: [ali], working: [] },
+          { date: '2026-06-06', resting: [], working: [ali, bea] },
+          { date: '2026-06-07', resting: [bea], working: [ali] },
+        ],
+      }),
+    );
+    const cell = (date: string) => cells.find((item) => item.date === date)!;
+    expect(specificShort(cell('2026-06-04').specific!)).toBe('1 repos');
+    expect(specificShort(cell('2026-06-06').specific!)).toBe('2 au travail');
+    expect(specificShort(cell('2026-06-07').specific!)).toBe('1 repos · 1 trav.');
+    expect(specificTitle(cell('2026-06-04').specific!)).toBe('Au repos (horaire spécifique) : Ali Demo (Repos le jeudi)');
+    expect(cell('2026-06-05').specific).toBeNull();
+  });
 });
 
 describe('buildMonth', () => {

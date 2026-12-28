@@ -1,4 +1,8 @@
-import { countWorkingDays, schedulesForCompany } from './working-calendar';
+import {
+  countWorkingDays,
+  schedulesForCompany,
+  schedulesForEmployee,
+} from './working-calendar';
 
 const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
 
@@ -123,5 +127,59 @@ describe('schedulesForCompany', () => {
   it('uses general schedules for a company without any or for no company', () => {
     expect(schedulesForCompany(all, 'C')).toEqual([standard]);
     expect(schedulesForCompany(all, null)).toEqual([standard]);
+  });
+});
+
+describe('schedulesForEmployee — horaire spécifique', () => {
+  // Toute la semaine, repos le jeudi.
+  const specific = {
+    id: 'thursday-off',
+    companyId: 'A',
+    isStandard: false,
+    isSpecific: true,
+    startDate: null,
+    endDate: null,
+    workingDays: [
+      'MONDAY',
+      'TUESDAY',
+      'WEDNESDAY',
+      'FRIDAY',
+      'SATURDAY',
+      'SUNDAY',
+    ],
+    priority: 0,
+  };
+  const summer = {
+    id: 'summer',
+    companyId: 'A',
+    isStandard: false,
+    startDate: day('2026-07-01'),
+    endDate: day('2026-08-31'),
+    workingDays: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
+    priority: 1,
+  };
+  const all = [standard, specific, summer];
+
+  it('ne compte pas l’horaire spécifique pour les autres employés de l’entreprise', () => {
+    expect(schedulesForCompany(all, 'A')).toEqual([summer, standard]);
+    expect(schedulesForEmployee(all, 'A', null)).toEqual([summer, standard]);
+  });
+
+  it('applique toute l’année l’horaire spécifique de l’employé, à la place de celui de l’entreprise', () => {
+    const schedules = schedulesForEmployee(all, 'A', 'thursday-off');
+    // Lundi 5 → dimanche 11 janvier 2026 : 6 jours, sans le jeudi.
+    expect(
+      countWorkingDays(day('2026-01-05'), day('2026-01-11'), schedules, []),
+    ).toBe(6);
+    // L'horaire d'été de l'entreprise ne le remplace pas.
+    expect(
+      countWorkingDays(day('2026-07-06'), day('2026-07-12'), schedules, []),
+    ).toBe(6);
+  });
+
+  it('reprend l’horaire de l’entreprise si son horaire spécifique est inactif ou supprimé', () => {
+    expect(
+      schedulesForEmployee([standard, summer], 'A', 'thursday-off'),
+    ).toEqual([summer, standard]);
   });
 });

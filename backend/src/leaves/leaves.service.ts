@@ -798,6 +798,7 @@ export class LeavesService {
             start,
             end,
             hasEmployee ? employee.companyId : null,
+            hasEmployee ? employee.id : null,
           );
     // Solde du type choisi (null : type non déduit d'un solde, ou pas de fiche employé).
     let availableDays: number | null = null;
@@ -852,6 +853,7 @@ export class LeavesService {
       startDate,
       endDate,
       employee.companyId,
+      employee.id,
     );
     if (requestedDays < 1) {
       throw new BadRequestException(
@@ -973,6 +975,7 @@ export class LeavesService {
           pending.startDate,
           pending.endDate,
           await this.companyOf(pending.employeeId),
+          pending.employeeId,
         )) {
           await this.syncAccruedBalances(bucket.year, {
             employeeIds: [pending.employeeId],
@@ -1071,6 +1074,7 @@ export class LeavesService {
             request.startDate,
             request.endDate,
             await this.companyOf(request.employeeId),
+            request.employeeId,
           ),
         );
       }
@@ -1156,6 +1160,7 @@ export class LeavesService {
             request.startDate,
             request.endDate,
             await this.companyOf(request.employeeId),
+            request.employeeId,
           ),
         );
       }
@@ -1321,7 +1326,12 @@ export class LeavesService {
     endDate: Date,
     companyId: string | null,
   ): Promise<{ availableDays: number; overBalanceDays: number }> {
-    const buckets = await this.dayBuckets(startDate, endDate, companyId);
+    const buckets = await this.dayBuckets(
+      startDate,
+      endDate,
+      companyId,
+      employeeId,
+    );
     let availableDays = 0;
     let overBalanceDays = 0;
     for (const bucket of buckets) {
@@ -1637,6 +1647,8 @@ export class LeavesService {
     startDate: Date,
     endDate: Date,
     companyId: string | null,
+    /** Son horaire spécifique, s'il en a un, remplace celui de l'entreprise. */
+    employeeId?: string,
   ): Promise<DayBucket[]> {
     const buckets: DayBucket[] = [];
     let segmentStart = startDate;
@@ -1650,6 +1662,7 @@ export class LeavesService {
         segmentStart,
         segmentEnd,
         companyId,
+        employeeId,
       );
       if (days > 0) {
         buckets.push({ year, days });

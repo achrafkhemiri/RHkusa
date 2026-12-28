@@ -199,6 +199,21 @@ export function coveredPeople(roots: AudienceNode[], selected: Set<string>): num
   return people.size;
 }
 
+/** Employés couverts par la sélection (un employé choisi, ou ceux sous un niveau choisi), sans doublon. */
+export function employeesUnder(roots: AudienceNode[], selected: string[]): string[] {
+  const chosen = new Set(selected);
+  const people = new Set<string>();
+  const walk = (nodes: AudienceNode[], included: boolean) => {
+    for (const node of nodes) {
+      const inside = included || chosen.has(node.id);
+      if (node.kind === 'EMPLOYEE' && inside) people.add(node.id);
+      walk(node.children, inside);
+    }
+  };
+  walk(roots, false);
+  return [...people];
+}
+
 /** Tous les nœuds, à plat (pour retrouver un nœud par son id). */
 export function flatten(roots: AudienceNode[]): AudienceNode[] {
   return roots.flatMap((node) => [node, ...flatten(node.children)]);

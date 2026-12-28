@@ -161,17 +161,33 @@ export class WorkScheduleDto extends SessionDto {
   @IsBoolean()
   isStandard!: boolean;
 
+  /**
+   * Horaire spécifique : permanent (ni dates ni priorité), pour les employés choisis
+   * (employeeIds), à la place de l'horaire de leur entreprise.
+   */
+  @IsOptional()
+  @IsBoolean()
+  isSpecific?: boolean;
+
+  /** Employés de l'horaire spécifique (un employé n'a qu'un horaire spécifique). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5000)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  employeeIds?: string[];
+
   /** Régime horaire (48 h, 40 h, temps partiel, personnalisé) ; null = non précisé. */
   @IsOptional()
   @ValidateIf((_dto, value) => value !== null)
   @IsIn(WORK_REGIMES)
   regime?: string | null;
 
-  @ValidateIf((dto: WorkScheduleDto) => !dto.isStandard)
+  @ValidateIf((dto: WorkScheduleDto) => !dto.isStandard && !dto.isSpecific)
   @Matches(DATE_ONLY, { message: 'Date attendue au format AAAA-MM-JJ' })
   startDate?: string | null;
 
-  @ValidateIf((dto: WorkScheduleDto) => !dto.isStandard)
+  @ValidateIf((dto: WorkScheduleDto) => !dto.isStandard && !dto.isSpecific)
   @Matches(DATE_ONLY, { message: 'Date attendue au format AAAA-MM-JJ' })
   endDate?: string | null;
 

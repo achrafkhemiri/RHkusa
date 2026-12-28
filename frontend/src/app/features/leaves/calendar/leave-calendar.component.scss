@@ -435,6 +435,95 @@
   border-color: var(--accent);
 }
 
+// ── Horaire spécifique : petite indication dans la case, détail dans la fenêtre du jour ──
+.specific-tag {
+  align-items: center;
+  background: color-mix(in srgb, #0d9488 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, #0d9488 35%, transparent);
+  border-radius: 999px;
+  color: color-mix(in srgb, #0d9488 80%, var(--text));
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  font: inherit;
+  font-size: 0.6rem;
+  font-weight: 700;
+  gap: 0.2rem;
+  margin-left: auto;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0.08rem 0.38rem;
+  white-space: nowrap;
+}
+
+.specific-tag:hover {
+  background: color-mix(in srgb, #0d9488 20%, var(--surface));
+}
+
+.specific-tag svg {
+  fill: none;
+  flex: none;
+  height: 0.75rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 2.2;
+  width: 0.75rem;
+}
+
+.specific-tag span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.legend-tag {
+  cursor: default;
+  margin-left: 0;
+  padding: 0.12rem 0.25rem;
+}
+
+.day-specific {
+  background: color-mix(in srgb, #0d9488 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, #0d9488 28%, transparent);
+  border-radius: 0.65rem;
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.65rem 0.8rem;
+}
+
+.day-specific h3 {
+  color: color-mix(in srgb, #0d9488 80%, var(--text));
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.specific-group {
+  color: var(--text-3);
+  font-size: 0.76rem;
+  font-weight: 650;
+  margin: 0.15rem 0 0;
+}
+
+.specific-people {
+  display: grid;
+  gap: 0.3rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.specific-people li {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  gap: 0.2rem 0.6rem;
+}
+
+.specific-people span {
+  color: var(--text-3);
+  font-size: 0.78rem;
+}
+
 // ── Fenêtre du jour ──
 .day-dialog {
   max-width: min(560px, calc(100vw - 2rem));

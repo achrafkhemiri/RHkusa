@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { EmployeeStatus, Prisma } from '@prisma/client';
 import {
   formatHours,
   REGIME_LABELS,
@@ -23,8 +23,24 @@ import {
   WEEK_DAYS,
   countWorkingDays,
   isHoliday,
-  schedulesForCompany,
+  schedulesForEmployee,
 } from './working-calendar';
+
+/** Entreprise d'un employé : la sienne, sinon celle de sa branche, son département ou son équipe. */
+function employeeCompany(employee: {
+  companyId: string | null;
+  branch?: { companyId: string } | null;
+  department?: { companyId: string } | null;
+  team?: { department?: { companyId: string } | null } | null;
+}): string | null {
+  return (
+    employee.companyId ??
+    employee.department?.companyId ??
+    employee.team?.department?.companyId ??
+    employee.branch?.companyId ??
+    null
+  );
+}
 
 /** Horaires généraux : sans entreprise (champ absent sur les anciens documents). */
 const GENERAL_SCOPE: Prisma.WorkScheduleWhereInput = {
@@ -62,21 +78,24 @@ export class WorkCalendarService {
   // ─── Jours travaillés ───────────────────────────────────────────────────────
 
   /**
-   * Jours travaillés de la période (bornes incluses), hors jours fériés actifs,
-   * selon les horaires de l'entreprise de l'employé (sinon les horaires généraux).
+   * Jours travaillés de la période (bornes incluses), hors jours fériés actifs, selon
+   * l'horaire spécifique de l'employé s'il en a un, sinon les horaires de son entreprise
+   * (sinon les horaires généraux).
    */
   async countWorkingDays(
     startDate: Date,
     endDate: Date,
     companyId?: string | null,
+    employeeId?: string | null,
   ): Promise<number> {
-    const [schedules, holidays] = await Promise.all([
+    const [schedules, holidays, employee] = await Promise.all([
       this.prisma.workSchedule.findMany({
         where: { isActive: true },
         select: {
           id: true,
           companyId: true,
           isStandard: true,
+          isSpecific: true,
           startDate: true,
           endDate: true,
           workingDays: true,
@@ -87,11 +106,17 @@ export class WorkCalendarService {
         where: { isActive: true, ...holidaysForCompany(companyId) },
         select: { date: true, isRecurring: true },
       }),
+      employeeId
+        ? this.prisma.employee.findUnique({
+            where: { id: employeeId },
+            select: { workScheduleId: true },
+          })
+        : null,
     ]);
     return countWorkingDays(
       startDate,
       endDate,
-      schedulesForCompany(schedules, companyId),
+      schedulesForEmployee(schedules, companyId, employee?.workScheduleId),
       holidays,
     );
   }
@@ -197,10 +222,110 @@ export class WorkCalendarService {
 
   // ─── Plan d'horaire ─────────────────────────────────────────────────────────
 
-  listSchedules() {
-    return this.prisma.workSchedule.findMany({
+  /** Horaires, avec les employés de chaque horaire spécifique. */
+  async listSchedules() {
+    const schedules = await this.prisma.workSchedule.findMany({
       orderBy: { createdAt: 'desc' },
     });
+    const specificIds = schedules
+      .filter((schedule) => schedule.isSpecific)
+      .map((schedule) => schedule.id);
+    const employees = specificIds.length
+      ? await this.prisma.employee.findMany({
+          where: { workScheduleId: { in: specificIds } },
+          select: {
+            id: true,
+            employeeNumber: true,
+            firstName: true,
+            lastName: true,
+            workScheduleId: true,
+          },
+          orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+        })
+      : [];
+    return schedules.map((schedule) => {
+      const members = schedule.isSpecific
+        ? employees.filter((item) => item.workScheduleId === schedule.id)
+        : [];
+      return {
+        ...schedule,
+        employeeIds: members.map((item) => item.id),
+        employees: members.map((item) => ({
+          id: item.id,
+          employeeNumber: item.employeeNumber,
+          name: `${item.firstName} ${item.lastName}`.trim(),
+        })),
+      };
+    });
+  }
+
+  /**
+   * Organisation pour choisir les employés d'un horaire spécifique : entreprises > branches >
+   * départements > équipes > employés actifs (avec leur horaire spécifique actuel).
+   */
+  async schedulePeople() {
+    const [companies, branches, departments, teams, employees] =
+      await Promise.all([
+        this.prisma.company.findMany({
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.branch.findMany({
+          select: { id: true, name: true, companyId: true },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.department.findMany({
+          select: { id: true, name: true, branchId: true, companyId: true },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.team.findMany({
+          select: { id: true, name: true, departmentId: true },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.employee.findMany({
+          where: { status: EmployeeStatus.ACTIVE },
+          select: {
+            id: true,
+            employeeNumber: true,
+            firstName: true,
+            lastName: true,
+            companyId: true,
+            branchId: true,
+            departmentId: true,
+            teamId: true,
+            workScheduleId: true,
+            branch: { select: { companyId: true } },
+            department: { select: { companyId: true, branchId: true } },
+            team: {
+              select: {
+                name: true,
+                department: { select: { companyId: true } },
+              },
+            },
+          },
+          orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+        }),
+      ]);
+    return {
+      companies,
+      branches,
+      departments: departments.map((item) => ({
+        ...item,
+        branchId: item.branchId ?? null,
+      })),
+      teams,
+      employees: employees.map((employee) => ({
+        id: employee.id,
+        employeeNumber: employee.employeeNumber,
+        name: `${employee.firstName} ${employee.lastName}`.trim(),
+        group: employee.team?.name ?? null,
+        companyId: employeeCompany(employee),
+        branchId: employee.branchId ?? employee.department?.branchId ?? null,
+        departmentId: employee.departmentId ?? null,
+        teamId: employee.teamId ?? null,
+        workScheduleId: employee.workScheduleId ?? null,
+      })),
+    };
   }
 
   listCompanies() {
@@ -213,11 +338,14 @@ export class WorkCalendarService {
   async createSchedule(dto: WorkScheduleDto) {
     const data = this.scheduleData(dto);
     await this.assertCompany(data.companyId);
+    const employeeIds = await this.scheduleEmployees(dto, data.companyId);
     return this.prisma.$transaction(async (tx) => {
       if (data.isStandard && data.isActive) {
         await this.deactivateOtherStandards(tx, data.companyId);
       }
-      return tx.workSchedule.create({ data });
+      const schedule = await tx.workSchedule.create({ data });
+      await this.assignEmployees(tx, schedule.id, employeeIds);
+      return schedule;
     });
   }
 
@@ -225,12 +353,75 @@ export class WorkCalendarService {
     await this.findSchedule(id);
     const data = this.scheduleData(dto);
     await this.assertCompany(data.companyId);
+    const employeeIds = await this.scheduleEmployees(dto, data.companyId);
     return this.prisma.$transaction(async (tx) => {
       if (data.isStandard && data.isActive) {
         await this.deactivateOtherStandards(tx, data.companyId, id);
       }
-      return tx.workSchedule.update({ where: { id }, data });
+      const schedule = await tx.workSchedule.update({ where: { id }, data });
+      await this.assignEmployees(tx, id, employeeIds);
+      return schedule;
     });
+  }
+
+  /**
+   * Employés d'un horaire spécifique (aucun pour les autres horaires) : ils existent et
+   * appartiennent à son entreprise s'il en a une.
+   */
+  private async scheduleEmployees(
+    dto: WorkScheduleDto,
+    companyId: string | null,
+  ): Promise<string[]> {
+    if (!dto.isSpecific) return [];
+    const ids = [...new Set(dto.employeeIds ?? [])];
+    if (!ids.length) return [];
+    const employees = await this.prisma.employee.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        companyId: true,
+        branch: { select: { companyId: true } },
+        department: { select: { companyId: true } },
+        team: { select: { department: { select: { companyId: true } } } },
+      },
+    });
+    if (employees.length !== ids.length) {
+      throw new BadRequestException('Certains employés sont introuvables.');
+    }
+    const outside = companyId
+      ? employees.filter((employee) => employeeCompany(employee) !== companyId)
+      : [];
+    if (outside.length) {
+      throw new BadRequestException(
+        `Ces employés ne font pas partie de l’entreprise de l’horaire : ${outside
+          .map((employee) => `${employee.firstName} ${employee.lastName}`)
+          .join(', ')}.`,
+      );
+    }
+    return ids;
+  }
+
+  /**
+   * L'horaire a exactement ces employés : les autres le quittent, ceux-ci quittent leur
+   * horaire spécifique précédent (un employé n'en a qu'un).
+   */
+  private async assignEmployees(
+    tx: Prisma.TransactionClient,
+    scheduleId: string,
+    employeeIds: string[],
+  ) {
+    await tx.employee.updateMany({
+      where: { workScheduleId: scheduleId, id: { notIn: employeeIds } },
+      data: { workScheduleId: null },
+    });
+    if (employeeIds.length) {
+      await tx.employee.updateMany({
+        where: { id: { in: employeeIds } },
+        data: { workScheduleId: scheduleId },
+      });
+    }
   }
 
   /** Un seul horaire standard actif par entreprise (et un général) : en activer un désactive les autres. */
@@ -244,9 +435,16 @@ export class WorkCalendarService {
     });
   }
 
+  /** Ses employés reprennent l'horaire de leur entreprise. */
   async deleteSchedule(id: string) {
     await this.findSchedule(id);
-    await this.prisma.workSchedule.delete({ where: { id } });
+    await this.prisma.$transaction([
+      this.prisma.employee.updateMany({
+        where: { workScheduleId: id },
+        data: { workScheduleId: null },
+      }),
+      this.prisma.workSchedule.delete({ where: { id } }),
+    ]);
     return { id };
   }
 
@@ -290,9 +488,15 @@ export class WorkCalendarService {
   /** Vérifie la cohérence de l'horaire et prépare les données à enregistrer. */
   private scheduleData(dto: WorkScheduleDto) {
     this.assertSession(dto, 'L’horaire');
+    const isSpecific = dto.isSpecific ?? false;
+    if (isSpecific && dto.isStandard) {
+      throw new BadRequestException(
+        'Un horaire spécifique ne peut pas être l’horaire standard.',
+      );
+    }
     let startDate: Date | null = null;
     let endDate: Date | null = null;
-    if (!dto.isStandard) {
+    if (!dto.isStandard && !isSpecific) {
       if (!dto.startDate || !dto.endDate) {
         throw new BadRequestException(
           'Un horaire spécial a une date de début et une date de fin.',
@@ -343,6 +547,7 @@ export class WorkCalendarService {
       name: dto.name,
       companyId: dto.companyId || null,
       isStandard: dto.isStandard,
+      isSpecific,
       regime,
       startDate,
       endDate,
@@ -351,7 +556,7 @@ export class WorkCalendarService {
       dayOverrides: overrides
         .sort((a, b) => order(a.day) - order(b.day))
         .map((override) => ({ day: override.day, ...this.session(override) })),
-      priority: dto.isStandard ? 0 : (dto.priority ?? 0),
+      priority: dto.isStandard || isSpecific ? 0 : (dto.priority ?? 0),
       isActive: dto.isActive ?? true,
     };
   }

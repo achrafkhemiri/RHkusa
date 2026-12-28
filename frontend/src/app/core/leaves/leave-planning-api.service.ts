@@ -81,6 +81,24 @@ export interface PlanningProject {
   endDate: string;
 }
 
+/** Employé à horaire spécifique (calendrier du responsable). */
+export interface SpecificPerson {
+  id: string;
+  name: string;
+  team: string | null;
+  /** Nom de son horaire spécifique. */
+  schedule: string;
+}
+
+/** Jour où des horaires spécifiques diffèrent de celui de l'entreprise. */
+export interface SpecificScheduleDay {
+  date: string;
+  /** Au repos alors que leur entreprise travaille. */
+  resting: SpecificPerson[];
+  /** Au travail un jour de repos de leur entreprise. */
+  working: SpecificPerson[];
+}
+
 export interface PlanningMonth {
   year: number;
   month: number;
@@ -90,6 +108,8 @@ export interface PlanningMonth {
   holidays: { name: string; date: string }[];
   /** Absent (ancienne API) : samedi et dimanche. */
   daysOff?: CalendarDayOff[];
+  /** Calendrier du responsable : employés dont l'horaire spécifique diffère ce jour-là. */
+  specificDays?: SpecificScheduleDay[];
 }
 
 /** Analyse d'un jour de la demande : collègues absents, en attente, encore présents. */

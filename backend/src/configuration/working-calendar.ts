@@ -29,6 +29,8 @@ export interface CalendarSchedule {
   id: string;
   companyId?: string | null;
   isStandard: boolean;
+  /** Horaire spécifique : ne s'applique qu'aux employés qui y sont affectés. */
+  isSpecific?: boolean | null;
   startDate: Date | null;
   endDate: Date | null;
   workingDays: string[];
@@ -42,9 +44,11 @@ export interface CalendarSchedule {
  * - elle n'a que des horaires spéciaux : les siens, et l'horaire standard général le reste du temps.
  */
 export function schedulesForCompany<T extends CalendarSchedule>(
-  schedules: T[],
+  all: T[],
   companyId: string | null | undefined,
 ): T[] {
+  // Les horaires spécifiques ne valent que pour leurs employés (schedulesForEmployee).
+  const schedules = all.filter((schedule) => !schedule.isSpecific);
   const own = companyId
     ? schedules.filter((schedule) => schedule.companyId === companyId)
     : [];
@@ -52,6 +56,26 @@ export function schedulesForCompany<T extends CalendarSchedule>(
   if (own.length === 0) return general;
   if (own.some((schedule) => schedule.isStandard)) return own;
   return [...own, ...general.filter((schedule) => schedule.isStandard)];
+}
+
+/**
+ * Horaires qui s'appliquent à un employé : son horaire spécifique actif s'il en a un (il remplace
+ * toute l'année l'horaire de son entreprise, horaires spéciaux datés compris), sinon ceux de son
+ * entreprise. `schedules` : horaires actifs.
+ */
+export function schedulesForEmployee<T extends CalendarSchedule>(
+  schedules: T[],
+  companyId: string | null | undefined,
+  workScheduleId?: string | null,
+): T[] {
+  const specific = workScheduleId
+    ? schedules.find(
+        (schedule) => schedule.id === workScheduleId && schedule.isSpecific,
+      )
+    : undefined;
+  return specific
+    ? [{ ...specific, isStandard: true }]
+    : schedulesForCompany(schedules, companyId);
 }
 
 export interface CalendarHoliday {
