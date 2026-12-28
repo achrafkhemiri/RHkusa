@@ -140,8 +140,9 @@
     </ol>
     @if (selectedCompany(); as company) {
       <div class="tree-toolbar" role="group" aria-label="Affichage de l’arbre">
-        <span>Chaque niveau se replie avec son chevron ; l’état de chaque nœud est conservé.</span>
-        <button class="button button-secondary button-small" type="button" (click)="expandAll()">Tout déplier</button>
+        <span>Ouvrez chaque niveau avec son chevron ; l’état de chaque nœud est conservé.</span>
+        <button class="button button-secondary button-small" type="button" (click)="expandAll(company.id)">Tout déplier</button>
+        <button class="button button-secondary button-small" type="button" (click)="collapseAll()">Tout replier</button>
         <button class="button button-secondary button-small" type="button" (click)="collapseLevel('department', company.id)">Replier les départements</button>
         <button class="button button-secondary button-small" type="button" (click)="collapseLevel('team', company.id)">Replier les équipes</button>
       </div>
@@ -188,8 +189,10 @@
 
             @if (!isCollapsed('company', company.id)) {
             <ul class="org-children">
-              @for (employee of directEmployeesOfCompany(company.id); track employee.id) {
-                <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
+@if (directEmployeesOfCompany(company.id); as unassigned) {
+                @if (unassigned.length) {
+                  <li><ng-container *ngTemplateOutlet="unassignedGroup; context: { key: 'group:company-' + company.id, label: 'Employés non affectés', caption: 'Rattachés à ' + company.name + ', sans branche ni département', employees: unassigned }" /></li>
+                }
               }
               @for (branch of branchesOf(company.id); track branch.id) {
                 <li>
@@ -206,9 +209,11 @@
                   </div>
                   @if (!isCollapsed('branch', branch.id)) {
                   <ul class="org-children">
-                    @for (employee of directEmployeesOfBranch(branch.id); track employee.id) {
-                      <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
-                    }
+@if (directEmployeesOfBranch(branch.id); as unassigned) {
+                @if (unassigned.length) {
+                  <li><ng-container *ngTemplateOutlet="unassignedGroup; context: { key: 'group:branch-' + branch.id, label: 'Employés sans département', caption: 'Rattachés directement à la branche ' + branch.name, employees: unassigned }" /></li>
+                }
+              }
                     @for (department of departmentsOfBranch(branch.id); track department.id) {
                       <li><ng-container *ngTemplateOutlet="departmentNode; context: { $implicit: department }" /></li>
                     } @empty {
@@ -246,9 +251,11 @@
       </div>
       @if (!isCollapsed('department', department.id)) {
       <ul class="org-children">
-        @for (employee of directEmployeesOf(department.id); track employee.id) {
-          <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
-        }
+@if (directEmployeesOf(department.id); as unassigned) {
+                @if (unassigned.length) {
+                  <li><ng-container *ngTemplateOutlet="unassignedGroup; context: { key: 'group:department-' + department.id, label: 'Employés sans équipe', caption: 'Rattachés directement au département ' + department.name, employees: unassigned }" /></li>
+                }
+              }
         @for (team of teamsOf(department.id); track team.id) {
           <li>
             <div class="node node-team">
@@ -277,6 +284,25 @@
           <li class="org-empty">Ajoutez une équipe ; les employés rattachés à ce département apparaîtront ici.</li>
         }
       </ul>
+      }
+    </ng-template>
+
+    <ng-template #unassignedGroup let-key="key" let-label="label" let-caption="caption" let-employees="employees">
+      <div class="node node-group">
+        <button class="node-toggle" type="button" (click)="toggleKey(key)" [class.is-open]="isOpen(key)" [attr.aria-expanded]="isOpen(key)" [attr.aria-label]="(isOpen(key) ? 'Replier ' : 'Déplier ') + label" [title]="isOpen(key) ? 'Replier' : 'Déplier'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button>
+        <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3" /><path d="M3 20v-1.2a4.2 4.2 0 0 1 4.2-4.2h3.6a4.2 4.2 0 0 1 4.2 4.2V20M17 7h4M17 11h4M18 15h3" /></svg></span>
+        <div class="node-copy">
+          <span class="node-kind">Groupe</span>
+          <strong>{{ label }} <span class="group-count">{{ employees.length }}</span></strong>
+          <small>{{ caption }}</small>
+        </div>
+      </div>
+      @if (isOpen(key)) {
+        <ul class="org-children">
+          @for (employee of employees; track employee.id) {
+            <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
+          }
+        </ul>
       }
     </ng-template>
 

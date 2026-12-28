@@ -96,7 +96,7 @@ describe('OrganizationComponent', () => {
   let http: HttpTestingController;
 
   beforeEach(async () => {
-    localStorage.removeItem('rhkusa.org-chart.collapsed');
+    localStorage.removeItem('rhkusa.org-chart.expanded');
     await TestBed.configureTestingModule({
       imports: [OrganizationComponent],
       providers: [
@@ -115,6 +115,9 @@ describe('OrganizationComponent', () => {
     http.expectOne(`${BASE}/org-chart`).flush(chart());
     fixture.detectChanges();
     await fixture.whenStable();
+    // Les tests suivants lisent tout l'arbre : on l'ouvre entièrement (fermé par défaut).
+    component.expandAll('co-kusa');
+    fixture.detectChanges();
   });
 
   afterEach(() => http.match(() => true));
@@ -133,28 +136,39 @@ describe('OrganizationComponent', () => {
     expect(text('.node-team strong')).toEqual(['Paie']);
   });
 
-  it('replie chaque niveau indépendamment et garde l’état des enfants', () => {
-    const toggle = (selector: string) => {
+  it('ouvre l’arbre niveau par niveau, chaque nœud gardant son propre état', () => {
+    const click = (selector: string) => {
       (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(`${selector} .node-toggle`)!.click();
       fixture.detectChanges();
     };
-    // Replier l'équipe Paie : Amel disparaît, le reste reste visible.
-    toggle('.node-team');
-    expect(text('.node-position strong')).toEqual(['Lina Ben Ali', 'Sami Gharbi']);
-    expect(text('.node-team .node-summary')).toEqual(['Replié — 1 employé']);
-
-    // Replier puis rouvrir l'entreprise : l'équipe Paie reste repliée.
-    toggle('.node-company');
-    expect(text('.node-department strong')).toEqual([]);
-    expect(text('.node-company .node-summary')[0]).toContain('2 départements');
-    toggle('.node-company');
-    expect(text('.node-department strong')).toEqual(['Opérations', 'Ressources humaines']);
-    expect(text('.node-position strong')).toEqual(['Lina Ben Ali', 'Sami Gharbi']);
-    expect(component.isCollapsed('team', 'team-paie')).toBeTrue();
-
-    component.expandAll();
+    // Au départ, tout est fermé : seule l'entreprise est visible.
+    component.collapseAll();
     fixture.detectChanges();
-    expect(text('.node-position strong')).toEqual(['Lina Ben Ali', 'Sami Gharbi', 'Amel Trabelsi']);
+    expect(text('.node-company strong')).toEqual(['Kusa']);
+    expect(text('.node-branch strong')).toEqual([]);
+
+    // Entreprise ouverte : branche et départements visibles, eux-mêmes fermés.
+    click('.node-company');
+    expect(text('.node-branch strong')).toEqual(['Sfax']);
+    expect(text('.node-department strong')).toEqual(['Ressources humaines']);
+    expect(text('.node-team strong')).toEqual([]);
+
+    // Département RH ouvert : groupe « Employés sans équipe » et équipe Paie, tous deux fermés.
+    click('.node-department');
+    expect(text('.node-group strong')).toEqual(['Employés sans équipe 1']);
+    expect(text('.node-team strong')).toEqual(['Paie']);
+    expect(text('.node-position strong')).toEqual([]);
+
+    click('.node-group');
+    expect(text('.node-position strong')).toEqual(['Sami Gharbi']);
+    click('.node-team');
+    expect(text('.node-position strong')).toEqual(['Sami Gharbi', 'Amel Trabelsi']);
+
+    // Fermer puis rouvrir l'entreprise : le département, son groupe et l'équipe restent ouverts.
+    click('.node-company');
+    click('.node-company');
+    expect(text('.node-position strong')).toEqual(['Sami Gharbi', 'Amel Trabelsi']);
+    expect(component.isCollapsed('branch', 'br-sfax')).toBeTrue();
   });
 
   it('remplit automatiquement l’organigramme avec les employés de leur fiche', () => {
