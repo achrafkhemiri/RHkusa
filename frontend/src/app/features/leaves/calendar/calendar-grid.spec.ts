@@ -86,6 +86,61 @@ describe('buildMonth', () => {
   });
 });
 
+describe('jours de repos de l’horaire (Days Off)', () => {
+  // Horaire fictif : repos le vendredi et le samedi ; juin 2026 commence un lundi.
+  const daysOff = [
+    { date: '2026-06-05', partial: false, label: 'Jour de repos' },
+    { date: '2026-06-06', partial: false, label: 'Jour de repos' },
+    { date: '2026-06-07', partial: true, label: 'Jour de repos : Société B' },
+  ];
+
+  it('hachure les jours de repos de l’horaire, pas les samedis et dimanches par défaut', () => {
+    const cells = buildMonth(month({ daysOff }));
+    const at = (date: string) => cells.find((cell) => cell.date === date)!;
+    expect(at('2026-06-05').dayOff).toBe('full');
+    expect(at('2026-06-06').dayOff).toBe('full');
+    expect(at('2026-06-07')).toEqual(jasmine.objectContaining({ dayOff: 'partial', dayOffLabel: 'Jour de repos : Société B' }));
+    expect(at('2026-06-08').dayOff).toBeNull();
+    expect(at('2026-06-13').dayOff).toBeNull();
+  });
+
+  it('sans horaire transmis, considère le samedi et le dimanche comme jours de repos', () => {
+    const cells = buildMonth(month());
+    expect(cells.find((cell) => cell.date === '2026-06-06')!.dayOff).toBe('full');
+    expect(cells.find((cell) => cell.date === '2026-06-05')!.dayOff).toBeNull();
+  });
+
+  it('n’affiche pas un congé sur ses jours de repos ou fériés non décomptés', () => {
+    const offDays = ['2026-06-05', '2026-06-06'];
+    const cells = buildMonth(
+      month({ daysOff, leaves: [{ ...leave('a', 'Alice Test', 'APPROVED', '2026-06-04', '2026-06-08'), offDays }] }),
+    );
+    const names = (date: string) => cells.find((cell) => cell.date === date)!.items.map((item) => item.label);
+    expect(names('2026-06-04')).toEqual(['Alice Test']);
+    expect(names('2026-06-05')).toEqual([]);
+    expect(names('2026-06-06')).toEqual([]);
+    expect(names('2026-06-07')).toEqual(['Alice Test']);
+    expect(names('2026-06-08')).toEqual(['Alice Test']);
+  });
+
+  it('ne met pas en avant ni en alerte les jours de repos de la demande examinée', () => {
+    const offDays = ['2026-06-05', '2026-06-06'];
+    const cells = buildMonth(
+      month({ daysOff, leaves: [{ ...leave('f', 'Fanny Test', 'PENDING', '2026-06-04', '2026-06-07'), offDays }] }),
+      {
+        focusId: 'f',
+        focusStart: '2026-06-04',
+        focusEnd: '2026-06-07',
+        days: [{ date: '2026-06-05', absent: ['Alice Test'], pending: [], present: 0, critical: true }],
+      },
+    );
+    const at = (date: string) => cells.find((cell) => cell.date === date)!;
+    expect(at('2026-06-04').inFocus).toBeTrue();
+    expect(at('2026-06-05')).toEqual(jasmine.objectContaining({ inFocus: false, alert: 'none', items: [] }));
+    expect(at('2026-06-07').inFocus).toBeTrue();
+  });
+});
+
 describe('outils de dates du calendrier', () => {
   it('formate et décale les mois', () => {
     expect(formatShortDate('2026-06-03T00:00:00.000Z')).toBe('03/06/2026');

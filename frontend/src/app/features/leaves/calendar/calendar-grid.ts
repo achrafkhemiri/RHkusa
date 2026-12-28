@@ -1,6 +1,7 @@
 import {
   CALENDAR_EVENT_LABELS,
   CalendarEvent,
+  PlanningLeave,
   PlanningMonth,
   ReviewDay,
 } from '../../../core/leaves/leave-planning-api.service';
@@ -32,6 +33,9 @@ export interface CalendarCell {
   date: string | null;
   day: number | null;
   weekend: boolean;
+  /** Jour de repos de l'horaire : pour toutes les entreprises affichées, ou une partie. */
+  dayOff: 'full' | 'partial' | null;
+  dayOffLabel: string;
   today: boolean;
   holiday: string | null;
   inFocus: boolean;
@@ -51,6 +55,11 @@ export interface BuildOptions {
 
 const day = (value: string) => value.slice(0, 10);
 
+/** Le congé couvre-t-il ce jour comme jour de congé (hors repos et fériés non décomptés) ? */
+function leaveCovers(leave: PlanningLeave, iso: string): boolean {
+  return day(leave.startDate) <= iso && day(leave.endDate) >= iso && !leave.offDays?.includes(iso);
+}
+
 export function formatShortDate(value: string): string {
   const [year, month, date] = day(value).split('-');
   return `${date}/${month}/${year}`;
@@ -69,10 +78,14 @@ export function buildMonth(data: PlanningMonth, options: BuildOptions = {}): Cal
   const firstWeekday = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
   const holidays = new Map(data.holidays.map((holiday) => [holiday.date, holiday.name]));
   const analysis = new Map((options.days ?? []).map((item) => [item.date, item]));
+  const daysOff = data.daysOff ? new Map(data.daysOff.map((item) => [item.date, item])) : null;
+  const focusLeave = options.focusId ? data.leaves.find((leave) => leave.id === options.focusId) : undefined;
   const empty = (): CalendarCell => ({
     date: null,
     day: null,
     weekend: false,
+    dayOff: null,
+    dayOffLabel: '',
     today: false,
     holiday: null,
     inFocus: false,
@@ -85,14 +98,20 @@ export function buildMonth(data: PlanningMonth, options: BuildOptions = {}): Cal
   for (let date = 1; date <= daysInMonth; date += 1) {
     const iso = `${year}-${String(month).padStart(2, '0')}-${String(date).padStart(2, '0')}`;
     const weekday = (firstWeekday + date - 1) % 7;
+    // Les jours de repos et fériés de la demande ne sont pas des jours de congé.
     const inFocus =
-      !!options.focusStart && !!options.focusEnd && iso >= day(options.focusStart) && iso <= day(options.focusEnd);
+      !!options.focusStart &&
+      !!options.focusEnd &&
+      iso >= day(options.focusStart) &&
+      iso <= day(options.focusEnd) &&
+      !focusLeave?.offDays?.includes(iso);
     const review = inFocus ? analysis.get(iso) : undefined;
     const cell: CalendarCell = {
       ...empty(),
       date: iso,
       day: date,
       weekend: weekday >= 5,
+      ...dayOffOf(iso, weekday, daysOff),
       today: iso === options.today,
       holiday: holidays.get(iso) ?? null,
       inFocus,
@@ -106,6 +125,19 @@ export function buildMonth(data: PlanningMonth, options: BuildOptions = {}): Cal
     cells.push(empty());
   }
   return cells;
+}
+
+/** Repos d'après l'horaire de la société ; sans cette information : samedi et dimanche. */
+function dayOffOf(
+  iso: string,
+  weekday: number,
+  daysOff: Map<string, { partial: boolean; label: string }> | null,
+): { dayOff: CalendarCell['dayOff']; dayOffLabel: string } {
+  if (!daysOff) {
+    return weekday >= 5 ? { dayOff: 'full', dayOffLabel: 'Jour de repos' } : { dayOff: null, dayOffLabel: '' };
+  }
+  const off = daysOff.get(iso);
+  return off ? { dayOff: off.partial ? 'partial' : 'full', dayOffLabel: off.label } : { dayOff: null, dayOffLabel: '' };
 }
 
 function alertOf(review: ReviewDay | undefined): { alert: CalendarAlert; alertLabel: string } {
@@ -135,7 +167,7 @@ function itemsFor(iso: string, data: PlanningMonth, options: BuildOptions, holid
   if (holiday) {
     items.push({ kind: 'holiday', label: holiday, title: `Jour férié : ${holiday}` });
   }
-  const leaves = data.leaves.filter((leave) => day(leave.startDate) <= iso && day(leave.endDate) >= iso);
+  const leaves = data.leaves.filter((leave) => leaveCovers(leave, iso));
   const focus = leaves.find((leave) => leave.id === options.focusId);
   if (focus) {
     const approved = focus.status === 'APPROVED';

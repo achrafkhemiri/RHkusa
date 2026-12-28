@@ -31,6 +31,7 @@ import {
 } from '../workflows/approval-flow';
 import { WorkflowsService } from '../workflows/workflows.service';
 import { CalendarEventDto } from './dto/calendar.dto';
+import { MonthWorkCalendar } from './month-work-calendar';
 
 const LEAVE_MANAGE = 'leave.manage';
 /** Voir les congés et le planning de tous (inclus dans leave.manage). */
@@ -56,6 +57,7 @@ const leaveSelect = {
       employeeNumber: true,
       firstName: true,
       lastName: true,
+      companyId: true,
       team: { select: { name: true } },
     },
   },
@@ -162,10 +164,19 @@ export class LeavePlanningService {
       const scope = scopeFor(user, LEAVE_READ_ALL);
       const employees = employeeScopeWhere(scope, user.id);
       const units = unitScopeWhere(scope);
+      // Jours de repos : ceux des entreprises des employés du périmètre.
+      const companies = await this.prisma.employee.findMany({
+        where: {
+          AND: [{ status: EmployeeStatus.ACTIVE }, employees ?? {}],
+        },
+        select: { companyId: true },
+        distinct: ['companyId'],
+      });
       return this.month(
         range,
         employees ? { employee: { is: employees } } : {},
         units ? (units.OR.length ? units : { id: { in: [] } }) : {},
+        companies.map((item) => item.companyId ?? null),
         undefined,
         await this.eventFilter(scope, user.id),
       );
@@ -174,6 +185,7 @@ export class LeavePlanningService {
       where: { userId: user.id },
       select: {
         id: true,
+        companyId: true,
         teamId: true,
         departmentId: true,
         branchId: true,
@@ -181,7 +193,13 @@ export class LeavePlanningService {
       },
     });
     if (!employee) {
-      return this.month(range, { id: { in: [] } }, { id: { in: [] } }, false);
+      return this.month(
+        range,
+        { id: { in: [] } },
+        { id: { in: [] } },
+        [null],
+        false,
+      );
     }
     const departmentId =
       employee.departmentId ?? employee.team?.departmentId ?? null;
@@ -195,6 +213,7 @@ export class LeavePlanningService {
       range,
       { employeeId: employee.id },
       this.projectsOf(employee.id, employee.teamId),
+      [employee.companyId ?? null],
       {
         id: employee.id,
         teamId: employee.teamId,
@@ -295,6 +314,7 @@ export class LeavePlanningService {
       range,
       { employeeId: { in: [employee.id, ...peerIds] } },
       this.projectsOf(employee.id, employee.teamId),
+      [employee.companyId ?? null],
     );
 
     // Congés des collègues qui chevauchent la demande (validés ou souhaités).
@@ -578,12 +598,14 @@ export class LeavePlanningService {
     range: MonthRange,
     leavesWhere: Prisma.LeaveRequestWhereInput,
     projectsWhere: Prisma.ProjectWhereInput,
+    /** Entreprises dont les jours de repos (horaire) sont hachurés ; null : horaires généraux. */
+    companyIds: (string | null)[],
     /** Employé qui consulte : seulement les événements qui le concernent. Absent : tous. */
     viewer?: Viewer | false,
     /** RH à périmètre limité : événements de tout le personnel ou de ses unités seulement. */
     eventFilter?: EventFilter,
   ) {
-    const [leaves, events, projects, holidays] = await Promise.all([
+    const [leaves, events, projects, holidays, schedules] = await Promise.all([
       this.prisma.leaveRequest.findMany({
         where: {
           ...leavesWhere,
@@ -628,7 +650,25 @@ export class LeavePlanningService {
         where: { isActive: true },
         select: { name: true, date: true, isRecurring: true, companyId: true },
       }),
+      this.prisma.workSchedule.findMany({
+        where: { isActive: true },
+        select: {
+          id: true,
+          companyId: true,
+          isStandard: true,
+          startDate: true,
+          endDate: true,
+          workingDays: true,
+          priority: true,
+        },
+      }),
     ]);
+    const calendar = new MonthWorkCalendar(
+      range.start,
+      range.end,
+      schedules,
+      holidays,
+    );
     return {
       year: range.year,
       month: range.month,
@@ -645,6 +685,12 @@ export class LeavePlanningService {
           name: fullName(leave.employee),
           team: leave.employee.team?.name ?? null,
         },
+        // Repos et jours fériés de la période : non décomptés, donc pas affichés en congé.
+        offDays: calendar.offDays(
+          leave.startDate,
+          leave.endDate,
+          leave.employee.companyId ?? null,
+        ),
       })),
       events: await this.withAudienceLabels(
         viewer === undefined
@@ -659,7 +705,27 @@ export class LeavePlanningService {
       ),
       projects,
       holidays: this.holidaysIn(range, await this.withCompanyNames(holidays)),
+      daysOff: calendar.daysOff(await this.companyNames(companyIds)),
     };
+  }
+
+  /** Entreprises (avec leur nom) dont les jours de repos sont affichés. */
+  private async companyNames(companyIds: (string | null)[]) {
+    const unique = [...new Set(companyIds)];
+    const ids = unique.filter((id): id is string => !!id);
+    const companies = ids.length
+      ? await this.prisma.company.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const names = new Map(
+      companies.map((company) => [company.id, company.name]),
+    );
+    return unique.map((id) => ({
+      id,
+      name: id ? (names.get(id) ?? 'Entreprise') : 'Horaire général',
+    }));
   }
 
   /** Un jour férié propre à une entreprise est affiché avec son nom : « Fête locale (Kusa) ». */

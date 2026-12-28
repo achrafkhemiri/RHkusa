@@ -27,6 +27,10 @@
     <li><span class="swatch chip-project-start"></span>Début de projet</li>
     <li><span class="swatch chip-project-end"></span>Fin de projet</li>
     <li><span class="swatch swatch-holiday"></span>Jour férié</li>
+    <li><span class="swatch swatch-day-off"></span>Jour de repos (horaire)</li>
+    @if (hasPartialDaysOff()) {
+      <li><span class="swatch swatch-day-off-partial"></span>Repos d'une partie des entreprises</li>
+    }
   </ul>
 
   <div class="cal-scroll">
@@ -35,10 +39,13 @@
         <div class="weekday" [class.weekend]="index >= 5" role="columnheader">{{ weekday }}</div>
       }
       @for (cell of cells(); track $index) {
-        <div [class]="cellClass(cell)" [title]="cell.alertLabel" role="gridcell" (click)="onDay(cell)">
+        <div [class]="cellClass(cell)" [title]="cellTitle(cell)" role="gridcell" (click)="onDay(cell)">
           @if (cell.day !== null) {
             <div class="cell-top">
               <span class="num">{{ cell.day }}</span>
+              @if (cell.dayOff && cell.alert === 'none') {
+                <span class="day-off-tag">{{ cell.dayOff === 'full' ? 'Repos' : 'Repos partiel' }}</span>
+              }
               @if (cell.alert !== 'none') {
                 <span class="alert-badge">
                   @if (cell.alert !== 'pending') {
@@ -71,6 +78,9 @@
           <p class="section-kicker">Détail du jour</p>
           <h2 id="day-title">{{ dayTitle(cell.date!) }}</h2>
           <p class="day-sub">{{ cell.items.length }} élément(s) au calendrier</p>
+          @if (cell.dayOff) {
+            <p class="day-sub day-off-note">{{ cell.dayOffLabel }} · non décompté des congés</p>
+          }
         </div>
         <button class="icon-button" type="button" (click)="closeDay()" aria-label="Fermer" title="Fermer">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>

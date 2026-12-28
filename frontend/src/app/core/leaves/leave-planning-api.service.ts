@@ -42,6 +42,16 @@ export interface PlanningLeave {
   requestedDays: number;
   leaveType: string;
   employee: { id: string; employeeNumber: string; name: string; team: string | null };
+  /** Jours de la période non décomptés (repos de l'horaire, jours fériés) : pas affichés en congé. */
+  offDays?: string[];
+}
+
+/** Jour de repos de l'horaire de la société (« Day Off »), hachuré dans le calendrier. */
+export interface CalendarDayOff {
+  date: string;
+  /** Repos pour une partie seulement des entreprises affichées. */
+  partial: boolean;
+  label: string;
 }
 
 export interface CalendarEvent {
@@ -72,6 +82,8 @@ export interface PlanningMonth {
   events: CalendarEvent[];
   projects: PlanningProject[];
   holidays: { name: string; date: string }[];
+  /** Absent (ancienne API) : samedi et dimanche. */
+  daysOff?: CalendarDayOff[];
 }
 
 /** Analyse d'un jour de la demande : collègues absents, en attente, encore présents. */

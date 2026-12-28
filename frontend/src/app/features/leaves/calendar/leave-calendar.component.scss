@@ -7,6 +7,7 @@
   --c-project-start: #0ea5e9;
   --c-project-end: #8b5cf6;
   --c-holiday: #64748b;
+  --c-day-off: #6366f1;
   --c-alert: #ef4444;
   display: block;
 }
@@ -143,6 +144,47 @@
   border: 1px solid color-mix(in srgb, var(--c-holiday) 40%, transparent);
 }
 
+// Jours de repos de l'horaire : fines hachures croisées (les fériés ont des bandes larges).
+.swatch-day-off,
+.cell.day-off {
+  background:
+    repeating-linear-gradient(45deg, color-mix(in srgb, var(--c-day-off) 20%, transparent) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(-45deg, color-mix(in srgb, var(--c-day-off) 20%, transparent) 0 1px, transparent 1px 7px),
+    color-mix(in srgb, var(--c-day-off) 4%, var(--surface-2));
+}
+
+.swatch-day-off {
+  border: 1px solid color-mix(in srgb, var(--c-day-off) 40%, transparent);
+}
+
+// Repos d'une partie seulement des entreprises : hachures simples, plus légères.
+.swatch-day-off-partial,
+.cell.day-off-partial {
+  background:
+    repeating-linear-gradient(45deg, color-mix(in srgb, var(--c-day-off) 16%, transparent) 0 1px, transparent 1px 7px),
+    var(--surface);
+}
+
+.swatch-day-off-partial {
+  border: 1px dashed color-mix(in srgb, var(--c-day-off) 45%, transparent);
+}
+
+.day-off-tag {
+  color: color-mix(in srgb, var(--c-day-off) 75%, var(--text-2));
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.day-off-note {
+  color: color-mix(in srgb, var(--c-day-off) 75%, var(--text-2));
+  font-weight: 600;
+}
+
 // ── Grille ──
 .cal-scroll {
   overflow-x: auto;
@@ -188,10 +230,6 @@
 
 .cell.outside {
   background: var(--surface-2);
-}
-
-.cell.weekend {
-  background: color-mix(in srgb, var(--surface-2) 70%, var(--surface));
 }
 
 .cell.holiday {

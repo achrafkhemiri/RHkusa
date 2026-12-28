@@ -52,6 +52,8 @@ describe('LeavePlanningService', () => {
     },
     project: { findMany: jest.fn() },
     publicHoliday: { findMany: jest.fn() },
+    workSchedule: { findMany: jest.fn() },
+    company: { findMany: jest.fn() },
   };
   const workflowsMock = {
     stepsOf: (request: { approvalSteps?: ApprovalStepState[] | null }) =>
@@ -64,6 +66,8 @@ describe('LeavePlanningService', () => {
     prismaMock.calendarEvent.findMany.mockResolvedValue([]);
     prismaMock.project.findMany.mockResolvedValue([]);
     prismaMock.publicHoliday.findMany.mockResolvedValue([]);
+    prismaMock.workSchedule.findMany.mockResolvedValue([]);
+    prismaMock.company.findMany.mockResolvedValue([]);
     for (const model of [
       prismaMock.branch,
       prismaMock.department,
@@ -303,6 +307,59 @@ describe('LeavePlanningService', () => {
     expect(result.events.map((item) => item.id)).toEqual(['ev', 'mine']);
     expect(result.events[1].audienceLabel).toBe('Équipe : Web');
     expect(result.events[0].audienceLabel).toBe('Tout le personnel');
+  });
+
+  it('hatches the days off of the employee company and hides them from their leaves', async () => {
+    prismaMock.employee.findUnique.mockResolvedValue({
+      id: 'e1',
+      companyId: 'kusa',
+      teamId: null,
+      departmentId: null,
+      branchId: null,
+    });
+    prismaMock.company.findMany.mockResolvedValue([
+      { id: 'kusa', name: 'Kusa' },
+    ]);
+    // Kusa : repos le vendredi et le samedi.
+    prismaMock.workSchedule.findMany.mockResolvedValue([
+      {
+        id: 's1',
+        companyId: 'kusa',
+        isStandard: true,
+        startDate: null,
+        endDate: null,
+        workingDays: ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY'],
+        priority: 0,
+      },
+    ]);
+    prismaMock.leaveRequest.findMany.mockResolvedValue([
+      {
+        id: 'l1',
+        status: LeaveRequestStatus.APPROVED,
+        startDate: new Date('2027-01-06T00:00:00.000Z'),
+        endDate: new Date('2027-01-10T00:00:00.000Z'),
+        requestedDays: 3,
+        employee: {
+          id: 'e1',
+          employeeNumber: 'EMP-1',
+          firstName: 'Demo',
+          lastName: 'Employe',
+          companyId: 'kusa',
+          team: null,
+        },
+        leaveType: { name: 'Congé annuel' },
+      },
+    ]);
+
+    const result = await service.planning(employee, 2027, 1);
+
+    expect(result.daysOff.slice(0, 2)).toEqual([
+      { date: '2027-01-01', partial: false, label: 'Jour de repos' },
+      { date: '2027-01-02', partial: false, label: 'Jour de repos' },
+    ]);
+    expect(result.daysOff).toHaveLength(10);
+    // Mercredi 6 → dimanche 10 : le vendredi 8 et le samedi 9 ne sont pas décomptés.
+    expect(result.leaves[0].offDays).toEqual(['2027-01-08', '2027-01-09']);
   });
 
   it('locates the month of an event only when the user can see it', async () => {

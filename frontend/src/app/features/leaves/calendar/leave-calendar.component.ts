@@ -34,6 +34,8 @@ export class LeaveCalendarComponent {
     const data = this.data();
     return data ? buildMonth(data, this.options()) : [];
   });
+  /** Légende : repos partiels (une partie des entreprises) présents ce mois-ci. */
+  readonly hasPartialDaysOff = computed(() => this.cells().some((cell) => cell.dayOff === 'partial'));
   readonly label = computed(() => {
     const data = this.data();
     return data ? monthLabel(data.year, data.month) : '';
@@ -42,7 +44,7 @@ export class LeaveCalendarComponent {
   cellClass(cell: CalendarCell): string {
     const classes = ['cell', `alert-${cell.alert}`];
     if (cell.day === null) classes.push('outside');
-    if (cell.weekend) classes.push('weekend');
+    if (cell.dayOff) classes.push(cell.dayOff === 'full' ? 'day-off' : 'day-off-partial');
     if (cell.today) classes.push('today');
     if (cell.holiday) classes.push('holiday');
     if (cell.inFocus) classes.push('in-focus');
@@ -66,6 +68,11 @@ export class LeaveCalendarComponent {
     return this.hidden(cell)
       .map((item) => item.title)
       .join('\n');
+  }
+
+  /** Infobulle de la case : alerte d'équipe, sinon jour de repos. */
+  cellTitle(cell: CalendarCell): string {
+    return [cell.alertLabel, cell.dayOffLabel].filter(Boolean).join('\n');
   }
 
   alertText(cell: CalendarCell): string {
