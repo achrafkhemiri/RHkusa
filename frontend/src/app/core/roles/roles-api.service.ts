@@ -24,6 +24,16 @@ export interface PermissionSummary {
   level?: 'read' | 'manage' | 'self';
 }
 
+/** Personne qui a un rôle, avec son périmètre propre éventuel (null : celui du rôle). */
+export interface RoleMember {
+  userId: string;
+  email: string;
+  active: boolean;
+  name: string;
+  employeeNumber: string | null;
+  dataScope: DataScope | null;
+}
+
 export interface ManagedRole extends RoleSummary {
   permissions: PermissionSummary[];
   /** Nombre de comptes ayant ce rôle. */
@@ -107,6 +117,22 @@ export class RolesApiService {
 
   updateRoleScope(id: string, dataScope: DataScope): Observable<ManagedRole> {
     return this.http.put<ManagedRole>(`${API_URL}/roles/${id}/scope`, { dataScope });
+  }
+
+  listRoleMembers(id: string): Observable<RoleMember[]> {
+    return this.http.get<RoleMember[]>(`${API_URL}/roles/${id}/members`);
+  }
+
+  /** Périmètre propre à une personne pour ce rôle ; null : elle reprend celui du rôle. */
+  updateMemberScope(
+    id: string,
+    userId: string,
+    dataScope: DataScope | null,
+  ): Observable<{ userId: string; dataScope: DataScope | null }> {
+    return this.http.put<{ userId: string; dataScope: DataScope | null }>(
+      `${API_URL}/roles/${id}/members/${userId}/scope`,
+      { dataScope },
+    );
   }
 
   listAccessGrants(): Observable<AccessGrant[]> {

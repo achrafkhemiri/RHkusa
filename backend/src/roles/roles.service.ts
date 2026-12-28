@@ -6,7 +6,7 @@ import {
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
-import { DataScope, Prisma } from '@prisma/client';
+import { DataScope, Prisma, UserStatus } from '@prisma/client';
 import { LEADERSHIP_DATA_SCOPES } from '../auth/data-scope';
 import {
   ADMIN_ROLE_CODE,
@@ -350,6 +350,86 @@ export class RolesService implements OnModuleInit {
       include: roleInclude,
     });
     return this.toRoleResponse(updated);
+  }
+
+  /**
+   * Personnes qui ont ce rôle (attribué à leur compte) : nom, matricule et périmètre propre
+   * éventuel, qui remplace pour elles celui du rôle.
+   */
+  async members(id: string) {
+    await this.requireRole(id);
+    const links = await this.prisma.userRole.findMany({
+      where: { roleId: id },
+      select: {
+        dataScope: true,
+        user: {
+          select: {
+            id: true,
+            email: true,
+            status: true,
+            employee: {
+              select: { firstName: true, lastName: true, employeeNumber: true },
+            },
+          },
+        },
+      },
+    });
+    return links
+      .map(({ dataScope, user }) => ({
+        userId: user.id,
+        email: user.email,
+        active: user.status === UserStatus.ACTIVE,
+        name: user.employee
+          ? `${user.employee.firstName} ${user.employee.lastName}`.trim()
+          : user.email,
+        employeeNumber: user.employee?.employeeNumber ?? null,
+        dataScope: dataScope ?? null,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  }
+
+  /**
+   * Périmètre propre à une personne pour ce rôle (ex. un RH qui ne voit que son équipe,
+   * un autre tout son département) ; null : elle reprend celui du rôle.
+   */
+  async updateMemberScope(
+    id: string,
+    userId: string,
+    dataScope: DataScope | null,
+  ) {
+    const role = await this.requireRole(id);
+    if (
+      role.code === ADMIN_ROLE_CODE &&
+      dataScope !== null &&
+      dataScope !== DataScope.ALL
+    ) {
+      throw new BadRequestException(
+        'Le rôle Super administrateur voit toujours toute l’organisation.',
+      );
+    }
+    const link = await this.prisma.userRole.findUnique({
+      where: { userId_roleId: { userId, roleId: id } },
+      select: { id: true },
+    });
+    if (!link) {
+      throw new NotFoundException('Cette personne n’a pas ce rôle.');
+    }
+    await this.prisma.userRole.update({
+      where: { id: link.id },
+      data: { dataScope },
+    });
+    return { userId, dataScope };
+  }
+
+  private async requireRole(id: string) {
+    const role = await this.prisma.role.findUnique({
+      where: { id },
+      select: { id: true, code: true },
+    });
+    if (!role) {
+      throw new NotFoundException('Rôle introuvable.');
+    }
+    return role;
   }
 
   /** Périmètre enregistré ; à défaut, celui appliqué par le contrôle d'accès. */

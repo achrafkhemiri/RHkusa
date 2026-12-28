@@ -367,3 +367,17 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .scope-option:disabled { cursor: not-allowed; opacity: .6; }
 .scope-current { align-items: center; color: var(--text-3); display: flex; flex-wrap: wrap; font-size: .8rem; gap: .5rem; margin: 0; }
 @media (max-width: 720px) { .scope-options { grid-template-columns: 1fr; } }
+.member-scopes { border-top: 1px solid var(--accent-line); display: grid; gap: .6rem; padding-top: .8rem; }
+.member-heading { align-items: flex-start; display: flex; gap: .75rem; justify-content: space-between; }
+.member-heading h4 { color: var(--text); font-size: .86rem; font-weight: 720; margin: 0 0 .2rem; }
+.member-heading p { color: var(--text-3); font-size: .75rem; line-height: 1.45; margin: 0; }
+.member-count { background: var(--surface); border: 1px solid var(--accent-line); border-radius: 999px; color: var(--text-2); flex: none; font-size: .7rem; font-weight: 680; padding: .2rem .6rem; white-space: nowrap; }
+.member-search { background: var(--surface); border: 1px solid var(--accent-line); border-radius: .6rem; color: var(--text); font: inherit; font-size: .8rem; padding: .45rem .7rem; }
+.member-list { display: grid; gap: .35rem; list-style: none; margin: 0; max-height: 15rem; overflow-y: auto; padding: 0; }
+.member-list li { align-items: center; background: var(--surface); border: 1px solid var(--accent-line); border-radius: .6rem; display: flex; gap: .75rem; justify-content: space-between; padding: .45rem .6rem; }
+.member-list li.has-own { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.member-name { display: grid; min-width: 0; }
+.member-name strong { color: var(--text); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-name small { color: var(--text-3); font-size: .7rem; }
+.member-list select { background: var(--surface-2); border: 1px solid var(--accent-line); border-radius: .5rem; color: var(--text); flex: none; font: inherit; font-size: .76rem; max-width: 55%; padding: .35rem .5rem; }
+.member-list li.member-empty, .member-empty { background: none; border: 0; color: var(--text-3); font-size: .76rem; margin: 0; padding: .2rem 0; }

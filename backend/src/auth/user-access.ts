@@ -131,9 +131,15 @@ export function toAuthenticatedUser(
     return role.code;
   });
   const leadershipIds = new Set(leadershipRoles.map((role) => role.id));
+  // Périmètre propre à la personne pour un rôle attribué : il remplace celui du rôle.
+  const ownScopes = new Map(
+    user.roles
+      .filter(({ dataScope }) => !!dataScope)
+      .map(({ role, dataScope }) => [role.id, dataScope]),
+  );
   const scopeRoles: ScopeRoleInput[] = allRoles.map((role) => ({
     code: role.code,
-    dataScope: role.dataScope ?? null,
+    dataScope: ownScopes.get(role.id) ?? role.dataScope ?? null,
     permissions: withImpliedPermissions(
       role.permissions.map(({ permission }) => permission.code),
     ),

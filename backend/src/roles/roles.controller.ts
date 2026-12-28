@@ -18,6 +18,7 @@ import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { RenameRoleDto } from './dto/rename-role.dto';
 import { UpdateRoleScopeDto } from './dto/update-role-scope.dto';
+import { UpdateMemberScopeDto } from './dto/update-member-scope.dto';
 import { UpdateRolePermissionsDto } from './dto/update-role-permissions.dto';
 import { RolesService } from './roles.service';
 
@@ -62,6 +63,28 @@ export class RolesController {
     @Body() dto: UpdateRoleScopeDto,
   ) {
     return this.rolesService.updateScope(id, dto.dataScope);
+  }
+
+  /** Personnes qui ont ce rôle, avec leur périmètre propre éventuel. */
+  @Get(':id/members')
+  @RequirePermissions('role.read')
+  members(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.rolesService.members(id);
+  }
+
+  /** Périmètre propre à une personne pour ce rôle (null : celui du rôle). */
+  @Put(':id/members/:userId/scope')
+  @RequirePermissions('role.manage')
+  updateMemberScope(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Body() dto: UpdateMemberScopeDto,
+  ) {
+    return this.rolesService.updateMemberScope(
+      id,
+      userId,
+      dto.dataScope ?? null,
+    );
   }
 
   /** Change le nom affiché ; le code (utilisé par le code) ne change jamais. */

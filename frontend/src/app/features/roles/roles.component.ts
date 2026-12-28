@@ -4,6 +4,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import {
   ManagedRole,
   PermissionSummary,
+  RoleMember,
   RolesApiService,
 } from '../../core/roles/roles-api.service';
 import { AuthService } from '../../core/auth/auth.service';
@@ -63,6 +64,25 @@ export class RolesComponent implements OnInit {
   readonly scopeLabel = scopeLabel;
   readonly scopeDescription = scopeDescription;
   readonly hasScopeChange = computed(() => this.selectedScope() !== this.savedScope());
+
+  /** Personnes du rôle ouvert, avec leur périmètre propre (exceptions au périmètre du rôle). */
+  readonly members = signal<RoleMember[] | null>(null);
+  readonly membersError = signal('');
+  readonly memberSearch = signal('');
+  /** Personne dont le périmètre est en cours d'enregistrement. */
+  readonly savingMember = signal('');
+  readonly memberExceptions = computed(() => (this.members() ?? []).filter((member) => !!member.dataScope));
+  readonly shownMembers = computed(() => {
+    const query = this.memberSearch().trim().toLowerCase();
+    const members = this.members() ?? [];
+    // En lecture : seulement les personnes qui ont leur propre périmètre.
+    const list = this.permissionMode() === 'edit' ? members : members.filter((member) => !!member.dataScope);
+    return query
+      ? list.filter((member) =>
+          `${member.name} ${member.employeeNumber ?? ''} ${member.email}`.toLowerCase().includes(query),
+        )
+      : list;
+  });
   readonly permissionSearch = signal('');
   readonly roleSearch = signal('');
   /** Fenêtre ouverte sur un rôle : consultation ou modification de ses permissions. */
@@ -187,8 +207,56 @@ export class RolesComponent implements OnInit {
     this.permissionSearch.set('');
     this.selectRoleById(roleId);
     this.permissionMode.set(mode);
+    this.loadMembers(roleId);
     const dialog = this.permissionDialog?.nativeElement;
     if (dialog && !dialog.open) dialog.showModal();
+  }
+
+  /** Personnes du rôle (pas pour un rôle de responsabilité, attribué par l'organigramme). */
+  private loadMembers(roleId: string): void {
+    this.members.set(null);
+    this.membersError.set('');
+    this.memberSearch.set('');
+    if (this.selectedRole()?.isLeadership) return;
+    this.api.listRoleMembers(roleId).subscribe({
+      next: (members) => {
+        if (this.selectedRoleId() === roleId) this.members.set(members);
+      },
+      error: (error: unknown) =>
+        this.membersError.set(apiErrorMessage(error, 'Impossible de charger les personnes de ce rôle.')),
+    });
+  }
+
+  onMemberSearch(event: Event): void {
+    this.memberSearch.set((event.target as HTMLInputElement).value);
+  }
+
+  /** Périmètre propre d'une personne ('' : celui du rôle), enregistré aussitôt. */
+  setMemberScope(member: RoleMember, select: HTMLSelectElement): void {
+    const roleId = this.selectedRoleId();
+    const dataScope = (select.value || null) as DataScope | null;
+    if (dataScope === member.dataScope) return;
+    this.savingMember.set(member.userId);
+    this.error.set('');
+    this.api.updateMemberScope(roleId, member.userId, dataScope).subscribe({
+      next: () => {
+        this.savingMember.set('');
+        this.members.update((members) =>
+          (members ?? []).map((item) => (item.userId === member.userId ? { ...item, dataScope } : item)),
+        );
+        this.success.set(
+          dataScope
+            ? `${member.name} : périmètre « ${scopeLabel(dataScope)} » pour ce rôle.`
+            : `${member.name} reprend le périmètre du rôle.`,
+        );
+      },
+      error: (error: unknown) => {
+        this.savingMember.set('');
+        // Le choix affiché revient à la valeur enregistrée.
+        select.value = member.dataScope ?? '';
+        this.error.set(apiErrorMessage(error, 'Le périmètre de cette personne n’a pas pu être enregistré.'));
+      },
+    });
   }
 
   closePermissionDialog(): void {

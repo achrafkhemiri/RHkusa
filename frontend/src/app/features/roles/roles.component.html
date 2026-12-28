@@ -192,6 +192,53 @@
             } @else {
               <p class="scope-current"><span class="scope-badge" [class.is-wide]="selectedScope() === 'ALL'">{{ scopeLabel(selectedScope()) }}</span> {{ scopeDescription(selectedScope()) }}</p>
             }
+
+            @if (!role.isLeadership) {
+              <div class="member-scopes" aria-labelledby="member-scope-title">
+                <div class="member-heading">
+                  <div>
+                    <h4 id="member-scope-title">Périmètre par personne</h4>
+                    <p>Pour une personne qui a ce rôle mais un autre périmètre (ex. un RH qui ne voit que son équipe, un autre tout son département). Sans réglage, elle suit le périmètre du rôle.</p>
+                  </div>
+                  @if (members(); as list) {
+                    <span class="member-count">{{ memberExceptions().length }} exception{{ memberExceptions().length === 1 ? '' : 's' }} · {{ list.length }} personne{{ list.length === 1 ? '' : 's' }}</span>
+                  }
+                </div>
+                @if (membersError()) {
+                  <p class="member-empty">{{ membersError() }}</p>
+                } @else if (members() === null) {
+                  <p class="member-empty">Chargement des personnes…</p>
+                } @else if (!members()!.length) {
+                  <p class="member-empty">Aucun compte n’a encore ce rôle.</p>
+                } @else {
+                  @if (permissionMode() === 'edit' && members()!.length > 6) {
+                    <input class="member-search" type="search" [value]="memberSearch()" (input)="onMemberSearch($event)" placeholder="Rechercher une personne" aria-label="Rechercher une personne de ce rôle" />
+                  }
+                  <ul class="member-list">
+                    @for (member of shownMembers(); track member.userId) {
+                      <li [class.has-own]="!!member.dataScope">
+                        <div class="member-name">
+                          <strong>{{ member.name }}</strong>
+                          <small>{{ member.employeeNumber ?? member.email }}{{ member.active ? '' : ' · compte désactivé' }}</small>
+                        </div>
+                        @if (permissionMode() === 'edit') {
+                          <select [attr.aria-label]="'Périmètre de ' + member.name" [value]="member.dataScope ?? ''" [disabled]="savingMember() === member.userId || role.code === 'ADMIN'" (change)="setMemberScope(member, $any($event.target))">
+                            <option value="" [selected]="!member.dataScope">Comme le rôle ({{ scopeLabel(savedScope()) }})</option>
+                            @for (option of dataScopes; track option.value) {
+                              <option [value]="option.value" [selected]="member.dataScope === option.value">{{ option.label }}</option>
+                            }
+                          </select>
+                        } @else {
+                          <span class="scope-badge" [class.is-wide]="member.dataScope === 'ALL'">{{ scopeLabel(member.dataScope!) }}</span>
+                        }
+                      </li>
+                    } @empty {
+                      <li class="member-empty">{{ permissionMode() === 'edit' ? 'Aucune personne ne correspond à votre recherche.' : 'Toutes les personnes suivent le périmètre du rôle.' }}</li>
+                    }
+                  </ul>
+                }
+              </div>
+            }
           </section>
 
           <label class="search-field dialog-search" for="permission-search">

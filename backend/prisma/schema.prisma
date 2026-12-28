@@ -257,11 +257,13 @@ model AccessGrant {
 }
 
 model UserRole {
-  id     String @id @default(uuid()) @map("_id")
-  userId String
-  roleId String
-  user   User   @relation(fields: [userId], references: [id])
-  role   Role   @relation(fields: [roleId], references: [id])
+  id        String     @id @default(uuid()) @map("_id")
+  userId    String
+  roleId    String
+  // Périmètre propre à cette personne pour ce rôle (vide = celui du rôle)
+  dataScope DataScope?
+  user      User       @relation(fields: [userId], references: [id])
+  role      Role       @relation(fields: [roleId], references: [id])
 
   @@unique([userId, roleId])
 }

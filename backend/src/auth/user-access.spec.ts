@@ -33,6 +33,52 @@ function userWithRole(
   };
 }
 
+describe('toAuthenticatedUser — périmètre propre à une personne', () => {
+  // Deux RH du même rôle (périmètre : sa branche), placés dans la même équipe.
+  const hr = (dataScope: string | null) =>
+    toAuthenticatedUser({
+      id: 'user-hr',
+      email: 'rh@example.test',
+      mustChangePassword: false,
+      roles: [
+        {
+          dataScope,
+          role: {
+            id: 'role-hr',
+            code: 'HR_MANAGER',
+            name: 'Responsable RH',
+            dataScope: 'BRANCH',
+            permissions: [permission('employee.manage')],
+          },
+        },
+      ] as unknown as AccessUser['roles'],
+      employee: {
+        id: 'emp-hr',
+        status: 'ACTIVE',
+        companyId: 'company',
+        branchId: 'branch',
+        departmentId: 'department',
+        teamId: 'team',
+      },
+    });
+
+  it('garde le périmètre du rôle sans réglage propre', () => {
+    const scope = hr(null).access!.byPermission['employee.manage'];
+    expect(scope.branchIds).toEqual(['branch']);
+  });
+
+  it('remplace pour cette personne le périmètre du rôle : son équipe, ou son département', () => {
+    const team = hr('TEAM').access!.byPermission['employee.manage'];
+    expect(team.branchIds).toEqual([]);
+    expect(team.departmentIds).toEqual([]);
+    expect(team.teamIds).toEqual(['team']);
+
+    const department = hr('DEPARTMENT').access!.byPermission['employee.manage'];
+    expect(department.branchIds).toEqual([]);
+    expect(department.departmentIds).toEqual(['department']);
+  });
+});
+
 describe('toAuthenticatedUser', () => {
   it('donne à chaque employé les droits de son poste (son rôle)', () => {
     const director = toAuthenticatedUser(
