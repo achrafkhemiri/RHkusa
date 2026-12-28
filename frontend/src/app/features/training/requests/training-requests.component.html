@@ -106,11 +106,11 @@
                   @for (item of member.enrollments; track item.id) {
                     <div class="enrollment-line">
                       <span>{{ item.course.title }}@if (item.course.isMandatory) { <span class="tag tag-red">Obligatoire</span> }</span>
-                      @if (item.course.courseType !== 'INTERNAL') {
+                      @if (hasVideo(item.course)) {
                         <span class="mini-progress"><span [style.width.%]="item.watchedPercent"></span></span>
                         <small>{{ item.watchedPercent }} %</small>
                       } @else {
-                        <span></span><small>Interne</small>
+                        <span></span><small>{{ typeLabels[item.course.courseType] }}</small>
                       }
                       <span class="status-pill" [class]="item.status === 'COMPLETED' ? 'status-ACTIVE' : 'status-SCHEDULED'">{{ enrollmentLabels[item.status] }}</span>
                     </div>
@@ -253,6 +253,18 @@
             <span>Lien de la formation</span>
             <input name="providerUrl" type="url" [(ngModel)]="draft.providerUrl" maxlength="500" placeholder="https://…" />
           </label>
+          <div class="field">
+            <span>Date et heure souhaitées</span>
+            <div class="date-time">
+              <input name="preferredDate" type="date" [(ngModel)]="draft.date" aria-label="Date souhaitée" />
+              <input name="preferredTime" type="time" [(ngModel)]="draft.time" [disabled]="!draft.date" aria-label="Heure souhaitée (heures et minutes)" />
+            </div>
+          </div>
+          <label class="field">
+            <span>Lieu ou lien de réunion</span>
+            <input name="preferredPlace" [(ngModel)]="draft.place" maxlength="300" placeholder="ex. Salle B ou https://…" />
+          </label>
+          <p class="request-hint span-2">Facultatif. Une fois la demande validée, la formation est ajoutée à votre calendrier à cette date.</p>
         </div>
         <label class="field">
           <span>Description</span>

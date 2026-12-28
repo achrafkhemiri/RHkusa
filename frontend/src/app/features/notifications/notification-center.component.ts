@@ -32,6 +32,9 @@ export function notificationTarget(item: Pick<AppNotification, 'type' | 'entityI
     case 'TRAINING_REQUEST_DECIDED':
     case 'TRAINING_REQUEST_UPDATED':
       return { path: '/training/requests', queryParams: focus };
+    // Formation à présence obligatoire : sa carte dans le catalogue.
+    case 'TRAINING_REQUIRED':
+      return { path: '/training/catalog', queryParams: focus };
     // Inscription à un cours : l'inscription à ce cours.
     case 'TRAINING_ENROLLED':
       return { path: '/training/enrollments', queryParams: focus };

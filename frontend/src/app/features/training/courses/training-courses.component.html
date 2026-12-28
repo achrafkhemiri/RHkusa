@@ -56,7 +56,7 @@
       <div class="search-box select-filter">
         <select aria-label="Filtrer par type" [value]="typeFilter()" (change)="typeFilter.set($any($event.target).value)">
           <option value="">Tous les types</option>
-          @for (type of courseTypes; track type) {
+          @for (type of courseTypes(); track type) {
             <option [value]="type">{{ typeLabels[type] }}</option>
           }
         </select>

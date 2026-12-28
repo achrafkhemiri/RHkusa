@@ -97,57 +97,81 @@
         </div>
       </section>
 
-      <!-- 3. Détails selon le type -->
+      <!-- 3. Détails de la formation (selon le type) -->
       <section class="content-card form-block">
         <header class="block-heading">
           <span class="step">3</span>
           <div>
-            <h2>{{ form.courseType === 'YOUTUBE' ? 'Détails de la vidéo YouTube' : form.courseType === 'PLAYLIST' ? 'Détails de la playlist' : 'Détails de la formation interne' }}</h2>
-            <p>{{ form.courseType === 'INTERNAL' ? 'Organisation pratique : formateur, lieu, budget.' : 'La progression est enregistrée pendant la lecture ; le cours est terminé à 80 %.' }}</p>
+            <h2>Détails de la formation</h2>
+            <p>{{ detailsText[form.courseType] }}</p>
           </div>
         </header>
         <div class="form-grid">
-          @if (form.courseType !== 'INTERNAL') {
-            <label class="field span-2">
-              <span>{{ form.courseType === 'YOUTUBE' ? 'Lien de la vidéo *' : 'Lien de la playlist *' }}</span>
-              <input name="video" [(ngModel)]="form.video" [placeholder]="form.courseType === 'YOUTUBE' ? 'https://www.youtube.com/watch?v=…' : 'https://www.youtube.com/playlist?list=…'" />
-            </label>
-            @if (previewId(); as id) {
-              <div class="video-preview span-2">
-                <img [src]="'https://img.youtube.com/vi/' + id + '/mqdefault.jpg'" alt="Aperçu de la vidéo" loading="lazy" />
-                <span>Vidéo reconnue : <code>{{ id }}</code></span>
-              </div>
-            }
-          } @else {
+          @if (details().provider) {
             <label class="field">
-              <span>Organisme / prestataire</span>
-              <input name="provider" [(ngModel)]="form.provider" maxlength="160" />
+              <span>{{ form.courseType === 'ONLINE' ? 'Plateforme / organisme' : 'Organisme / prestataire' }}</span>
+              <input name="provider" [(ngModel)]="form.provider" maxlength="160" [placeholder]="form.courseType === 'ONLINE' ? 'ex. Teams, Zoom, Coursera…' : 'ex. Cabinet de formation'" />
             </label>
-            <label class="field">
-              <span>Formateur</span>
-              <input name="instructorName" [(ngModel)]="form.instructorName" maxlength="160" />
-            </label>
+          }
+          <label class="field">
+            <span>Formateur</span>
+            <input name="instructorName" [(ngModel)]="form.instructorName" maxlength="160" />
+          </label>
+          @if (details().location) {
             <label class="field">
               <span>Lieu / salle</span>
-              <input name="location" [(ngModel)]="form.location" maxlength="160" />
+              <input name="location" [(ngModel)]="form.location" maxlength="160" [placeholder]="form.courseType === 'ONSITE' ? 'ex. Salle de réunion, 2e étage' : 'ex. Locaux du prestataire'" />
             </label>
+          }
+          @if (details().meetingLink) {
             <label class="field">
               <span>Lien de réunion</span>
               <input type="url" name="meetingLink" [(ngModel)]="form.meetingLink" placeholder="https://…" />
             </label>
+          }
+
+          <div class="field span-2">
+            <span>Tarification</span>
+            <div class="pricing" role="radiogroup" aria-label="Tarification">
+              <label class="check"><input type="radio" name="pricing" [checked]="!form.isPaid" (change)="setPaid(false)" /> Gratuit</label>
+              <label class="check"><input type="radio" name="pricing" [checked]="form.isPaid" (change)="setPaid(true)" /> Payant</label>
+            </div>
+          </div>
+          @if (form.isPaid) {
             <label class="field">
               <span>Budget (TND)</span>
-              <input type="number" name="budget" [(ngModel)]="form.budget" min="0" step="0.001" />
+              <input type="number" name="budget" [(ngModel)]="form.budget" min="0" step="0.001" placeholder="ex. 1200" />
             </label>
           }
+
+          <div class="field" [class.span-2]="!form.isPaid">
+            <span>Date et heure de la formation</span>
+            <div class="inline-pair">
+              <input type="date" name="scheduledDate" [(ngModel)]="form.scheduledDate" aria-label="Date de la formation" />
+              <input type="time" name="scheduledTime" [(ngModel)]="form.scheduledTime" [disabled]="!form.scheduledDate" aria-label="Heure de la formation (heures et minutes)" />
+            </div>
+          </div>
+          <div class="field">
+            <span>Durée estimée</span>
+            <div class="inline-pair duration">
+              <label class="unit"><input type="number" name="durationHours" [(ngModel)]="form.durationHours" min="0" max="2000" placeholder="0" aria-label="Heures" /><small>h</small></label>
+              <label class="unit"><input type="number" name="durationMinutes" [(ngModel)]="form.durationMinutes" min="0" max="59" step="5" placeholder="0" aria-label="Minutes" /><small>min</small></label>
+            </div>
+          </div>
           <label class="field">
-            <span>Durée estimée (heures)</span>
-            <input type="number" name="durationHours" [(ngModel)]="form.durationHours" min="1" max="2000" />
-          </label>
-          <label class="field" [class.span-2]="form.courseType !== 'INTERNAL'">
             <span>Lien du support</span>
-            <input type="url" name="materialUrl" [(ngModel)]="form.materialUrl" placeholder="https://…" />
+            <input type="url" name="materialUrl" [(ngModel)]="form.materialUrl" [placeholder]="details().video ? 'https://… (une vidéo YouTube est suivie dans l’application)' : 'https://…'" />
           </label>
+          @if (previewId(); as id) {
+            <div class="video-preview span-2">
+              <img [src]="'https://img.youtube.com/vi/' + id + '/mqdefault.jpg'" alt="Aperçu de la vidéo" loading="lazy" />
+              <span>Vidéo YouTube reconnue : la progression des employés est enregistrée (terminé à 80 %).</span>
+            </div>
+          } @else if (previewPlaylist()) {
+            <div class="video-preview span-2">
+              <span>Playlist YouTube reconnue : elle est suivie dans l’application.</span>
+            </div>
+          }
         </div>
       </section>
 
@@ -168,7 +192,17 @@
           </label>
           <label class="switch-row">
             <input type="checkbox" role="switch" name="isMandatory" [(ngModel)]="form.isMandatory" />
-            <span><strong>Obligatoire</strong><small>Signalé aux employés ; « Inscrire le public » inscrit d’un coup toute la cible.</small></span>
+            <span><strong>Demande d'accès</strong><small>Signalé aux employés ; « Inscrire le public » inscrit d’un coup toute la cible.</small></span>
+          </label>
+          <label class="switch-row">
+            <input type="checkbox" role="switch" name="attendanceRequired" [(ngModel)]="form.attendanceRequired" />
+            <span>
+              <strong>Obligatoire</strong>
+              <small>Les employés concernés sont prévenus qu’ils doivent y assister ; la formation est ajoutée à leur calendrier à la date et à l’heure renseignées.</small>
+              @if (form.attendanceRequired && !form.scheduledDate) {
+                <small class="switch-warning">Renseignez la date (et l’heure) dans « Détails de la formation ».</small>
+              }
+            </span>
           </label>
         </div>
         <div class="form-grid three">
@@ -233,8 +267,7 @@
         }
       </section>
 
-      <!-- 6. Sessions (formation interne) -->
-      @if (form.courseType === 'INTERNAL' || form.sessions.length) {
+      <!-- 6. Sessions -->
         <section class="content-card form-block">
           <header class="block-heading">
             <span class="step">6</span>
@@ -292,13 +325,12 @@
             </button>
           </div>
         </section>
-      }
     </fieldset>
 
     <!-- Récapitulatif -->
     <aside class="course-aside">
       <div class="content-card summary">
-        <div class="summary-thumb" [class.video]="form.courseType !== 'INTERNAL'">
+        <div class="summary-thumb" [class.video]="!!previewId()">
           @if (previewId(); as id) {
             <img [src]="'https://img.youtube.com/vi/' + id + '/mqdefault.jpg'" alt="" />
           } @else {
@@ -314,7 +346,8 @@
         <ul class="summary-list">
           <li><span>Statut</span><strong>{{ course()?.isArchived ? 'Archivé' : form.isPublished ? 'Publié' : 'Brouillon' }}</strong></li>
           <li><span>Inscription</span><strong>{{ form.selfEnrollment ? 'Libre' : 'Sur demande' }}</strong></li>
-          <li><span>Obligatoire</span><strong>{{ form.isMandatory ? 'Oui' : 'Non' }}</strong></li>
+          <li><span>Demande d'accès</span><strong>{{ form.isMandatory ? 'Oui' : 'Non' }}</strong></li>
+          <li><span>Obligatoire</span><strong>{{ form.attendanceRequired ? 'Oui' : 'Non' }}</strong></li>
           <li><span>Public</span><strong>{{ form.visibility === 'PUBLIC' ? 'Tous' : form.audiences.length + ' cible(s)' }}</strong></li>
           <li><span>Places</span><strong>{{ form.seats || 'Illimitées' }}</strong></li>
           @if (course(); as current) {

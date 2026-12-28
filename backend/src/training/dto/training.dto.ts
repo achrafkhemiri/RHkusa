@@ -29,6 +29,8 @@ import {
 } from 'class-validator';
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+/** Heure locale « HH:mm ». */
+export const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** A YouTube video id is 11 characters. */
 const YOUTUBE_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const YOUTUBE_PLAYLIST_ID = /^[A-Za-z0-9_-]{10,64}$/;
@@ -186,15 +188,42 @@ export class CourseDto {
 
   @IsOptional()
   @IsInt()
-  @Min(1)
+  @Min(0)
   @Max(2000)
   durationHours?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(59)
+  durationMinutes?: number | null;
+
+  /** Tarification : faux = gratuit (le budget est effacé). */
+  @IsOptional()
+  @IsBoolean()
+  isPaid?: boolean | null;
 
   /** Budget in TND, up to three decimals. */
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 3 })
   @Min(0)
   budget?: number | null;
+
+  /** Date de la formation (AAAA-MM-JJ), facultative. */
+  @IsOptional()
+  @IsDateString()
+  @Matches(DATE_ONLY)
+  scheduledDate?: string | null;
+
+  /** Heure de la formation (HH:mm), facultative. */
+  @IsOptional()
+  @Matches(TIME_OF_DAY)
+  scheduledTime?: string | null;
+
+  /** Présence obligatoire : employés prévenus, formation ajoutée à leur calendrier. */
+  @IsOptional()
+  @IsBoolean()
+  attendanceRequired?: boolean;
 
   @IsArray()
   @ArrayMaxSize(200)
@@ -310,6 +339,23 @@ export class CreateCourseRequestDto {
   @Min(0)
   @Max(1_000_000)
   requestedAmount?: number;
+
+  /** Hors catalogue : date souhaitée (AAAA-MM-JJ). */
+  @IsOptional()
+  @IsDateString()
+  @Matches(DATE_ONLY)
+  preferredDate?: string;
+
+  /** Hors catalogue : heure souhaitée (HH:mm), avec la date. */
+  @IsOptional()
+  @Matches(TIME_OF_DAY)
+  preferredTime?: string;
+
+  /** Hors catalogue : lieu ou lien de réunion. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  preferredPlace?: string;
 }
 
 export class RequestScopeQueryDto {

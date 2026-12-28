@@ -64,6 +64,17 @@
                 <dt>Montant estimé</dt>
                 <dd>{{ money(current.requestedAmount) }}</dd>
               </div>
+              <div>
+                <dt>Date et heure souhaitées</dt>
+                <dd>
+                  {{ slotText(current.preferredDate, current.preferredTime) || '—' }}
+                  @if (current.calendarEventId) { <small class="calendar-note">· ajoutée au calendrier</small> }
+                </dd>
+              </div>
+              <div>
+                <dt>Lieu ou lien de réunion</dt>
+                <dd>{{ current.preferredPlace || '—' }}</dd>
+              </div>
               <div class="wide">
                 <dt>Lien</dt>
                 <dd>

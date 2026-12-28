@@ -71,14 +71,24 @@ describe('TrainingService', () => {
       updateMany: jest.fn(),
     },
     notification: { createMany: jest.fn() },
+    employee: { findUnique: jest.fn() },
+    calendarEvent: { create: jest.fn() },
   };
   const prismaMock = {
     $transaction: jest.fn(),
-    user: { count: jest.fn() },
+    user: { count: jest.fn(), findMany: jest.fn() },
+    notification: { createMany: jest.fn() },
+    calendarEvent: {
+      create: jest.fn(),
+      update: jest.fn(),
+      findUnique: jest.fn(),
+      deleteMany: jest.fn(),
+    },
     employee: { findUnique: jest.fn(), findMany: jest.fn() },
     team: { findMany: jest.fn() },
     department: { findMany: jest.fn() },
     course: {
+      create: jest.fn(),
       findMany: jest.fn(),
       findFirst: jest.fn(),
       findUnique: jest.fn(),
@@ -161,6 +171,153 @@ describe('TrainingService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('refuses to track progress on a course without a video', async () => {
+    prismaMock.courseEnrollment.findFirst.mockResolvedValue({
+      id: 'enrollment-id',
+      status: CourseEnrollmentStatus.ENROLLED,
+      watchedPercent: 0,
+      course: { youtubeVideoId: null, playlistId: null, isArchived: false },
+    });
+    await expect(
+      service.updateProgress('enrollment-id', 50, employee),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  describe('required attendance (« Obligatoire »)', () => {
+    const created = {
+      id: 'course-id',
+      title: 'Sécurité incendie',
+      courseType: CourseType.ONSITE,
+      visibility: CourseVisibility.PUBLIC,
+      audiences: [],
+      attendanceRequired: true,
+      isPublished: true,
+      isArchived: false,
+      scheduledDate: new Date('2027-01-12T00:00:00.000Z'),
+      scheduledTime: '09:30',
+      location: 'Salle A',
+      meetingLink: null,
+      instructorName: 'Formateur fictif',
+      provider: null,
+      durationHours: 2,
+      durationMinutes: 30,
+      calendarEventId: null,
+      createdById: hr.id,
+      budgetMillimes: null,
+      seats: null,
+    };
+
+    beforeEach(() => {
+      prismaMock.course.findMany.mockResolvedValue([]);
+      prismaMock.course.create.mockResolvedValue(created);
+      prismaMock.calendarEvent.create.mockResolvedValue({ id: 'event-id' });
+      prismaMock.user.findMany.mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]);
+    });
+
+    it('refuses a required course without a date', async () => {
+      await expect(
+        service.createCourse(
+          courseDto({
+            courseType: CourseType.ONSITE,
+            attendanceRequired: true,
+          }),
+          hr,
+        ),
+      ).rejects.toThrow('doit avoir une date');
+    });
+
+    it('keeps the fields of its type and clears the budget of a free course', async () => {
+      await service.createCourse(
+        courseDto({
+          courseType: CourseType.ONSITE,
+          location: 'Salle A',
+          meetingLink: 'https://exemple.test/reunion',
+          provider: 'Organisme fictif',
+          isPaid: false,
+          budget: 500,
+          scheduledDate: '2027-01-12',
+          scheduledTime: '09:30',
+          durationHours: 2,
+          durationMinutes: 30,
+          attendanceRequired: true,
+        }),
+        hr,
+      );
+      const [{ data }] = prismaMock.course.create.mock.calls[0] as [
+        { data: Record<string, unknown> },
+      ];
+      expect(data).toMatchObject({
+        courseType: CourseType.ONSITE,
+        location: 'Salle A',
+        meetingLink: null,
+        provider: null,
+        isPaid: false,
+        budgetMillimes: null,
+        scheduledTime: '09:30',
+        durationMinutes: 30,
+        attendanceRequired: true,
+      });
+      expect(data.scheduledDate).toEqual(new Date('2027-01-12T00:00:00.000Z'));
+    });
+
+    it('adds it to the calendar of its audience and tells them', async () => {
+      await service.createCourse(
+        courseDto({
+          courseType: CourseType.ONSITE,
+          scheduledDate: '2027-01-12',
+          scheduledTime: '09:30',
+          attendanceRequired: true,
+        }),
+        hr,
+      );
+      expect(prismaMock.calendarEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          title: 'Formation obligatoire : Sécurité incendie',
+          type: 'TRAINING',
+          startDate: created.scheduledDate,
+          startTime: '09:30',
+          audience: 'ALL',
+          createdById: hr.id,
+          description: expect.stringContaining('Lieu : Salle A') as string,
+        }) as unknown,
+      });
+      expect(prismaMock.course.update).toHaveBeenCalledWith({
+        where: { id: 'course-id' },
+        data: { calendarEventId: 'event-id' },
+      });
+      const [{ data: notices }] = prismaMock.notification.createMany.mock
+        .calls[0] as [
+        { data: { userId: string; type: string; message: string }[] },
+      ];
+      expect(notices.map((item) => item.userId)).toEqual(['u1', 'u2']);
+      expect(notices[0].type).toBe('TRAINING_REQUIRED');
+      expect(notices[0].message).toContain('le 12/01/2027 à 09:30');
+    });
+
+    it('removes the event once the course is no longer required', async () => {
+      prismaMock.course.findUnique.mockResolvedValue({
+        ...created,
+        calendarEventId: 'event-id',
+      });
+      prismaMock.$transaction.mockImplementation(() =>
+        Promise.resolve({
+          ...created,
+          attendanceRequired: false,
+          calendarEventId: 'event-id',
+        }),
+      );
+      await service.updateCourse(
+        'course-id',
+        courseDto({ courseType: CourseType.ONSITE }),
+        hr,
+      );
+      expect(prismaMock.calendarEvent.deleteMany).toHaveBeenCalledWith({
+        where: { id: 'event-id' },
+      });
+      expect(prismaMock.notification.createMany).not.toHaveBeenCalled();
+    });
+  });
+
   it('refuses a targeted course without an audience', async () => {
     await expect(
       service.createCourse(
@@ -175,7 +332,11 @@ describe('TrainingService', () => {
       id: 'enrollment-id',
       status: CourseEnrollmentStatus.ENROLLED,
       watchedPercent: 60,
-      course: { courseType: CourseType.YOUTUBE, isArchived: false },
+      course: {
+        youtubeVideoId: 'dQw4w9WgXcQ',
+        playlistId: null,
+        isArchived: false,
+      },
     });
     prismaMock.courseEnrollment.update.mockImplementation(
       (args: unknown) => args,
@@ -277,6 +438,71 @@ describe('TrainingService', () => {
         ),
       ).rejects.toThrow('amount paid');
       expect(transactionMock.courseRequest.update).not.toHaveBeenCalled();
+    });
+
+    it('adds the training to the employee calendar on the preferred date', async () => {
+      prismaMock.courseRequest.findUnique.mockResolvedValue({
+        id: 'request-id',
+        userId: employee.id,
+        status: CourseRequestStatus.PENDING,
+        isCustomRequest: true,
+        customCourseTitle: 'AWS Architect',
+        provider: 'Organisme fictif',
+        preferredDate: new Date('2027-02-03T00:00:00.000Z'),
+        preferredTime: '14:00',
+        preferredPlace: 'https://exemple.test/reunion',
+        course: null,
+        requester: { employee: null },
+      });
+      transactionMock.employee.findUnique.mockResolvedValue({
+        id: 'employee-id',
+        firstName: 'Demo',
+        lastName: 'Employe',
+      });
+      transactionMock.calendarEvent.create.mockResolvedValue({
+        id: 'event-id',
+      });
+      transactionMock.courseRequest.findUniqueOrThrow.mockResolvedValue({
+        course: null,
+        requestedAmountMillimes: null,
+        paidAmountMillimes: null,
+        calendarEventId: 'event-id',
+      });
+
+      const result = await service.decideRequest(
+        'request-id',
+        { action: 'APPROVE', comment: 'Accès envoyé', isPaid: false },
+        hr,
+      );
+
+      expect(transactionMock.calendarEvent.create).toHaveBeenCalledWith({
+        data: {
+          title: 'Formation : AWS Architect',
+          type: 'TRAINING',
+          startDate: new Date('2027-02-03T00:00:00.000Z'),
+          endDate: new Date('2027-02-03T00:00:00.000Z'),
+          startTime: '14:00',
+          description:
+            'Employé : Demo Employe · Lien de réunion : https://exemple.test/reunion · Organisme : Organisme fictif',
+          audience: 'GROUPS',
+          targetIds: ['employee-id'],
+          createdById: hr.id,
+        },
+      });
+      expect(transactionMock.courseRequest.update).toHaveBeenLastCalledWith({
+        where: { id: 'request-id' },
+        data: { calendarEventId: 'event-id' },
+      });
+      expect(notificationsMock.notifyUser).toHaveBeenCalledWith(
+        transactionMock,
+        employee.id,
+        expect.objectContaining({
+          message: expect.stringContaining(
+            'ajoutée à votre calendrier le 03/02/2027 à 14:00',
+          ) as string,
+        }),
+      );
+      expect(result).toMatchObject({ calendarEventId: 'event-id' });
     });
 
     it('records the purchase and sends the access details to the employee', async () => {

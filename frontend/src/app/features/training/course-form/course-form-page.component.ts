@@ -39,9 +39,11 @@ export interface CourseForm {
   code: string;
   description: string;
   courseType: CourseType;
-  video: string;
   categoryId: string;
+  /** Affiché « Demande d'accès » (rôle inchangé). */
   isMandatory: boolean;
+  /** « Obligatoire » : présence obligatoire, ajoutée au calendrier des employés. */
+  attendanceRequired: boolean;
   isPublished: boolean;
   selfEnrollment: boolean;
   visibility: 'PUBLIC' | 'TARGETED';
@@ -54,7 +56,11 @@ export interface CourseForm {
   meetingLink: string;
   materialUrl: string;
   durationHours: number | null;
+  durationMinutes: number | null;
+  isPaid: boolean;
   budget: number | null;
+  scheduledDate: string;
+  scheduledTime: string;
   audiences: AudienceRow[];
   sessions: SessionRow[];
 }
@@ -66,10 +72,10 @@ export function emptyCourseForm(): CourseForm {
     title: '',
     code: '',
     description: '',
-    courseType: 'YOUTUBE',
-    video: '',
+    courseType: 'ONSITE',
     categoryId: '',
     isMandatory: false,
+    attendanceRequired: false,
     isPublished: true,
     selfEnrollment: true,
     visibility: 'PUBLIC',
@@ -82,7 +88,11 @@ export function emptyCourseForm(): CourseForm {
     meetingLink: '',
     materialUrl: '',
     durationHours: null,
+    durationMinutes: null,
+    isPaid: false,
     budget: null,
+    scheduledDate: '',
+    scheduledTime: '',
     audiences: [],
     sessions: [],
   };
@@ -91,6 +101,41 @@ export function emptyCourseForm(): CourseForm {
 const pad = (value: number) => String(value).padStart(2, '0');
 const localDate = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 const localTime = (date: Date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+
+/** Champs pratiques demandés selon le type (les autres sont effacés à l'enregistrement). */
+export function courseDetails(type: CourseType): { provider: boolean; location: boolean; meetingLink: boolean; video: boolean } {
+  switch (type) {
+    case 'ONSITE':
+      return { provider: false, location: true, meetingLink: false, video: false };
+    case 'ONLINE':
+      return { provider: true, location: false, meetingLink: true, video: true };
+    default:
+      return { provider: true, location: true, meetingLink: true, video: false };
+  }
+}
+
+/** Vidéo ou playlist YouTube d'un lien de support (cours en ligne suivi dans l'application). */
+export function supportVideo(url: string): { videoId: string | null; playlistId: string | null } {
+  const value = url.trim();
+  if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be)\//i.test(value)) {
+    return { videoId: null, playlistId: null };
+  }
+  const playlistId = /[?&]list=/.test(value) ? youtubePlaylistId(value) : null;
+  return { videoId: playlistId ? null : youtubeVideoId(value), playlistId };
+}
+
+/** Ancien cours ouvert dans le formulaire : son type parmi les trois proposés. */
+export function modernType(course: Pick<Course, 'courseType' | 'location' | 'meetingLink' | 'provider'>): CourseType {
+  switch (course.courseType) {
+    case 'YOUTUBE':
+    case 'PLAYLIST':
+      return 'ONLINE';
+    case 'INTERNAL':
+      return course.meetingLink && !course.location ? 'ONLINE' : 'ONSITE';
+    default:
+      return course.courseType;
+  }
+}
 
 /**
  * Page « Créer / Modifier / Consulter un cours » (comme kusa-erp) : type de cours en cartes,
@@ -113,24 +158,30 @@ export class CourseFormPageComponent implements OnInit {
   readonly typeLabels = COURSE_TYPE_LABELS;
   readonly typeCards: { type: CourseType; title: string; text: string; icon: string }[] = [
     {
-      type: 'YOUTUBE',
-      title: 'Vidéo YouTube',
-      text: 'Une vidéo à regarder. Terminée à 80 % de visionnage.',
-      icon: 'M2 8a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4zM10 9l5 3-5 3z',
+      type: 'ONSITE',
+      title: 'En présentiel',
+      text: 'Formation réalisée sur place (en salle / dans les locaux).',
+      icon: 'M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6M9 11h.01M15 11h.01',
     },
     {
-      type: 'PLAYLIST',
-      title: 'Playlist YouTube',
-      text: 'Une série de vidéos suivie dans l’ordre.',
-      icon: 'M3 6h13M3 10h13M3 14h8M16 14l5 3-5 3z',
+      type: 'ONLINE',
+      title: 'En ligne',
+      text: 'Formation à distance via un lien de réunion ou plateforme web.',
+      icon: 'M3 5h18v11H3zM8 20h8M12 16v4M10 8.5l4 2-4 2z',
     },
     {
-      type: 'INTERNAL',
-      title: 'Formation interne',
-      text: 'En salle ou en ligne, avec formateur et sessions.',
-      icon: 'M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2zM8 7h6M8 11h6',
+      type: 'EXTERNAL',
+      title: 'Externe',
+      text: 'Formation assurée par un organisme ou prestataire externe.',
+      icon: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16M11 13v2h2v-2',
     },
   ];
+  /** Ligne « Détails de la formation » selon le type. */
+  readonly detailsText: Partial<Record<CourseType, string>> = {
+    ONSITE: 'Sur place : formateur et salle. Tous les champs sont facultatifs.',
+    ONLINE: 'À distance : plateforme, lien de réunion. Un lien de support YouTube est suivi dans l’application (terminé à 80 %).',
+    EXTERNAL: 'Assurée par un organisme : prestataire, formateur, lieu ou lien. Tous les champs sont facultatifs.',
+  };
   readonly scopeLabels: Record<CourseAudienceScope, string> = {
     DEPARTMENT: 'Département',
     TEAM: 'Équipe',
@@ -190,12 +241,28 @@ export class CourseFormPageComponent implements OnInit {
       return;
     }
     this.form.courseType = type;
-    this.form.video = '';
   }
 
-  /** Miniature de la vidéo saisie, pour vérifier le lien. */
+  details() {
+    return courseDetails(this.form.courseType);
+  }
+
+  /** Tarification : « Gratuit » efface le budget. */
+  setPaid(paid: boolean): void {
+    this.form.isPaid = paid;
+    if (!paid) {
+      this.form.budget = null;
+    }
+  }
+
+  /** Vidéo YouTube reconnue dans le lien du support (cours en ligne). */
   previewId(): string | null {
-    return this.form.courseType === 'YOUTUBE' ? youtubeVideoId(this.form.video) : null;
+    return this.details().video ? supportVideo(this.form.materialUrl).videoId : null;
+  }
+
+  /** Playlist YouTube reconnue dans le lien du support (cours en ligne). */
+  previewPlaylist(): string | null {
+    return this.details().video ? supportVideo(this.form.materialUrl).playlistId : null;
   }
 
   activeCategories() {
@@ -234,10 +301,10 @@ export class CourseFormPageComponent implements OnInit {
       ...this.form.sessions,
       {
         title: '',
-        date: localDate(new Date()),
+        date: this.form.scheduledDate || localDate(new Date()),
         start: '09:00',
         end: '12:00',
-        isOnline: false,
+        isOnline: this.form.courseType === 'ONLINE',
         location: '',
         meetingLink: '',
         capacity: null,
@@ -329,19 +396,19 @@ export class CourseFormPageComponent implements OnInit {
     if (form.title.trim().length < 2) {
       return fail('Le titre doit contenir au moins 2 caractères.');
     }
-    let videoId: string | null = null;
-    let playlistId: string | null = null;
-    if (form.courseType === 'YOUTUBE') {
-      videoId = youtubeVideoId(form.video);
-      if (!videoId) {
-        return fail('Collez le lien ou l’identifiant d’une vidéo YouTube.');
-      }
+    const details = courseDetails(form.courseType);
+    const { videoId, playlistId } = details.video ? supportVideo(form.materialUrl) : { videoId: null, playlistId: null };
+    if (form.scheduledTime && !form.scheduledDate) {
+      return fail('Renseignez la date de la formation avec son heure.');
     }
-    if (form.courseType === 'PLAYLIST') {
-      playlistId = youtubePlaylistId(form.video);
-      if (!playlistId) {
-        return fail('Collez le lien d’une playlist YouTube (il contient « list= »).');
-      }
+    if (form.attendanceRequired && !form.scheduledDate) {
+      return fail('Une formation obligatoire doit avoir une date : elle est ajoutée au calendrier des employés.');
+    }
+    if (form.durationMinutes !== null && (form.durationMinutes < 0 || form.durationMinutes > 59)) {
+      return fail('Les minutes de la durée vont de 0 à 59.');
+    }
+    if (form.isPaid && form.budget !== null && form.budget < 0) {
+      return fail('Le budget ne peut pas être négatif.');
     }
     if (form.availableFrom && form.availableUntil && form.availableUntil < form.availableFrom) {
       return fail('La fin de disponibilité doit suivre son début.');
@@ -372,7 +439,6 @@ export class CourseFormPageComponent implements OnInit {
       });
     }
     const text = (value: string) => value.trim() || null;
-    const internal = form.courseType === 'INTERNAL';
     return {
       title: form.title.trim(),
       description: text(form.description),
@@ -381,19 +447,24 @@ export class CourseFormPageComponent implements OnInit {
       playlistId,
       categoryId: form.categoryId || null,
       isMandatory: form.isMandatory,
+      attendanceRequired: form.attendanceRequired,
       isPublished: form.isPublished,
       selfEnrollment: form.selfEnrollment,
       visibility: form.visibility,
       availableFrom: form.availableFrom || null,
       availableUntil: form.availableUntil || null,
       seats: form.seats || null,
-      provider: internal ? text(form.provider) : null,
-      instructorName: internal ? text(form.instructorName) : null,
-      location: internal ? text(form.location) : null,
-      meetingLink: internal ? text(form.meetingLink) : null,
+      provider: details.provider ? text(form.provider) : null,
+      instructorName: text(form.instructorName),
+      location: details.location ? text(form.location) : null,
+      meetingLink: details.meetingLink ? text(form.meetingLink) : null,
       materialUrl: text(form.materialUrl),
       durationHours: form.durationHours || null,
-      budget: internal ? (form.budget ?? null) : null,
+      durationMinutes: form.durationMinutes || null,
+      isPaid: form.isPaid,
+      budget: form.isPaid ? (form.budget ?? null) : null,
+      scheduledDate: form.scheduledDate || null,
+      scheduledTime: form.scheduledDate ? form.scheduledTime || null : null,
       audiences:
         form.visibility === 'TARGETED'
           ? form.audiences.map(({ scope, targetId }) => ({
@@ -412,15 +483,11 @@ export class CourseFormPageComponent implements OnInit {
       title: course.title,
       code: course.code ?? '',
       description: course.description ?? '',
-      courseType: course.courseType,
-      video:
-        course.courseType === 'YOUTUBE'
-          ? (course.youtubeVideoId ?? '')
-          : course.courseType === 'PLAYLIST'
-            ? (course.playlistId ?? '')
-            : '',
+      // Anciens types : ouverts comme l'un des trois types proposés.
+      courseType: modernType(course),
       categoryId: course.category?.id ?? '',
       isMandatory: course.isMandatory,
+      attendanceRequired: course.attendanceRequired === true,
       isPublished: course.isPublished,
       selfEnrollment: course.selfEnrollment === true,
       visibility: course.visibility,
@@ -431,9 +498,20 @@ export class CourseFormPageComponent implements OnInit {
       instructorName: course.instructorName ?? '',
       location: course.location ?? '',
       meetingLink: course.meetingLink ?? '',
-      materialUrl: course.materialUrl ?? '',
+      // Ancienne vidéo ou playlist : son lien devient le lien du support (toujours suivi).
+      materialUrl:
+        course.materialUrl ||
+        (course.playlistId
+          ? `https://www.youtube.com/playlist?list=${course.playlistId}`
+          : course.youtubeVideoId
+            ? `https://www.youtube.com/watch?v=${course.youtubeVideoId}`
+            : ''),
       durationHours: course.durationHours ?? null,
+      durationMinutes: course.durationMinutes ?? null,
+      isPaid: course.isPaid ?? (course.budget ?? 0) > 0,
       budget: course.budget ?? null,
+      scheduledDate: course.scheduledDate?.slice(0, 10) ?? '',
+      scheduledTime: course.scheduledTime ?? '',
       audiences: course.audiences.map((audience) => ({
         scope: audience.scope,
         targetId: audience.departmentId ?? audience.teamId ?? audience.userId ?? '',

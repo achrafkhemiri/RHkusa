@@ -91,6 +91,7 @@ enum NotificationType {
   CALENDAR_EVENT
   LEAVE_BALANCE_EXPIRING
   LEAVE_BALANCE_REMINDER
+  TRAINING_REQUIRED
 }
 
 // Suivi d'une formation hors catalogue après son approbation
@@ -1057,6 +1058,11 @@ model ProjectRules {
 
 // ── Formation (reprise de kusa-erp) ──
 enum CourseType {
+  // En présentiel (sur place, en salle) / en ligne (lien de réunion, plateforme) / externe (organisme)
+  ONSITE
+  ONLINE
+  EXTERNAL
+  // Anciens types, gardés pour les cours déjà créés
   INTERNAL
   YOUTUBE
   PLAYLIST
@@ -1104,50 +1110,61 @@ model CourseCategory {
 }
 
 model Course {
-  id              String             @id @default(uuid()) @map("_id")
-  title           String
+  id                 String             @id @default(uuid()) @map("_id")
+  title              String
   // Code facultatif, unique quand il est renseigné (vérifié par le service)
-  code            String?
-  description     String?
-  courseType      CourseType         @default(INTERNAL)
-  youtubeVideoId  String?
-  playlistId      String?
-  isMandatory     Boolean            @default(false)
-  isPublished     Boolean            @default(false)
-  isArchived      Boolean            @default(false)
+  code               String?
+  description        String?
+  courseType         CourseType         @default(INTERNAL)
+  youtubeVideoId     String?
+  playlistId         String?
+  isMandatory        Boolean            @default(false)
+  isPublished        Boolean            @default(false)
+  isArchived         Boolean            @default(false)
   // Archivage : motif choisi dans la liste, commentaire libre, auteur ; restauration commentée
-  archivedReason  String?
-  archivedComment String?
-  archivedAt      DateTime?
-  archivedById    String?
-  restoredAt      DateTime?
-  restoreComment  String?
+  archivedReason     String?
+  archivedComment    String?
+  archivedAt         DateTime?
+  archivedById       String?
+  restoredAt         DateTime?
+  restoreComment     String?
   // Inscription libre depuis le catalogue (bouton « S'inscrire ») ; sinon demande validée
-  selfEnrollment  Boolean?
-  visibility      CourseVisibility   @default(PUBLIC)
-  availableFrom   DateTime?
-  availableUntil  DateTime?
+  selfEnrollment     Boolean?
+  visibility         CourseVisibility   @default(PUBLIC)
+  availableFrom      DateTime?
+  availableUntil     DateTime?
   // Nombre de places ; vide = illimité
-  seats           Int?
+  seats              Int?
   // ── Détails d'une formation interne ──
-  provider        String?
-  instructorName  String?
-  location        String?
-  meetingLink     String?
-  materialUrl     String?
-  durationHours   Int?
-  budgetMillimes  Int?
-  categoryId      String?
-  createdById     String
-  category        CourseCategory?    @relation(fields: [categoryId], references: [id])
-  createdBy       User               @relation("CourseCreator", fields: [createdById], references: [id])
-  archivedBy      User?              @relation("CourseArchiver", fields: [archivedById], references: [id])
-  audiences       CourseAudience[]
-  sessions        CourseSession[]
-  enrollments     CourseEnrollment[]
-  requests        CourseRequest[]
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  provider           String?
+  instructorName     String?
+  location           String?
+  meetingLink        String?
+  materialUrl        String?
+  durationHours      Int?
+  durationMinutes    Int?
+  // Tarification : faux = gratuit (sans budget) ; vide = non précisé (anciens cours)
+  isPaid             Boolean?
+  budgetMillimes     Int?
+  // Date (minuit UTC) et heure locale « HH:mm » de la formation, facultatives
+  scheduledDate      DateTime?
+  scheduledTime      String?
+  // Présence obligatoire : l'employé est prévenu et la formation est ajoutée à son calendrier
+  // (isMandatory, affiché « Demande d'accès », garde son rôle). Vide = non.
+  attendanceRequired Boolean?
+  // Événement du calendrier créé pour une formation à présence obligatoire
+  calendarEventId    String?
+  categoryId         String?
+  createdById        String
+  category           CourseCategory?    @relation(fields: [categoryId], references: [id])
+  createdBy          User               @relation("CourseCreator", fields: [createdById], references: [id])
+  archivedBy         User?              @relation("CourseArchiver", fields: [archivedById], references: [id])
+  audiences          CourseAudience[]
+  sessions           CourseSession[]
+  enrollments        CourseEnrollment[]
+  requests           CourseRequest[]
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
 
   @@index([isArchived, isPublished])
   @@index([categoryId])
@@ -1219,6 +1236,12 @@ model CourseRequest {
   provider                String?
   providerUrl             String?
   requestedAmountMillimes Int?
+  // Hors catalogue : date (minuit UTC) et heure « HH:mm » souhaitées, lieu ou lien de réunion
+  preferredDate           DateTime?
+  preferredTime           String?
+  preferredPlace          String?
+  // Événement du calendrier créé à l'approbation (date souhaitée renseignée)
+  calendarEventId         String?
   // Saisi par le RH à l'approbation finale d'une demande hors catalogue
   isPaid                  Boolean?
   paidAmountMillimes      Int?
@@ -1250,6 +1273,7 @@ enum CalendarEventType {
   DELIVERY
   MEETING
   CLOSURE
+  TRAINING
 }
 
 /// Public d'un événement : tout le personnel, ou une sélection (GROUPS) mêlant branches,
@@ -1271,6 +1295,8 @@ model CalendarEvent {
   startDate   DateTime
   endDate     DateTime
   description String?
+  // Heure locale « HH:mm » (formations) ; vide = toute la journée
+  startTime   String?
   // Absent (événements créés avant le ciblage) = tout le personnel
   audience    CalendarAudience?
   // Branches, départements, équipes ou employés visés selon audience

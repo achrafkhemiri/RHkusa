@@ -51,6 +51,14 @@ import {
   DecideCourseRequestDto,
   FollowUpDto,
 } from './dto/training.dto';
+import {
+  courseEventData,
+  detailsFor,
+  needsCalendar,
+  requestEventData,
+  requiredMessage,
+  whenLabel,
+} from './training-calendar';
 
 export const TRAINING_MANAGE = 'training.manage';
 /** Voir toutes les formations, inscriptions et demandes (incluse dans training.manage). */
@@ -437,6 +445,7 @@ export class TrainingService {
       },
       include: courseInclude,
     });
+    await this.syncRequiredCourse(course, null, true);
     return (await this.presentCourses([course], user.id))[0];
   }
 
@@ -444,7 +453,15 @@ export class TrainingService {
     const existing = await this.findOr404(
       this.prisma.course.findUnique({
         where: { id },
-        select: { id: true, isArchived: true, categoryId: true },
+        select: {
+          id: true,
+          isArchived: true,
+          isPublished: true,
+          categoryId: true,
+          attendanceRequired: true,
+          scheduledDate: true,
+          scheduledTime: true,
+        },
       }),
       'Course',
     );
@@ -475,6 +492,7 @@ export class TrainingService {
         include: courseInclude,
       });
     });
+    await this.syncRequiredCourse(course, existing, true);
     return (await this.presentCourses([course], user.id))[0];
   }
 
@@ -507,6 +525,8 @@ export class TrainingService {
       },
       include: courseInclude,
     });
+    // Archivée : elle quitte le calendrier.
+    await this.syncRequiredCourse(course, null, false);
     return (await this.presentCourses([course], user.id))[0];
   }
 
@@ -535,13 +555,18 @@ export class TrainingService {
       },
       include: courseInclude,
     });
+    // Restaurée : elle revient au calendrier, sans prévenir à nouveau.
+    await this.syncRequiredCourse(course, null, false);
     return (await this.presentCourses([course], user.id))[0];
   }
 
   /** Supprime une formation jamais utilisée ; sinon il faut l'archiver (l'historique est gardé). */
   async deleteCourse(id: string) {
-    await this.findOr404(
-      this.prisma.course.findUnique({ where: { id }, select: { id: true } }),
+    const existing = await this.findOr404(
+      this.prisma.course.findUnique({
+        where: { id },
+        select: { id: true, calendarEventId: true },
+      }),
       'Course',
     );
     const [enrollments, requests] = await Promise.all([
@@ -557,6 +582,11 @@ export class TrainingService {
       await tx.courseAudience.deleteMany({ where: { courseId: id } });
       await tx.courseSession.deleteMany({ where: { courseId: id } });
       await tx.course.delete({ where: { id } });
+      if (existing.calendarEventId) {
+        await tx.calendarEvent.deleteMany({
+          where: { id: existing.calendarEventId },
+        });
+      }
     });
     return { id };
   }
@@ -640,13 +670,7 @@ export class TrainingService {
     const audiences = await this.prisma.courseAudience.findMany({
       where: { courseId },
     });
-    const where: Prisma.UserWhereInput =
-      course.visibility === CourseVisibility.PUBLIC
-        ? { status: UserStatus.ACTIVE }
-        : {
-            status: UserStatus.ACTIVE,
-            OR: this.audienceUserFilters(audiences),
-          };
+    const where = this.audienceUsersWhere(course.visibility, audiences);
     const allowed = manager
       ? userScopeWhere(scopeFor(manager, TRAINING_MANAGE), manager.id)
       : undefined;
@@ -799,6 +823,8 @@ export class TrainingService {
               id: true,
               title: true,
               courseType: true,
+              youtubeVideoId: true,
+              playlistId: true,
               isMandatory: true,
             },
           },
@@ -949,7 +975,11 @@ export class TrainingService {
   ) {
     const enrollment = await this.prisma.courseEnrollment.findFirst({
       where: { id, userId: user.id },
-      include: { course: { select: { courseType: true, isArchived: true } } },
+      include: {
+        course: {
+          select: { youtubeVideoId: true, playlistId: true, isArchived: true },
+        },
+      },
     });
     if (!enrollment) {
       throw new NotFoundException('Enrollment not found');
@@ -960,7 +990,7 @@ export class TrainingService {
     ) {
       throw new BadRequestException('This enrollment is no longer active');
     }
-    if (enrollment.course.courseType === CourseType.INTERNAL) {
+    if (!enrollment.course.youtubeVideoId && !enrollment.course.playlistId) {
       throw new BadRequestException(
         'Progress is tracked for video courses only',
       );
@@ -1064,6 +1094,7 @@ export class TrainingService {
             dto.courseId || !dto.requestedAmount
               ? null
               : tndToMillimes(dto.requestedAmount, true),
+          ...this.preferredSlot(dto),
         },
         include: requestInclude,
       });
@@ -1420,21 +1451,196 @@ export class TrainingService {
           },
         });
       }
+      // Hors catalogue approuvé avec une date souhaitée : ajouté au calendrier de l'employé.
+      const scheduled =
+        approve && request.isCustomRequest && request.preferredDate
+          ? await this.addRequestToCalendar(tx, request, title, reviewer.id)
+          : false;
       await this.notifications.notifyUser(tx, request.userId, {
         type: NotificationType.TRAINING_REQUEST_DECIDED,
         title: approve
           ? 'Demande de formation approuvée'
           : 'Demande de formation refusée',
-        message: this.decisionMessage(
-          title,
-          approve,
-          !!request.course,
-          comment,
-        ),
+        message:
+          this.decisionMessage(title, approve, !!request.course, comment) +
+          (scheduled && request.preferredDate
+            ? ` Elle a été ajoutée à votre calendrier ${whenLabel(request.preferredDate, request.preferredTime)}.`
+            : ''),
         entityId: request.id,
       });
-      return requestView(updated);
+      return requestView(
+        scheduled
+          ? await tx.courseRequest.findUniqueOrThrow({
+              where: { id },
+              include: requestInclude,
+            })
+          : updated,
+      );
     });
+  }
+
+  /** Date, heure et lieu souhaités d'une demande hors catalogue (rien pour le catalogue). */
+  private preferredSlot(dto: CreateCourseRequestDto) {
+    if (dto.courseId) {
+      return { preferredDate: null, preferredTime: null, preferredPlace: null };
+    }
+    if (dto.preferredTime && !dto.preferredDate) {
+      throw new BadRequestException(
+        'Renseignez la date souhaitée avec son heure.',
+      );
+    }
+    return {
+      preferredDate: dto.preferredDate
+        ? this.parseDate(dto.preferredDate)
+        : null,
+      preferredTime: dto.preferredDate ? (dto.preferredTime ?? null) : null,
+      preferredPlace: this.optionalText(dto.preferredPlace),
+    };
+  }
+
+  /** Événement du calendrier de l'employé pour sa formation hors catalogue approuvée. */
+  private async addRequestToCalendar(
+    tx: Prisma.TransactionClient,
+    request: {
+      id: string;
+      userId: string;
+      preferredDate: Date | null;
+      preferredTime: string | null;
+      preferredPlace: string | null;
+      provider: string | null;
+    },
+    title: string,
+    reviewerId: string,
+  ): Promise<boolean> {
+    const employee = await tx.employee.findUnique({
+      where: { userId: request.userId },
+      select: { id: true, firstName: true, lastName: true },
+    });
+    if (!employee || !request.preferredDate) return false;
+    const event = await tx.calendarEvent.create({
+      data: {
+        ...requestEventData({
+          title,
+          employeeName: `${employee.firstName} ${employee.lastName}`.trim(),
+          employeeId: employee.id,
+          preferredDate: request.preferredDate,
+          preferredTime: request.preferredTime,
+          preferredPlace: request.preferredPlace,
+          provider: request.provider,
+        }),
+        createdById: reviewerId,
+      },
+    });
+    await tx.courseRequest.update({
+      where: { id: request.id },
+      data: { calendarEventId: event.id },
+    });
+    return true;
+  }
+
+  /**
+   * Formation à présence obligatoire (publiée, datée) : son événement au calendrier de son
+   * public, et le public prévenu à l'activation ou au changement de date. Sinon, l'événement
+   * est retiré.
+   */
+  private async syncRequiredCourse(
+    course: CourseRecord,
+    previous: {
+      attendanceRequired: boolean | null;
+      isPublished: boolean;
+      isArchived: boolean;
+      scheduledDate: Date | null;
+      scheduledTime: string | null;
+    } | null,
+    notify: boolean,
+  ): Promise<void> {
+    if (!needsCalendar(course) || !course.scheduledDate) {
+      if (course.calendarEventId) {
+        await this.prisma.calendarEvent.deleteMany({
+          where: { id: course.calendarEventId },
+        });
+        await this.prisma.course.update({
+          where: { id: course.id },
+          data: { calendarEventId: null },
+        });
+      }
+      return;
+    }
+    const userIds = course.audiences
+      .filter((audience) => audience.scope === CourseAudienceScope.USER)
+      .map((audience) => audience.userId)
+      .filter((id): id is string => !!id);
+    const employees = userIds.length
+      ? await this.prisma.employee.findMany({
+          where: { userId: { in: userIds } },
+          select: { id: true },
+        })
+      : [];
+    const data = courseEventData(
+      course,
+      employees.map((employee) => employee.id),
+    );
+    const existing = course.calendarEventId
+      ? await this.prisma.calendarEvent.findUnique({
+          where: { id: course.calendarEventId },
+          select: { id: true },
+        })
+      : null;
+    if (existing) {
+      await this.prisma.calendarEvent.update({
+        where: { id: existing.id },
+        data,
+      });
+    } else {
+      const event = await this.prisma.calendarEvent.create({
+        data: { ...data, createdById: course.createdById },
+      });
+      await this.prisma.course.update({
+        where: { id: course.id },
+        data: { calendarEventId: event.id },
+      });
+    }
+
+    const date = course.scheduledDate;
+    const changed =
+      !previous ||
+      !needsCalendar(previous) ||
+      previous.scheduledDate?.getTime() !== date.getTime() ||
+      (previous.scheduledTime ?? null) !== (course.scheduledTime ?? null);
+    if (!notify || !changed) return;
+    const users = await this.prisma.user.findMany({
+      where: this.audienceUsersWhere(course.visibility, course.audiences),
+      select: { id: true },
+    });
+    if (!users.length) return;
+    await this.prisma.notification.createMany({
+      data: users.map((user) => ({
+        userId: user.id,
+        type: NotificationType.TRAINING_REQUIRED,
+        title: 'Formation obligatoire',
+        message: requiredMessage({
+          title: course.title,
+          scheduledDate: date,
+          scheduledTime: course.scheduledTime,
+        }),
+        entityId: course.id,
+      })),
+    });
+  }
+
+  /** Comptes actifs visés par un cours : tout le personnel, ou son public ciblé. */
+  private audienceUsersWhere(
+    visibility: CourseVisibility,
+    audiences: {
+      scope: CourseAudienceScope;
+      departmentId: string | null;
+      teamId: string | null;
+      userId: string | null;
+    }[],
+  ): Prisma.UserWhereInput {
+    return visibility === CourseVisibility.PUBLIC
+      ? { status: UserStatus.ACTIVE }
+      : { status: UserStatus.ACTIVE, OR: this.audienceUserFilters(audiences) };
   }
 
   /** Text of the notification the requester receives when the request is closed. */
@@ -1653,6 +1859,19 @@ export class TrainingService {
     if (dto.courseType === CourseType.PLAYLIST && !dto.playlistId) {
       throw new BadRequestException('A playlist course needs a playlist');
     }
+    const scheduledDate = dto.scheduledDate
+      ? this.parseDate(dto.scheduledDate)
+      : null;
+    if (dto.scheduledTime && !scheduledDate) {
+      throw new BadRequestException(
+        'Renseignez la date de la formation avec son heure.',
+      );
+    }
+    if (dto.attendanceRequired && !scheduledDate) {
+      throw new BadRequestException(
+        'Une formation obligatoire doit avoir une date, pour l’ajouter au calendrier des employés.',
+      );
+    }
     const availableFrom = dto.availableFrom
       ? this.parseDate(dto.availableFrom)
       : null;
@@ -1684,14 +1903,17 @@ export class TrainingService {
         throw new BadRequestException('Category not found or inactive');
       }
     }
-    const video = dto.courseType === CourseType.YOUTUBE;
-    const playlist = dto.courseType === CourseType.PLAYLIST;
+    // Champs gardés selon le type (en ligne : vidéo YouTube du support possible).
+    const fields = detailsFor(dto.courseType);
+    const video = fields.video && dto.courseType !== CourseType.PLAYLIST;
+    const playlist = fields.video && dto.courseType !== CourseType.YOUTUBE;
+    const free = dto.isPaid === false;
     return {
       title: this.requiredText(dto.title),
       description: this.optionalText(dto.description),
       courseType: dto.courseType,
-      youtubeVideoId: video ? dto.youtubeVideoId : null,
-      playlistId: playlist ? dto.playlistId : null,
+      youtubeVideoId: video ? (dto.youtubeVideoId ?? null) : null,
+      playlistId: playlist ? (dto.playlistId ?? null) : null,
       isMandatory: dto.isMandatory,
       isPublished: dto.isPublished,
       selfEnrollment: dto.selfEnrollment ?? false,
@@ -1700,16 +1922,23 @@ export class TrainingService {
       availableUntil,
       seats: dto.seats ?? null,
       categoryId: dto.categoryId ?? null,
-      provider: this.optionalText(dto.provider),
+      provider: fields.provider ? this.optionalText(dto.provider) : null,
       instructorName: this.optionalText(dto.instructorName),
-      location: this.optionalText(dto.location),
-      meetingLink: this.optionalText(dto.meetingLink),
+      location: fields.location ? this.optionalText(dto.location) : null,
+      meetingLink: fields.meetingLink
+        ? this.optionalText(dto.meetingLink)
+        : null,
       materialUrl: this.optionalText(dto.materialUrl),
-      durationHours: dto.durationHours ?? null,
+      durationHours: dto.durationHours || null,
+      durationMinutes: dto.durationMinutes || null,
+      isPaid: dto.isPaid ?? null,
       budgetMillimes:
-        dto.budget === undefined || dto.budget === null
+        free || dto.budget === undefined || dto.budget === null
           ? null
           : tndToMillimes(dto.budget, true),
+      scheduledDate,
+      scheduledTime: scheduledDate ? (dto.scheduledTime ?? null) : null,
+      attendanceRequired: dto.attendanceRequired ?? false,
     };
   }
 

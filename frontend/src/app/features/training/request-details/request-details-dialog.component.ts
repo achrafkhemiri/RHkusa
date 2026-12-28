@@ -10,6 +10,7 @@ import {
   personName,
   REQUEST_STATUS_LABELS,
   requestCost,
+  slotText,
   tndLabel,
 } from '../../../core/training/training-api.service';
 
@@ -45,6 +46,7 @@ export class RequestDetailsDialogComponent {
   readonly stepLabels = APPROVAL_STEP_LABELS;
   readonly personName = personName;
   readonly money = tndLabel;
+  readonly slotText = slotText;
   readonly cost = requestCost;
   readonly followUpOf = followUpOf;
   readonly followUpLabels = FOLLOW_UP_LABELS;

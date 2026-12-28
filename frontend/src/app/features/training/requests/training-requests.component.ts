@@ -6,10 +6,12 @@ import { AuthService } from '../../../core/auth/auth.service';
 import {
   catalogState,
   Course,
+  COURSE_TYPE_LABELS,
   CourseRequest,
   ENROLLMENT_STATUS_LABELS,
   FOLLOW_UP_LABELS,
   followUpOf,
+  hasVideo,
   personName,
   REQUEST_STATUS_LABELS,
   requestCost,
@@ -47,6 +49,8 @@ export class TrainingRequestsComponent implements OnInit {
 
   readonly statusLabels = REQUEST_STATUS_LABELS;
   readonly enrollmentLabels = ENROLLMENT_STATUS_LABELS;
+  readonly typeLabels = COURSE_TYPE_LABELS;
+  readonly hasVideo = hasVideo;
   readonly personName = personName;
   /** Vue RH : toutes les demandes en attente (lecture seule ou gestion) ; décider reste réservé à l'étape du circuit. */
   readonly canManage = () => this.auth.hasPermission('training.all.read');
@@ -78,6 +82,10 @@ export class TrainingRequestsComponent implements OnInit {
       provider: '',
       providerUrl: '',
       amount: null as number | null,
+      /** Date et heure souhaitées (facultatives) ; lieu ou lien de réunion. */
+      date: '',
+      time: '',
+      place: '',
       justification: '',
     };
   }
@@ -251,6 +259,10 @@ export class TrainingRequestsComponent implements OnInit {
       this.dialogError.set('Le montant ne peut pas être négatif.');
       return;
     }
+    if (draft.kind === 'custom' && draft.time && !draft.date) {
+      this.dialogError.set('Renseignez la date souhaitée avec son heure.');
+      return;
+    }
     const justification = draft.justification.trim() || undefined;
     const payload =
       draft.kind === 'catalog'
@@ -261,6 +273,9 @@ export class TrainingRequestsComponent implements OnInit {
             provider: draft.provider.trim() || undefined,
             providerUrl: draft.providerUrl.trim() || undefined,
             requestedAmount: draft.amount || undefined,
+            preferredDate: draft.date || undefined,
+            preferredTime: (draft.date && draft.time) || undefined,
+            preferredPlace: draft.place.trim() || undefined,
             justification,
           };
     this.saving.set(true);

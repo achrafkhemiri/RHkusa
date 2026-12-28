@@ -64,7 +64,7 @@ export class LeavePlanningDialogComponent {
   readonly draftTargets = signal<string[]>([]);
   draft: EventDraft = this.emptyDraft(todayIso());
 
-  readonly eventTypes: CalendarEventType[] = ['EVENT', 'DELIVERY', 'MEETING', 'CLOSURE'];
+  readonly eventTypes: CalendarEventType[] = ['EVENT', 'DELIVERY', 'MEETING', 'CLOSURE', 'TRAINING'];
   readonly eventLabels = CALENDAR_EVENT_LABELS;
   readonly formatDate = formatShortDate;
   readonly options: BuildOptions = { today: todayIso() };

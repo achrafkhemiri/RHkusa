@@ -185,3 +185,21 @@
   gap: 0.35rem;
   margin-top: 0.3rem;
 }
+
+// Demande hors catalogue : date + heure souhaitées, côte à côte.
+.date-time {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+}
+
+.date-time input {
+  min-width: 0;
+  width: 100%;
+}
+
+.request-hint {
+  color: var(--text-3);
+  font-size: 0.78rem;
+  margin: 0;
+}

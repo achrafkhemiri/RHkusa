@@ -2,12 +2,17 @@ import { Component, computed, ElementRef, inject, OnInit, signal, viewChild } fr
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { FocusTargetDirective, revealFocus } from '../../../shared/focus-target';
 import {
   catalogState,
   Course,
   COURSE_TYPE_LABELS,
   CourseType,
+  courseTypesOf,
+  durationText,
+  hasVideo,
   PersonalOverview,
+  slotText,
   TrainingApiService,
   trainingError,
 } from '../../../core/training/training-api.service';
@@ -15,7 +20,7 @@ import {
 /** « Catalogue » (employé) : les cours ouverts à l'utilisateur, avec inscription libre ou sur demande. */
 @Component({
   selector: 'app-training-catalog',
-  imports: [DatePipe, FormsModule, RouterLink],
+  imports: [DatePipe, FocusTargetDirective, FormsModule, RouterLink],
   templateUrl: './training-catalog.component.html',
   styleUrls: ['../../../shared/page.scss', '../training.scss', './training-catalog.component.scss'],
 })
@@ -25,8 +30,11 @@ export class TrainingCatalogComponent implements OnInit {
   private readonly requestDialog = viewChild<ElementRef<HTMLDialogElement>>('requestDialog');
 
   readonly typeLabels = COURSE_TYPE_LABELS;
-  readonly courseTypes = Object.keys(COURSE_TYPE_LABELS) as CourseType[];
+  readonly courseTypes = computed(() => courseTypesOf(this.courses()));
   readonly state = catalogState;
+  readonly hasVideo = hasVideo;
+  readonly durationText = durationText;
+  readonly slotText = slotText;
 
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -64,6 +72,15 @@ export class TrainingCatalogComponent implements OnInit {
         (!type || course.courseType === type),
     );
   });
+
+  constructor() {
+    // Notification « formation obligatoire » : la carte du cours, sans filtre qui la cache.
+    revealFocus(() => {
+      this.search.set('');
+      this.categoryFilter.set('');
+      this.typeFilter.set('');
+    });
+  }
 
   ngOnInit(): void {
     this.load();

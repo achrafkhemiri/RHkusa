@@ -172,6 +172,62 @@
   min-width: 0;
 }
 
+// Tarification (Gratuit / Payant), date + heure, durée en heures et minutes.
+.pricing {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.4rem;
+  min-height: 2.6rem;
+}
+
+.pricing .check {
+  margin: 0;
+}
+
+// Boutons radio : sans le cadre des champs de saisie.
+.pricing input[type='radio'] {
+  border: 0;
+  box-shadow: none;
+  height: 1rem;
+  margin: 0;
+  min-height: 0;
+  padding: 0;
+  width: 1rem;
+}
+
+.inline-pair {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+}
+
+.inline-pair.duration {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.inline-pair input {
+  min-width: 0;
+  width: 100%;
+}
+
+.unit {
+  align-items: center;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.unit small {
+  color: var(--text-3);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.switch-row small.switch-warning {
+  color: var(--warning-text, #b45309);
+  font-weight: 600;
+}
+
 .video-preview {
   align-items: center;
   background: var(--surface-2);

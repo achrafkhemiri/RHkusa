@@ -8,6 +8,7 @@ import {
   Course,
   CourseCategory,
   COURSE_TYPE_LABELS,
+  courseTypesOf,
   CourseType,
   personName,
   TrainingApiService,
@@ -45,7 +46,7 @@ export class TrainingCoursesComponent implements OnInit {
   private readonly categoriesDialog = viewChild<ElementRef<HTMLDialogElement>>('categoriesDialog');
 
   readonly typeLabels = COURSE_TYPE_LABELS;
-  readonly courseTypes = Object.keys(COURSE_TYPE_LABELS) as CourseType[];
+  readonly courseTypes = computed(() => courseTypesOf(this.courses()));
   readonly archiveReasons = ARCHIVE_REASONS;
   readonly personName = personName;
 

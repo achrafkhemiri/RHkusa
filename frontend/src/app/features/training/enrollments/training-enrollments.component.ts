@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
 import {
   COURSE_TYPE_LABELS,
+  hasVideo,
   Enrollment,
   ENROLLMENT_SOURCE_LABELS,
   ENROLLMENT_STATUS_LABELS,
@@ -140,7 +141,7 @@ export class TrainingEnrollmentsComponent implements OnInit {
   }
 
   isVideo(enrollment: Enrollment): boolean {
-    return enrollment.course.courseType !== 'INTERNAL';
+    return hasVideo(enrollment.course);
   }
 
   nextSession(enrollment: Enrollment) {

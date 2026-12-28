@@ -184,8 +184,10 @@ function itemsFor(iso: string, data: PlanningMonth, options: BuildOptions, holid
     if (day(event.startDate) <= iso && day(event.endDate) >= iso) {
       items.push({
         kind: 'event',
-        label: event.title,
+        label: event.startTime ? `${event.startTime} · ${event.title}` : event.title,
         title: `${CALENDAR_EVENT_LABELS[event.type]} : ${event.title} ${period(event.startDate, event.endDate)}${
+          event.startTime ? ` à ${event.startTime}` : ''
+        }${
           event.description ? ` — ${event.description}` : ''
         }${event.audienceLabel ? ` · Pour : ${event.audienceLabel}` : ''}`,
         event,

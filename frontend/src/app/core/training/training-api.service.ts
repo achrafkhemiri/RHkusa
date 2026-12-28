@@ -3,7 +3,8 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
 
-export type CourseType = 'INTERNAL' | 'YOUTUBE' | 'PLAYLIST';
+/** ONSITE, ONLINE, EXTERNAL : types proposés ; INTERNAL, YOUTUBE, PLAYLIST : anciens cours. */
+export type CourseType = 'ONSITE' | 'ONLINE' | 'EXTERNAL' | 'INTERNAL' | 'YOUTUBE' | 'PLAYLIST';
 export type CourseVisibility = 'PUBLIC' | 'TARGETED';
 export type CourseAudienceScope = 'DEPARTMENT' | 'TEAM' | 'USER';
 export type EnrollmentStatus = 'ENROLLED' | 'COMPLETED' | 'CANCELLED';
@@ -11,10 +12,49 @@ export type EnrollmentSource = 'MANUAL' | 'MANDATORY' | 'REQUEST_APPROVED' | 'SE
 export type CourseRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 export const COURSE_TYPE_LABELS: Record<CourseType, string> = {
+  ONSITE: 'En présentiel',
+  ONLINE: 'En ligne',
+  EXTERNAL: 'Externe',
   INTERNAL: 'Interne',
   YOUTUBE: 'Vidéo YouTube',
   PLAYLIST: 'Playlist YouTube',
 };
+
+/** Types proposés à la création d'un cours. */
+export const CREATABLE_COURSE_TYPES: CourseType[] = ['ONSITE', 'ONLINE', 'EXTERNAL'];
+
+/** Types d'une liste de cours, pour les filtres : les trois types proposés, puis les anciens présents. */
+export function courseTypesOf(courses: { courseType: CourseType }[]): CourseType[] {
+  const present = new Set(courses.map((course) => course.courseType));
+  return (Object.keys(COURSE_TYPE_LABELS) as CourseType[]).filter(
+    (type) => CREATABLE_COURSE_TYPES.includes(type) || present.has(type),
+  );
+}
+
+/** Cours suivi en vidéo dans l'application (progression enregistrée) : vidéo ou playlist YouTube. */
+export function hasVideo(course: {
+  courseType: CourseType;
+  youtubeVideoId?: string | null;
+  playlistId?: string | null;
+}): boolean {
+  return !!course.youtubeVideoId || !!course.playlistId || course.courseType === 'YOUTUBE' || course.courseType === 'PLAYLIST';
+}
+
+/** « 2 h 30 », « 45 min » ; vide sans durée. */
+export function durationText(hours?: number | null, minutes?: number | null): string {
+  const h = hours ?? 0;
+  const m = minutes ?? 0;
+  if (!h && !m) return '';
+  if (!h) return `${m} min`;
+  return m ? `${h} h ${String(m).padStart(2, '0')}` : `${h} h`;
+}
+
+/** « 12/01/2027 à 09:30 » ; vide sans date. */
+export function slotText(date?: string | null, time?: string | null): string {
+  if (!date) return '';
+  const [year, month, day] = date.slice(0, 10).split('-');
+  return `${day}/${month}/${year}${time ? ` à ${time}` : ''}`;
+}
 
 export const ENROLLMENT_STATUS_LABELS: Record<EnrollmentStatus, string> = {
   ENROLLED: 'Inscrit',
@@ -122,7 +162,15 @@ export interface Course {
   meetingLink?: string | null;
   materialUrl?: string | null;
   durationHours?: number | null;
+  durationMinutes?: number | null;
+  /** Tarification : faux = gratuit ; vide = non précisé (anciens cours). */
+  isPaid?: boolean | null;
   budget?: number | null;
+  /** Date (AAAA-MM-JJ…) et heure « HH:mm » de la formation. */
+  scheduledDate?: string | null;
+  scheduledTime?: string | null;
+  /** Présence obligatoire : employés prévenus, formation ajoutée à leur calendrier. */
+  attendanceRequired?: boolean | null;
   category?: { id: string; name: string } | null;
   audiences: CourseAudience[];
   sessions: CourseSession[];
@@ -150,7 +198,9 @@ export type CoursePayload = Omit<
   | 'hasPendingRequest'
   | 'createdAt'
   | 'audiences'
+  | 'scheduledDate'
 > & {
+  scheduledDate?: string | null;
   categoryId?: string | null;
   audiences: Pick<CourseAudience, 'scope' | 'departmentId' | 'teamId' | 'userId'>[];
 };
@@ -189,6 +239,12 @@ export interface CourseRequest {
   provider?: string | null;
   providerUrl?: string | null;
   requestedAmount?: number | null;
+  /** Hors catalogue : date, heure et lieu (ou lien de réunion) souhaités. */
+  preferredDate?: string | null;
+  preferredTime?: string | null;
+  preferredPlace?: string | null;
+  /** Événement ajouté au calendrier à l'approbation. */
+  calendarEventId?: string | null;
   /** Saisi par le RH à l'approbation finale d'une demande hors catalogue. */
   isPaid?: boolean | null;
   paidAmount?: number | null;
@@ -319,7 +375,14 @@ export interface TeamMemberEnrollment {
   watchedPercent: number;
   enrolledAt: string;
   completedAt?: string | null;
-  course: { id: string; title: string; courseType: CourseType; isMandatory: boolean };
+  course: {
+    id: string;
+    title: string;
+    courseType: CourseType;
+    youtubeVideoId?: string | null;
+    playlistId?: string | null;
+    isMandatory: boolean;
+  };
 }
 
 export interface TeamMember {
@@ -510,6 +573,9 @@ export class TrainingApiService {
     provider?: string;
     providerUrl?: string;
     requestedAmount?: number;
+    preferredDate?: string;
+    preferredTime?: string;
+    preferredPlace?: string;
   }): Observable<CourseRequest> {
     return this.http.post<CourseRequest>(`${this.baseUrl}/requests`, payload);
   }

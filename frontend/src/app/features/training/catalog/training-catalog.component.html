@@ -64,7 +64,7 @@
     <div class="search-box select-filter">
       <select aria-label="Filtrer par type" [value]="typeFilter()" (change)="typeFilter.set($any($event.target).value)">
         <option value="">Tous les types</option>
-        @for (type of courseTypes; track type) {
+        @for (type of courseTypes(); track type) {
           <option [value]="type">{{ typeLabels[type] }}</option>
         }
       </select>
@@ -77,27 +77,34 @@
 } @else {
   <section class="catalog-grid">
     @for (course of filtered(); track course.id) {
-      <article class="catalog-card">
-        <div class="catalog-thumb" [class.video]="course.courseType !== 'INTERNAL'">
+      <article class="catalog-card" [appFocusTarget]="course.id">
+        <div class="catalog-thumb" [class.video]="hasVideo(course)">
           @if (course.youtubeVideoId) {
             <img [src]="'https://img.youtube.com/vi/' + course.youtubeVideoId + '/mqdefault.jpg'" alt="" loading="lazy" />
           } @else {
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              @if (course.courseType === 'INTERNAL') {
-                <path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2zM8 7h6M8 11h6" />
-              } @else {
-                <path d="M3 6h13M3 10h13M3 14h8M16 14l5 3-5 3z" />
+              @switch (course.courseType) {
+                @case ('ONSITE') { <path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6M9 11h.01M15 11h.01" /> }
+                @case ('ONLINE') { <path d="M3 5h18v11H3zM8 20h8M12 16v4M10 8.5l4 2-4 2z" /> }
+                @case ('EXTERNAL') { <path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16M11 13v2h2v-2" /> }
+                @case ('INTERNAL') { <path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2zM8 7h6M8 11h6" /> }
+                @default { <path d="M3 6h13M3 10h13M3 14h8M16 14l5 3-5 3z" /> }
               }
             </svg>
           }
           <span class="type-chip">{{ typeLabels[course.courseType] }}</span>
-          @if (course.isMandatory) { <span class="mandatory-chip">Obligatoire</span> }
+          @if (course.attendanceRequired) {
+            <span class="mandatory-chip">Présence obligatoire</span>
+          } @else if (course.isMandatory) {
+            <span class="mandatory-chip">Obligatoire</span>
+          }
         </div>
         <div class="catalog-body">
           <h2>{{ course.title }}</h2>
           <p class="catalog-meta">
             {{ course.category?.name ?? 'Sans catégorie' }}
-            @if (course.durationHours) { · {{ course.durationHours }} h }
+            @if (slotText(course.scheduledDate, course.scheduledTime); as slot) { · le {{ slot }} }
+            @if (durationText(course.durationHours, course.durationMinutes); as duration) { · {{ duration }} }
             @if (course.seats) { · {{ course.seatsLeft }} place(s) restante(s) }
           </p>
           @if (course.description) {
@@ -148,7 +155,7 @@
     <div class="dialog-card">
       <header class="dialog-heading">
         <div>
-          <p class="section-kicker">{{ typeLabels[course.courseType] }}{{ course.isMandatory ? ' · Obligatoire' : '' }}</p>
+          <p class="section-kicker">{{ typeLabels[course.courseType] }}{{ course.attendanceRequired ? ' · Présence obligatoire' : course.isMandatory ? ' · Obligatoire' : '' }}</p>
           <h2 id="detail-dialog-title">{{ course.title }}</h2>
         </div>
         <button class="icon-button" type="button" (click)="closeDetails()" aria-label="Fermer la fenêtre" title="Fermer">
@@ -158,13 +165,21 @@
       @if (course.description) {
         <p class="detail-text">{{ course.description }}</p>
       }
+      @if (course.attendanceRequired) {
+        <div class="notice notice-error" role="note">
+          Formation obligatoire : vous devez y assister{{ course.scheduledDate ? ' le ' + slotText(course.scheduledDate, course.scheduledTime) : '' }}. Elle figure dans votre calendrier.
+        </div>
+      }
       <dl class="detail-list">
         <div><dt>Catégorie</dt><dd>{{ course.category?.name ?? 'Sans catégorie' }}</dd></div>
         <div><dt>Inscription</dt><dd>{{ course.selfEnrollment ? 'Libre (immédiate)' : 'Sur demande validée' }}</dd></div>
-        @if (course.durationHours) { <div><dt>Durée</dt><dd>{{ course.durationHours }} h</dd></div> }
+        @if (slotText(course.scheduledDate, course.scheduledTime); as slot) { <div><dt>Date</dt><dd>{{ slot }}</dd></div> }
+        @if (durationText(course.durationHours, course.durationMinutes); as duration) { <div><dt>Durée</dt><dd>{{ duration }}</dd></div> }
+        @if (course.isPaid !== null && course.isPaid !== undefined) { <div><dt>Tarification</dt><dd>{{ course.isPaid ? 'Payante' : 'Gratuite' }}</dd></div> }
         @if (course.instructorName) { <div><dt>Formateur</dt><dd>{{ course.instructorName }}</dd></div> }
         @if (course.provider) { <div><dt>Organisme</dt><dd>{{ course.provider }}</dd></div> }
         @if (course.location) { <div><dt>Lieu</dt><dd>{{ course.location }}</dd></div> }
+        @if (course.meetingLink) { <div><dt>Lien de réunion</dt><dd><a [href]="course.meetingLink" target="_blank" rel="noopener">{{ course.meetingLink }}</a></dd></div> }
         @if (course.availableFrom || course.availableUntil) {
           <div><dt>Disponibilité</dt><dd>{{ course.availableFrom ? (course.availableFrom | date: 'dd/MM/yyyy') : '…' }} → {{ course.availableUntil ? (course.availableUntil | date: 'dd/MM/yyyy') : '…' }}</dd></div>
         }

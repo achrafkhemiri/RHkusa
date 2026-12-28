@@ -3,13 +3,14 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
 
-export type CalendarEventType = 'EVENT' | 'DELIVERY' | 'MEETING' | 'CLOSURE';
+export type CalendarEventType = 'EVENT' | 'DELIVERY' | 'MEETING' | 'CLOSURE' | 'TRAINING';
 
 export const CALENDAR_EVENT_LABELS: Record<CalendarEventType, string> = {
   EVENT: 'Événement',
   DELIVERY: 'Livraison',
   MEETING: 'Réunion',
   CLOSURE: 'Fermeture',
+  TRAINING: 'Formation',
 };
 
 /**
@@ -61,6 +62,8 @@ export interface CalendarEvent {
   startDate: string;
   endDate: string;
   description?: string | null;
+  /** Heure locale « HH:mm » (formations) ; absente = toute la journée. */
+  startTime?: string | null;
   audience?: CalendarAudience;
   targetIds?: string[];
   /** « Tout le personnel », « Équipe : Web, Mobile », « 2 personne(s) : … ». */
