@@ -38,6 +38,12 @@ import {
   currentStepIndex,
 } from '../workflows/approval-flow';
 import { WorkflowsService } from '../workflows/workflows.service';
+import {
+  CompanySetting,
+  effectiveType,
+  OVERRIDABLE_FIELDS,
+  settingKey,
+} from './leave-type-overrides';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateLeaveRequestDto,
@@ -117,6 +123,14 @@ const ACCRUAL_DEFAULTS = {
   reminderDaysBefore: null,
 } satisfies Omit<AccrualFields, 'tracksBalance'>;
 
+/** Un type commun s'applique à tous ; un type propre, aux employés de son entreprise. */
+function typeAppliesTo(
+  type: { companyId?: string | null },
+  employee: { companyId?: string | null },
+): boolean {
+  return !type.companyId || type.companyId === employee.companyId;
+}
+
 @Injectable()
 export class LeavesService {
   constructor(
@@ -126,14 +140,182 @@ export class LeavesService {
     private readonly workflows: WorkflowsService,
   ) {}
 
-  listTypes(includeInactive: boolean) {
-    return this.prisma.leaveType.findMany({
-      where: includeInactive ? undefined : { isActive: true },
+  /**
+   * Types de congés. companyId fourni (employé) : seulement les types communs et ceux
+   * de son entreprise ; undefined (gestionnaires) : tous.
+   */
+  async listTypes(includeInactive: boolean, companyId?: string | null) {
+    if (companyId === undefined) {
+      // Gestionnaires : tous les types, avec les personnalisations par entreprise.
+      const [types, settings] = await Promise.all([
+        this.prisma.leaveType.findMany({
+          where: includeInactive ? undefined : { isActive: true },
+          orderBy: { createdAt: 'desc' },
+        }),
+        this.prisma.leaveTypeCompanySetting.findMany(),
+      ]);
+      return types.map((type) => ({
+        ...type,
+        companySettings: settings.filter(
+          (setting) => setting.leaveTypeId === type.id,
+        ),
+      }));
+    }
+    // Employé : règle de son entreprise (personnalisation éventuelle), types actifs.
+    const types = await this.prisma.leaveType.findMany({
+      where: {
+        ...(companyId !== undefined
+          ? {
+              OR: [
+                { companyId: null },
+                { companyId: { isSet: false } },
+                ...(companyId ? [{ companyId }] : []),
+              ],
+            }
+          : {}),
+      },
       orderBy: { createdAt: 'desc' },
     });
+    const settings = companyId
+      ? await this.prisma.leaveTypeCompanySetting.findMany({
+          where: { companyId },
+        })
+      : [];
+    return types
+      .map((type) =>
+        effectiveType(
+          type,
+          settings.find((setting) => setting.leaveTypeId === type.id),
+        ),
+      )
+      .filter((type) => includeInactive || type.isActive);
+  }
+
+  /** Personnalisations, indexées par « type|entreprise ». */
+  private async companySettings(
+    leaveTypeIds?: string[],
+  ): Promise<Map<string, CompanySetting>> {
+    const settings = await this.prisma.leaveTypeCompanySetting.findMany({
+      where: leaveTypeIds ? { leaveTypeId: { in: leaveTypeIds } } : undefined,
+    });
+    return new Map(
+      settings.map((setting) => [
+        settingKey(setting.leaveTypeId, setting.companyId),
+        setting,
+      ]),
+    );
+  }
+
+  /** Règle d'un type pour une entreprise donnée. */
+  async typeForCompany<T extends LeaveType>(
+    type: T,
+    companyId: string | null | undefined,
+  ): Promise<T> {
+    if (!companyId || type.companyId) return type;
+    const setting = await this.prisma.leaveTypeCompanySetting.findFirst({
+      where: { leaveTypeId: type.id, companyId },
+    });
+    return effectiveType(type, setting);
+  }
+
+  /**
+   * Personnalise un type commun pour une entreprise : la règle enregistrée ne s'applique
+   * qu'aux employés de cette entreprise, le type commun reste inchangé pour les autres.
+   */
+  async saveCompanySetting(
+    leaveTypeId: string,
+    companyId: string,
+    dto: UpdateLeaveTypeDto,
+  ) {
+    const type = await this.prisma.leaveType.findUnique({
+      where: { id: leaveTypeId },
+    });
+    if (!type) throw new NotFoundException('Leave type not found');
+    if (type.companyId) {
+      throw new BadRequestException(
+        'Seul un type commun peut être personnalisé ; modifiez directement ce type propre.',
+      );
+    }
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true },
+    });
+    if (!company) throw new BadRequestException('Entreprise introuvable.');
+    const existing = await this.prisma.leaveTypeCompanySetting.findFirst({
+      where: { leaveTypeId, companyId },
+    });
+    const current = effectiveType(type, existing);
+    const next = { ...current, ...definedOnly(dto) };
+    if (dto.name !== undefined) next.name = dto.name.trim();
+    if (dto.description !== undefined)
+      next.description = dto.description.trim() || null;
+    this.assertAccrualRule(next);
+    const data = Object.fromEntries(
+      OVERRIDABLE_FIELDS.map((field) => [field, next[field]]),
+    ) as Pick<CompanySetting, (typeof OVERRIDABLE_FIELDS)[number]>;
+    const deadlineChanged =
+      next.balanceDeadlineDay !== current.balanceDeadlineDay ||
+      next.balanceDeadlineMonth !== current.balanceDeadlineMonth ||
+      next.reminderDaysBefore !== current.reminderDaysBefore;
+    const saved = existing
+      ? await this.prisma.leaveTypeCompanySetting.update({
+          where: { id: existing.id },
+          data: {
+            ...data,
+            ...(deadlineChanged ? { reminderSentYear: null } : {}),
+          },
+        })
+      : await this.prisma.leaveTypeCompanySetting.create({
+          data: { ...data, leaveTypeId, companyId },
+        });
+    await this.onAccrualMethodChange(
+      leaveTypeId,
+      current.accrualMethod,
+      next.accrualMethod,
+      { companyId },
+    );
+    return saved;
+  }
+
+  /** Supprime la personnalisation : l'entreprise revient à la règle commune. */
+  async resetCompanySetting(leaveTypeId: string, companyId: string) {
+    const type = await this.prisma.leaveType.findUnique({
+      where: { id: leaveTypeId },
+    });
+    if (!type) throw new NotFoundException('Leave type not found');
+    const existing = await this.prisma.leaveTypeCompanySetting.findFirst({
+      where: { leaveTypeId, companyId },
+    });
+    if (!existing) return { reset: false };
+    await this.prisma.leaveTypeCompanySetting.delete({
+      where: { id: existing.id },
+    });
+    await this.onAccrualMethodChange(
+      leaveTypeId,
+      existing.accrualMethod,
+      type.accrualMethod,
+      { companyId },
+    );
+    return { reset: true };
+  }
+
+  /** Entreprise de l'employé lié au compte (null s'il n'en a pas). */
+  async companyOfUser(userId: string): Promise<string | null> {
+    const employee = await this.prisma.employee.findUnique({
+      where: { userId },
+      select: { companyId: true },
+    });
+    return employee?.companyId ?? null;
   }
 
   async createType(dto: CreateLeaveTypeDto) {
+    if (dto.companyId) {
+      const company = await this.prisma.company.findUnique({
+        where: { id: dto.companyId },
+        select: { id: true },
+      });
+      if (!company) throw new BadRequestException('Entreprise introuvable.');
+    }
     this.assertAccrualRule({
       ...ACCRUAL_DEFAULTS,
       ...definedOnly(dto),
@@ -160,6 +342,7 @@ export class LeavesService {
               code,
               name: dto.name.trim(),
               description: dto.description?.trim() || null,
+              companyId: dto.companyId || null,
             },
           }),
       });
@@ -234,6 +417,9 @@ export class LeavesService {
         'A leave type with requests or balances cannot be deleted; deactivate it instead',
       );
     }
+    await this.prisma.leaveTypeCompanySetting.deleteMany({
+      where: { leaveTypeId: id },
+    });
     return this.prisma.leaveType.delete({ where: { id } });
   }
 
@@ -311,6 +497,17 @@ export class LeavesService {
     }
     if (!leaveType.tracksBalance) {
       throw new BadRequestException('This leave type does not use a balance');
+    }
+    if (leaveType.companyId) {
+      const target = await this.prisma.employee.findUnique({
+        where: { id: dto.employeeId },
+        select: { companyId: true },
+      });
+      if (target?.companyId !== leaveType.companyId) {
+        throw new BadRequestException(
+          'Ce type de congé est réservé à une autre entreprise que celle de l’employé.',
+        );
+      }
     }
 
     // Le calcul automatique est d'abord mis à jour : la saisie devient un ajustement.
@@ -392,15 +589,15 @@ export class LeavesService {
     // Types calculés : les jours de l'année suivante ne sont pas encore acquis.
     if (year > currentYear) return;
 
+    // Tous les types à solde : une entreprise peut personnaliser la méthode ou l'activation.
     const types = await this.prisma.leaveType.findMany({
       where: {
-        isActive: true,
         tracksBalance: true,
-        accrualMethod: { not: LeaveAccrualMethod.MANUAL },
         ...(scope.leaveTypeIds ? { id: { in: scope.leaveTypeIds } } : {}),
       },
     });
     if (types.length === 0) return;
+    const settings = await this.companySettings(types.map((type) => type.id));
 
     const employees = (
       await this.prisma.employee.findMany({
@@ -408,7 +605,7 @@ export class LeavesService {
           status: EmployeeStatus.ACTIVE,
           ...(scope.employeeIds ? { id: { in: scope.employeeIds } } : {}),
         },
-        select: { id: true, hiredAt: true },
+        select: { id: true, hiredAt: true, companyId: true },
       })
     ).filter(
       (employee) =>
@@ -432,8 +629,18 @@ export class LeavesService {
       ]),
     );
 
-    for (const type of types) {
+    for (const storedType of types) {
       for (const employee of employees) {
+        // Type propre à une entreprise : seulement ses employés.
+        if (!typeAppliesTo(storedType, employee)) continue;
+        const type = effectiveType(
+          storedType,
+          employee.companyId
+            ? settings.get(settingKey(storedType.id, employee.companyId))
+            : null,
+        );
+        if (!type.isActive || type.accrualMethod === LeaveAccrualMethod.MANUAL)
+          continue;
         // Année précédente : ses jours acquis sont définitifs, ils servent au report.
         let previous = byKey.get(key(employee.id, type.id, year - 1)) ?? null;
         if (previous) {
@@ -617,11 +824,20 @@ export class LeavesService {
 
   async createRequest(userId: string, dto: CreateLeaveRequestDto) {
     const employee = await this.employeeForUser(userId);
-    const leaveType = await this.prisma.leaveType.findUnique({
+    const storedType = await this.prisma.leaveType.findUnique({
       where: { id: dto.leaveTypeId },
     });
+    // Règle de l'entreprise de l'employé (nom, activation… personnalisés).
+    const leaveType = storedType
+      ? await this.typeForCompany(storedType, employee.companyId)
+      : null;
     if (!leaveType || !leaveType.isActive) {
       throw new NotFoundException('Type de congé introuvable ou désactivé.');
+    }
+    if (leaveType.companyId && leaveType.companyId !== employee.companyId) {
+      throw new BadRequestException(
+        'Ce type de congé n’est pas proposé dans votre entreprise.',
+      );
     }
 
     const startDate = this.parseDate(dto.startDate);
@@ -1216,21 +1432,25 @@ export class LeavesService {
   private async createManualBalances(year: number, scope: BalanceScope) {
     const types = await this.prisma.leaveType.findMany({
       where: {
-        isActive: true,
         tracksBalance: true,
-        accrualMethod: LeaveAccrualMethod.MANUAL,
-        accrualDays: { gt: 0 },
         ...(scope.leaveTypeIds ? { id: { in: scope.leaveTypeIds } } : {}),
       },
-      select: { id: true, accrualDays: true },
+      select: {
+        id: true,
+        isActive: true,
+        accrualMethod: true,
+        accrualDays: true,
+        companyId: true,
+      },
     });
     if (types.length === 0) return;
+    const settings = await this.companySettings(types.map((type) => type.id));
     const employees = await this.prisma.employee.findMany({
       where: {
         status: EmployeeStatus.ACTIVE,
         ...(scope.employeeIds ? { id: { in: scope.employeeIds } } : {}),
       },
-      select: { id: true, hiredAt: true },
+      select: { id: true, hiredAt: true, companyId: true },
     });
     const eligible = employees.filter(
       (employee) =>
@@ -1248,8 +1468,21 @@ export class LeavesService {
     const has = new Set(
       existing.map((balance) => `${balance.employeeId}|${balance.leaveTypeId}`),
     );
-    for (const type of types) {
+    for (const storedType of types) {
       for (const employee of eligible) {
+        if (!typeAppliesTo(storedType, employee)) continue;
+        const type = effectiveType(
+          storedType,
+          employee.companyId
+            ? settings.get(settingKey(storedType.id, employee.companyId))
+            : null,
+        );
+        if (
+          !type.isActive ||
+          type.accrualMethod !== LeaveAccrualMethod.MANUAL ||
+          !(type.accrualDays > 0)
+        )
+          continue;
         if (has.has(`${employee.id}|${type.id}`)) continue;
         const days = roundDays(type.accrualDays);
         try {
@@ -1284,21 +1517,26 @@ export class LeavesService {
     leaveTypeId: string,
     previous: LeaveAccrualMethod,
     next: LeaveAccrualMethod,
+    /** Personnalisation d'une entreprise : seulement les soldes de ses employés. */
+    only?: { companyId: string },
   ): Promise<void> {
     const wasManual = previous === LeaveAccrualMethod.MANUAL;
     const isManual = next === LeaveAccrualMethod.MANUAL;
     if (wasManual === isManual) return;
 
     const year = this.now().getUTCFullYear();
+    const employeeFilter = only
+      ? { employee: { is: { companyId: only.companyId } } }
+      : {};
     if (wasManual) {
       await this.prisma.leaveBalance.updateMany({
-        where: { leaveTypeId, year: { gte: year } },
+        where: { leaveTypeId, year: { gte: year }, ...employeeFilter },
         data: { adjustmentDays: 0 },
       });
       return;
     }
     const balances = await this.prisma.leaveBalance.findMany({
-      where: { leaveTypeId, year: { gte: year } },
+      where: { leaveTypeId, year: { gte: year }, ...employeeFilter },
       select: { id: true, entitledDays: true },
     });
     for (const balance of balances) {

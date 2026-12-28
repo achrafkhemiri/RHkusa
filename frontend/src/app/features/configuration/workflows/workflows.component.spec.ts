@@ -42,6 +42,7 @@ describe('WorkflowsComponent', () => {
           useValue: {
             listWorkflows: () => of(groups),
             listWorkflowRoles: () => of(roles),
+            listCompanies: () => of([]),
             saveWorkflow,
             resetWorkflow: () => of({}),
           },
@@ -104,7 +105,7 @@ describe('WorkflowsComponent', () => {
 
     expect(saveButton(element).disabled).toBeFalse();
     saveButton(element).click();
-    expect(saveWorkflow).toHaveBeenCalledWith({ requestType: 'LEAVE', subTypeCode: undefined, steps: ['ROLE-002', 'HR'] });
+    expect(saveWorkflow).toHaveBeenCalledWith({ requestType: 'LEAVE', subTypeCode: undefined, steps: ['ROLE-002', 'HR'], companyId: null });
   });
 
   it('réordonne les étapes par glisser-déposer', () => {

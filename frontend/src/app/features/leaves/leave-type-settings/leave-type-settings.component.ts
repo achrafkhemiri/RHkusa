@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -9,6 +9,7 @@ import {
   LeaveAccrualRule,
   LeaveDeadlineRule,
   LeaveType,
+  LeaveTypeCompanySetting,
   LeavesApiService,
 } from '../../../core/leaves/leaves-api.service';
 import { accrualRuleLabel, deadlineLabel, formatDays, fullYearDays, MONTH_NAMES } from './leave-accrual-format';
@@ -29,8 +30,52 @@ export class LeaveTypeSettingsComponent {
   private readonly confirmDialog = inject(ConfirmDialogService);
 
   readonly types = input<LeaveType[]>([]);
+  /** Entreprise affichée ('' = types communs à toutes les entreprises). */
+  readonly companyId = input('');
+  readonly companyName = input('');
   /** Émis après chaque modification pour recharger la page. */
   readonly changed = output<void>();
+
+  /** Types modifiables ici : communs (vue générale) ou propres à l'entreprise. */
+  readonly ownTypes = computed(() =>
+    this.types().filter((type) => (type.companyId ?? '') === this.companyId()),
+  );
+  /**
+   * Vue entreprise : types communs, avec la règle de cette entreprise. Une modification
+   * enregistre une personnalisation propre à l'entreprise ; le type commun ne change pas.
+   */
+  readonly commonTypes = computed(() =>
+    this.companyId()
+      ? this.types()
+          .filter((type) => !type.companyId)
+          .map((type) => this.effective(type))
+      : [],
+  );
+
+  /** Personnalisation de l'entreprise affichée pour ce type commun. */
+  settingOf(type: LeaveType): LeaveTypeCompanySetting | undefined {
+    const companyId = this.companyId();
+    if (!companyId || type.companyId) return undefined;
+    const source = this.types().find((item) => item.id === type.id) ?? type;
+    return source.companySettings?.find((setting) => setting.companyId === companyId);
+  }
+
+  isCustomized(type: LeaveType): boolean {
+    return !!this.settingOf(type);
+  }
+
+  /** Type commun modifié depuis l'onglet d'une entreprise. */
+  readonly editingCommon = computed(() => {
+    const editing = this.editing();
+    return !!editing && !!this.companyId() && !editing.companyId;
+  });
+
+  private effective(type: LeaveType): LeaveType {
+    const setting = this.settingOf(type);
+    if (!setting) return type;
+    const { id: _id, leaveTypeId: _type, companyId: _company, ...rule } = setting;
+    return { ...type, ...rule };
+  }
 
   readonly editing = signal<LeaveType | null>(null);
   readonly saving = signal(false);
@@ -141,6 +186,16 @@ export class LeaveTypeSettingsComponent {
     return `${base} Les RH reçoivent une alerte ${rule.reminderDaysBefore} j avant (le ${fromLabel}) et peuvent prévenir les employés concernés.`;
   });
 
+  constructor() {
+    // Changement d'entreprise : on repart d'un nouveau type.
+    effect(() => {
+      this.companyId();
+      untracked(() => {
+        if (this.editing()) this.startCreate();
+      });
+    });
+  }
+
   isEditing(type: LeaveType): boolean {
     return this.editing()?.id === type.id;
   }
@@ -197,9 +252,21 @@ export class LeaveTypeSettingsComponent {
       ...this.deadlineFrom(value),
     };
     const editing = this.editing();
+    if (editing && this.editingCommon()) {
+      this.run(
+        this.api.saveCompanySetting(editing.id, this.companyId(), payload),
+        `« ${payload.name} » est personnalisé pour ${this.companyName()} ; les autres entreprises gardent la règle commune.`,
+        () => this.startCreate(),
+      );
+      return;
+    }
     const request: Observable<LeaveType> = editing
       ? this.api.updateType(editing.id, payload)
-      : this.api.createType({ ...payload, tracksBalance: value.tracksBalance });
+      : this.api.createType({
+          ...payload,
+          tracksBalance: value.tracksBalance,
+          companyId: this.companyId() || null,
+        });
     this.run(
       request,
       (saved) =>
@@ -209,7 +276,33 @@ export class LeaveTypeSettingsComponent {
   }
 
   setActive(type: LeaveType, isActive: boolean): void {
+    if (this.companyId() && !type.companyId) {
+      this.run(
+        this.api.saveCompanySetting(type.id, this.companyId(), { isActive }),
+        `« ${type.name} » est ${isActive ? 'réactivé' : 'désactivé'} pour ${this.companyName()} uniquement.`,
+      );
+      return;
+    }
     this.run(this.api.updateType(type.id, { isActive }), `« ${type.name} » est ${isActive ? 'réactivé' : 'désactivé'}.`);
+  }
+
+  /** Supprime la personnalisation : l'entreprise reprend la règle commune. */
+  async resetToCommon(type: LeaveType): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Revenir à la règle commune ?',
+      details: [
+        { label: 'Type', value: type.name },
+        { label: 'Entreprise', value: this.companyName() },
+      ],
+    });
+    if (!confirmed) return;
+    this.run(
+      this.api.resetCompanySetting(type.id, this.companyId()),
+      `${this.companyName()} suit de nouveau la règle commune de « ${type.name} ».`,
+      () => {
+        if (this.editing()?.id === type.id) this.startCreate();
+      },
+    );
   }
 
   async remove(type: LeaveType): Promise<void> {

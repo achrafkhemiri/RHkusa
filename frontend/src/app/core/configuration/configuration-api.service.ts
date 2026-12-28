@@ -42,6 +42,8 @@ export interface PublicHoliday {
   date: string;
   isRecurring: boolean;
   isActive: boolean;
+  /** Entreprise du jour férié propre ; null = toutes les entreprises. */
+  companyId?: string | null;
 }
 
 export interface HolidayPayload {
@@ -49,6 +51,8 @@ export interface HolidayPayload {
   date: string;
   isRecurring: boolean;
   isActive?: boolean;
+  /** Seulement à la création : entreprise concernée, ou null pour toutes. */
+  companyId?: string | null;
 }
 
 export type WeekDay =
@@ -218,6 +222,10 @@ export interface WorkflowChain {
   steps: WorkflowChainStep[];
   /** Rien d'enregistré : circuit par défaut (RH seuls). */
   isDefault: boolean;
+  /** Entreprise du circuit ; null = général. */
+  companyId?: string | null;
+  /** Vu depuis une entreprise : circuit général appliqué faute de circuit propre. */
+  inherited?: boolean;
 }
 
 export interface WorkflowGroup {
@@ -231,6 +239,8 @@ export interface WorkflowPayload {
   subTypeCode?: string | null;
   /** Codes des rôles, dans l'ordre de validation. */
   steps?: string[];
+  /** Entreprise du circuit ; null = général. */
+  companyId?: string | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -303,8 +313,11 @@ export class ConfigurationApiService {
     return this.http.delete(`${this.baseUrl}/work-schedules/${id}`);
   }
 
-  listWorkflows(): Observable<WorkflowGroup[]> {
-    return this.http.get<WorkflowGroup[]>(`${this.baseUrl}/workflows`);
+  /** Circuits généraux, ou ceux d'une entreprise (avec ce qu'elle hérite du général). */
+  listWorkflows(companyId?: string | null): Observable<WorkflowGroup[]> {
+    return this.http.get<WorkflowGroup[]>(`${this.baseUrl}/workflows`, {
+      params: companyId ? { companyId } : {},
+    });
   }
 
   /** Rôles proposés comme étapes (ceux de « Rôles et permissions »). */
@@ -320,6 +333,7 @@ export class ConfigurationApiService {
     return this.http.post(`${this.baseUrl}/workflows/reset`, {
       requestType: payload.requestType,
       subTypeCode: payload.subTypeCode ?? undefined,
+      companyId: payload.companyId ?? null,
     });
   }
 }

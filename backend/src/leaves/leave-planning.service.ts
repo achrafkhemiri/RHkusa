@@ -606,7 +606,7 @@ export class LeavePlanningService {
       }),
       this.prisma.publicHoliday.findMany({
         where: { isActive: true },
-        select: { name: true, date: true, isRecurring: true },
+        select: { name: true, date: true, isRecurring: true, companyId: true },
       }),
     ]);
     return {
@@ -638,8 +638,38 @@ export class LeavePlanningService {
               ),
       ),
       projects,
-      holidays: this.holidaysIn(range, holidays),
+      holidays: this.holidaysIn(range, await this.withCompanyNames(holidays)),
     };
+  }
+
+  /** Un jour férié propre à une entreprise est affiché avec son nom : « Fête locale (Kusa) ». */
+  private async withCompanyNames(
+    holidays: {
+      name: string;
+      date: Date;
+      isRecurring: boolean;
+      companyId?: string | null;
+    }[],
+  ) {
+    const ids = [
+      ...new Set(holidays.map((item) => item.companyId).filter(Boolean)),
+    ] as string[];
+    if (!ids.length) return holidays;
+    const companies = await this.prisma.company.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+    const names = new Map(
+      companies.map((company) => [company.id, company.name]),
+    );
+    return holidays.map((holiday) =>
+      holiday.companyId && names.has(holiday.companyId)
+        ? {
+            ...holiday,
+            name: `${holiday.name} (${names.get(holiday.companyId)})`,
+          }
+        : holiday,
+    );
   }
 
   /** Jours fériés du mois : annuels (même jour chaque année) ou à date unique. */

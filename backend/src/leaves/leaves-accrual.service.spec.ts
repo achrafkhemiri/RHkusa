@@ -62,6 +62,13 @@ describe('LeavesService — calcul automatique des soldes', () => {
       create: jest.fn(),
       update: jest.fn(),
     },
+    leaveTypeCompanySetting: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    company: { findMany: jest.fn().mockResolvedValue([]) },
     employee: { findMany: jest.fn(), findUnique: jest.fn() },
     leaveBalance: {
       findMany: jest.fn(),
@@ -79,6 +86,7 @@ describe('LeavesService — calcul automatique des soldes', () => {
       .spyOn(LeavesService.prototype as unknown as { now: () => Date }, 'now')
       .mockReturnValue(TODAY);
     prismaMock.leaveType.findMany.mockResolvedValue([annualType]);
+    prismaMock.leaveTypeCompanySetting.findMany.mockResolvedValue([]);
     prismaMock.employee.findMany.mockResolvedValue([
       { id: 'emp-1', hiredAt: new Date('2025-01-10T00:00:00.000Z') },
     ]);
@@ -116,6 +124,77 @@ describe('LeavesService — calcul automatique des soldes', () => {
         entitledDays: 18,
       },
     });
+  });
+
+  it('applique la personnalisation de l’entreprise à ses seuls employés (2 j / mois)', async () => {
+    prismaMock.employee.findMany.mockResolvedValue([
+      {
+        id: 'emp-1',
+        companyId: 'co-a',
+        hiredAt: new Date('2025-01-10T00:00:00.000Z'),
+      },
+      {
+        id: 'emp-2',
+        companyId: 'co-b',
+        hiredAt: new Date('2025-01-10T00:00:00.000Z'),
+      },
+    ]);
+    prismaMock.leaveBalance.findMany.mockResolvedValue([]);
+    prismaMock.leaveTypeCompanySetting.findMany.mockResolvedValue([
+      {
+        ...annualType,
+        leaveTypeId: 'type-annual',
+        companyId: 'co-a',
+        name: 'Congé annuel A',
+        description: null,
+        isPaid: true,
+        accrualDays: 2,
+        balanceDeadlineDay: null,
+        balanceDeadlineMonth: null,
+        reminderDaysBefore: null,
+      },
+    ]);
+
+    await service.syncAccruedBalances(2026);
+
+    const created = prismaMock.leaveBalance.create.mock.calls.map(
+      ([arg]: [{ data: { employeeId: string; accruedDays: number } }]) => [
+        arg.data.employeeId,
+        arg.data.accruedDays,
+      ],
+    );
+    expect(created).toEqual(
+      expect.arrayContaining([
+        ['emp-1', 24],
+        ['emp-2', 18],
+      ]),
+    );
+  });
+
+  it('une entreprise qui désactive un type commun ne reçoit plus de solde', async () => {
+    prismaMock.employee.findMany.mockResolvedValue([
+      {
+        id: 'emp-1',
+        companyId: 'co-a',
+        hiredAt: new Date('2025-01-10T00:00:00.000Z'),
+      },
+    ]);
+    prismaMock.leaveBalance.findMany.mockResolvedValue([]);
+    prismaMock.leaveTypeCompanySetting.findMany.mockResolvedValue([
+      {
+        ...annualType,
+        leaveTypeId: 'type-annual',
+        companyId: 'co-a',
+        name: 'Congé annuel',
+        description: null,
+        isPaid: true,
+        isActive: false,
+      },
+    ]);
+
+    await service.syncAccruedBalances(2026);
+
+    expect(prismaMock.leaveBalance.create).not.toHaveBeenCalled();
   });
 
   it('ajoute le report de l’an dernier (max 5) et garde l’ajustement RH', async () => {

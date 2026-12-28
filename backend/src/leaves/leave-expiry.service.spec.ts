@@ -49,6 +49,13 @@ describe('LeaveExpiryService', () => {
       update: jest.fn(),
       updateMany: jest.fn(),
     },
+    leaveTypeCompanySetting: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    company: { findMany: jest.fn().mockResolvedValue([]) },
     leaveBalance: { findMany: jest.fn() },
     leaveRequest: { findMany: jest.fn() },
     notification: { createMany: jest.fn() },
@@ -168,9 +175,12 @@ describe('LeaveExpiryService', () => {
   });
 
   it('refuse un rappel pour un type sans date limite', async () => {
-    prismaMock.leaveType.findUnique.mockResolvedValue(
-      type({ balanceDeadlineDay: null, balanceDeadlineMonth: null }),
-    );
+    const noDeadline = type({
+      balanceDeadlineDay: null,
+      balanceDeadlineMonth: null,
+    });
+    prismaMock.leaveType.findUnique.mockResolvedValue(noDeadline);
+    prismaMock.leaveType.findMany.mockResolvedValue([noDeadline]);
     await expect(service.remindEmployees('type-id', {})).rejects.toBeInstanceOf(
       BadRequestException,
     );

@@ -5,10 +5,10 @@
   <div class="layout">
     <section class="type-list" aria-labelledby="type-list-title">
       <header class="list-heading">
-        <h3 id="type-list-title">Types de congés</h3>
+        <h3 id="type-list-title">{{ companyId() ? 'Types propres à ' + companyName() : 'Types communs' }}</h3>
         <button class="link-button" type="button" (click)="startCreate()" [disabled]="saving()">+ Nouveau type</button>
       </header>
-      @for (type of types(); track type.id) {
+      @for (type of ownTypes(); track type.id) {
         <article class="type-card" [class.selected]="isEditing(type)" [class.inactive]="!type.isActive">
           <button class="type-main" type="button" (click)="edit(type)" [attr.aria-pressed]="isEditing(type)">
             <strong>{{ type.name }}</strong>
@@ -24,12 +24,44 @@
           </div>
         </article>
       } @empty {
-        <p class="muted">Aucun type de congé. Créez le premier à droite.</p>
+        <p class="muted">
+          @if (companyId()) { Aucun type propre à {{ companyName() }}. Créez-en un à droite (ex. congé spécifique à l’entreprise). }
+          @else { Aucun type de congé. Créez le premier à droite. }
+        </p>
+      }
+
+      @if (commonTypes().length) {
+        <header class="list-heading common-heading">
+          <h3>Types communs</h3>
+        </header>
+        <p class="muted">Cliquez sur un type pour l’adapter à {{ companyName() }} : la modification ne concerne que ses employés.</p>
+        @for (type of commonTypes(); track type.id) {
+          <article class="type-card" [class.inherited]="!isCustomized(type)" [class.customized]="isCustomized(type)" [class.selected]="isEditing(type)" [class.inactive]="!type.isActive">
+            <button class="type-main" type="button" (click)="edit(type)" [attr.aria-pressed]="isEditing(type)">
+              <strong>{{ type.name }}</strong>
+              <small>{{ type.code }} · {{ type.isPaid ? 'Rémunéré' : 'Non rémunéré' }}{{ type.isActive ? '' : ' · Inactif' }}</small>
+              <span class="rule-badge" [class.auto]="type.tracksBalance && type.accrualMethod && type.accrualMethod !== 'MANUAL'">{{ ruleLabel(type) }}</span>
+              @if (deadlineLabel(type); as deadline) { <span class="rule-badge deadline-badge">{{ deadline }}</span> }
+              <span class="rule-badge scope-badge">{{ isCustomized(type) ? 'Personnalisé pour ' + companyName() : 'Règle commune' }}</span>
+            </button>
+            <div class="type-actions">
+              <button class="action-icon" [class.is-success]="!type.isActive" type="button" (click)="setActive(type, !type.isActive)" [disabled]="saving()" [attr.aria-label]="(type.isActive ? 'Désactiver pour cette entreprise ' : 'Réactiver pour cette entreprise ') + type.name" [title]="type.isActive ? 'Désactiver pour ' + companyName() : 'Réactiver pour ' + companyName()">
+                @if (type.isActive) { <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg> } @else { <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m10 8.5 5 3.5-5 3.5z" /></svg> }
+              </button>
+              @if (isCustomized(type)) {
+                <button class="action-icon" type="button" (click)="resetToCommon(type)" [disabled]="saving()" [attr.aria-label]="'Revenir à la règle commune pour ' + type.name" title="Revenir à la règle commune"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4" /></svg></button>
+              }
+            </div>
+          </article>
+        }
       }
     </section>
 
     <form class="editor" [formGroup]="form" (ngSubmit)="save()">
-      <h3>{{ editing() ? 'Modifier « ' + editing()!.name + ' »' : 'Nouveau type de congé' }}</h3>
+      <h3>{{ editing() ? (editingCommon() ? 'Adapter « ' + editing()!.name + ' » pour ' + companyName() : 'Modifier « ' + editing()!.name + ' »') : companyId() ? 'Nouveau type pour ' + companyName() : 'Nouveau type commun' }}</h3>
+      @if (editingCommon()) {
+        <p class="common-notice">Type commun : vos changements ne s’appliquent qu’aux employés de {{ companyName() }}. Les autres entreprises gardent la règle commune.</p>
+      }
 
       <fieldset>
         <legend>Identité</legend>

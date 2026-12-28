@@ -8,7 +8,9 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 
 export class SaveWorkflowDto {
@@ -23,6 +25,12 @@ export class SaveWorkflowDto {
   @IsString()
   @MaxLength(40)
   subTypeCode?: string;
+
+  /** Entreprise concernée (circuit propre) ; absent ou null = circuit général. */
+  @IsOptional()
+  @ValidateIf((_dto, value) => value !== null)
+  @IsUUID('4')
+  companyId?: string | null;
 
   /** Codes des rôles (Rôles et permissions), dans l'ordre de validation ; « ADMIN » = administrateur. */
   @IsArray()
@@ -42,4 +50,9 @@ export class ResetWorkflowDto {
   @IsString()
   @MaxLength(40)
   subTypeCode?: string;
+
+  @IsOptional()
+  @ValidateIf((_dto, value) => value !== null)
+  @IsUUID('4')
+  companyId?: string | null;
 }

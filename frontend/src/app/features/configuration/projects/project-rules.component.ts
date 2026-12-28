@@ -53,66 +53,106 @@ import {
         </article>
       </section>
 
-      <section class="content-card rules-card">
-        <header class="rules-heading">
-          <div>
-            <h2>Règle générale</h2>
-            <p>S’applique à toutes les entreprises qui n’ont pas de règle propre.</p>
-          </div>
-          <span class="rules-badge">Appliquée à {{ generalCount() }} entreprise(s)</span>
-        </header>
-        <ng-container *ngTemplateOutlet="editor; context: { $implicit: general }" />
-        <footer class="rules-actions">
-          <p class="rules-summary">{{ sentence(general) }}</p>
-          <button class="button button-primary" type="button" (click)="save(null)" [disabled]="saving()">Enregistrer la règle générale</button>
-        </footer>
-      </section>
-
-      <section class="content-card rules-card">
-        <header class="rules-heading">
-          <div>
-            <h2>Règles par entreprise</h2>
-            <p>Personnalisez une entreprise : ses projets suivent alors sa règle au lieu de la règle générale.</p>
-          </div>
-        </header>
-        <div class="company-rules">
+      <section class="content-card">
+        <div class="scope-bar" role="tablist" aria-label="Entreprise">
+          <button type="button" role="tab" [class.is-active]="scope() === ''" [attr.aria-selected]="scope() === ''" (click)="scope.set('')">Général (toutes les entreprises)</button>
           @for (company of data.companies; track company.id) {
-            @let draft = drafts()[company.id];
-            <article class="company-rule" [class.is-custom]="draft">
-              <div class="company-rule-head">
-                <span class="company-avatar" aria-hidden="true">{{ initials(company.name) }}</span>
-                <div class="company-rule-name">
-                  <strong>{{ company.name }}</strong>
-                  <span class="status-pill" [class.is-custom]="draft">{{ draft ? 'Règle propre' : 'Suit la règle générale' }}</span>
-                </div>
-                <div class="rule-chips">
-                  <span class="rule-chip">{{ (draft ?? general).maxScrumMasters }} SM</span>
-                  <span class="rule-chip">{{ (draft ?? general).maxProductOwners }} PO</span>
-                  <span class="rule-chip">Tâches : {{ assignersLabel(draft ?? general) }}</span>
-                  <span class="rule-chip" [class.is-on]="(draft ?? general).allowMultipleRoles">
-                    {{ (draft ?? general).allowMultipleRoles ? 'Cumul autorisé' : 'Un rôle par personne' }}
-                  </span>
-                </div>
-                @if (!draft) {
-                  <button class="button button-secondary" type="button" (click)="customize(company.id)">Personnaliser</button>
-                }
-              </div>
-              @if (draft) {
-                <div class="company-rule-body">
-                  <ng-container *ngTemplateOutlet="editor; context: { $implicit: draft }" />
-                  <footer class="rules-actions">
-                    <p class="rules-summary">{{ sentence(draft) }}</p>
-                    <button class="button button-secondary" type="button" (click)="reset(company.id, company.name)" [disabled]="saving()">Revenir à la règle générale</button>
-                    <button class="button button-primary" type="button" (click)="save(company.id, company.name)" [disabled]="saving()">Enregistrer</button>
-                  </footer>
-                </div>
-              }
-            </article>
-          } @empty {
-            <p class="empty-state">Aucune entreprise. Créez-en une dans Organisation.</p>
+            <button type="button" role="tab" [class.is-active]="scope() === company.id" [attr.aria-selected]="scope() === company.id" (click)="scope.set(company.id)">
+              {{ company.name }}@if (drafts()[company.id]) { <span aria-label="règle propre"> ★</span> }
+            </button>
           }
         </div>
+        <p class="scope-hint">
+          @if (scope() === '') {
+            La règle générale s’applique à toutes les entreprises qui n’ont pas de règle propre ({{ generalCount() }} actuellement).
+          } @else if (drafts()[scope()]) {
+            {{ companyName(scope()) }} a sa propre règle : ses projets la suivent au lieu de la règle générale.
+          } @else {
+            {{ companyName(scope()) }} suit la règle générale. Personnalisez-la pour lui donner sa propre règle (ex. grande entreprise avec plusieurs SM, start-up où l’on cumule les rôles).
+          }
+        </p>
       </section>
+
+      @if (scope() === '') {
+        <section class="content-card rules-card">
+          <header class="rules-heading">
+            <div>
+              <h2>Règle générale</h2>
+              <p>S’applique à toutes les entreprises qui n’ont pas de règle propre.</p>
+            </div>
+            <span class="rules-badge">Appliquée à {{ generalCount() }} entreprise(s)</span>
+          </header>
+          <ng-container *ngTemplateOutlet="editor; context: { $implicit: general }" />
+          <footer class="rules-actions">
+            <p class="rules-summary">{{ sentence(general) }}</p>
+            <button class="button button-primary" type="button" (click)="save(null)" [disabled]="saving()">Enregistrer la règle générale</button>
+          </footer>
+        </section>
+
+        <section class="content-card rules-card">
+          <header class="rules-heading">
+            <div>
+              <h2>Vue d’ensemble des entreprises</h2>
+              <p>Cliquez sur une entreprise pour voir ou modifier sa règle.</p>
+            </div>
+          </header>
+          <div class="company-rules">
+            @for (company of data.companies; track company.id) {
+              @let draft = drafts()[company.id];
+              <article class="company-rule" [class.is-custom]="draft">
+                <div class="company-rule-head">
+                  <span class="company-avatar" aria-hidden="true">{{ initials(company.name) }}</span>
+                  <div class="company-rule-name">
+                    <strong>{{ company.name }}</strong>
+                    <span class="status-pill" [class.is-custom]="draft">{{ draft ? 'Règle propre' : 'Suit la règle générale' }}</span>
+                  </div>
+                  <div class="rule-chips">
+                    <span class="rule-chip">{{ (draft ?? general).maxScrumMasters }} SM</span>
+                    <span class="rule-chip">{{ (draft ?? general).maxProductOwners }} PO</span>
+                    <span class="rule-chip">Tâches : {{ assignersLabel(draft ?? general) }}</span>
+                    <span class="rule-chip" [class.is-on]="(draft ?? general).allowMultipleRoles">
+                      {{ (draft ?? general).allowMultipleRoles ? 'Cumul autorisé' : 'Un rôle par personne' }}
+                    </span>
+                  </div>
+                  <button class="button button-secondary" type="button" (click)="scope.set(company.id)">Ouvrir</button>
+                </div>
+              </article>
+            } @empty {
+              <p class="empty-state">Aucune entreprise. Créez-en une dans Organisation.</p>
+            }
+          </div>
+        </section>
+      } @else {
+        @let draft = drafts()[scope()];
+        <section class="content-card rules-card">
+          <header class="rules-heading">
+            <div>
+              <h2>Règle de {{ companyName(scope()) }}</h2>
+              <p>{{ draft ? 'Règle propre à cette entreprise.' : 'Cette entreprise suit la règle générale.' }}</p>
+            </div>
+            <span class="status-pill" [class.is-custom]="draft">{{ draft ? 'Règle propre' : 'Suit la règle générale' }}</span>
+          </header>
+          @if (draft) {
+            <ng-container *ngTemplateOutlet="editor; context: { $implicit: draft }" />
+            <footer class="rules-actions">
+              <p class="rules-summary">{{ sentence(draft) }}</p>
+              <button class="button button-secondary" type="button" (click)="reset(scope(), companyName(scope()))" [disabled]="saving()">Revenir à la règle générale</button>
+              <button class="button button-primary" type="button" (click)="save(scope(), companyName(scope()))" [disabled]="saving()">Enregistrer</button>
+            </footer>
+          } @else {
+            <div class="rule-chips">
+              <span class="rule-chip">{{ general.maxScrumMasters }} SM</span>
+              <span class="rule-chip">{{ general.maxProductOwners }} PO</span>
+              <span class="rule-chip">Tâches : {{ assignersLabel(general) }}</span>
+              <span class="rule-chip" [class.is-on]="general.allowMultipleRoles">{{ general.allowMultipleRoles ? 'Cumul autorisé' : 'Un rôle par personne' }}</span>
+            </div>
+            <footer class="rules-actions">
+              <p class="rules-summary">{{ sentence(general) }}</p>
+              <button class="button button-primary" type="button" (click)="customize(scope())">Personnaliser pour {{ companyName(scope()) }}</button>
+            </footer>
+          }
+        </section>
+      }
     } @else if (!error()) {
       <div class="loading-card"><span class="loading-dot"></span>Chargement…</div>
     }
@@ -176,6 +216,8 @@ export class ProjectRulesComponent implements OnInit {
   readonly overview = signal<ProjectRulesOverview | null>(null);
   /** Règles propres en cours d'édition, par entreprise. */
   readonly drafts = signal<Record<string, ProjectRules | undefined>>({});
+  /** Entreprise affichée ('' = règle générale). */
+  readonly scope = signal('');
   readonly saving = signal(false);
   readonly error = signal('');
   readonly success = signal('');
@@ -229,6 +271,10 @@ export class ProjectRulesComponent implements OnInit {
       },
       error: (error: unknown) => this.error.set(apiErrorMessage(error, 'Impossible de charger les règles des projets.')),
     });
+  }
+
+  companyName(id: string): string {
+    return this.overview()?.companies.find((company) => company.id === id)?.name ?? 'l’entreprise';
   }
 
   initials(name: string): string {

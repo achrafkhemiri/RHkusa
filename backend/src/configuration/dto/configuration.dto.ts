@@ -86,6 +86,12 @@ export class CreateHolidayDto {
   @IsBoolean()
   isRecurring!: boolean;
 
+  /** Entreprise concernée (jour férié propre) ; absent ou null = toutes les entreprises. */
+  @IsOptional()
+  @ValidateIf((_dto, value) => value !== null)
+  @IsUUID('4')
+  companyId?: string | null;
+
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;

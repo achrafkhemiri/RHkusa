@@ -33,7 +33,7 @@ export class LeaveExpiryDialogComponent {
 
   readonly active = computed<ExpiryType | null>(() => {
     const types = this.overview()?.types ?? [];
-    return types.find((type) => type.id === this.activeId()) ?? types[0] ?? null;
+    return types.find((type) => this.keyOf(type) === this.activeId()) ?? types[0] ?? null;
   });
 
   readonly allSelected = computed(() => {
@@ -61,8 +61,18 @@ export class LeaveExpiryDialogComponent {
     this.dialog()?.nativeElement.close();
   }
 
+  /** Un type peut apparaître deux fois : règle commune et échéance propre à une entreprise. */
+  keyOf(type: ExpiryType): string {
+    return `${type.id}|${type.companyId ?? ''}`;
+  }
+
+  isActive(type: ExpiryType): boolean {
+    const active = this.active();
+    return !!active && this.keyOf(active) === this.keyOf(type);
+  }
+
   choose(type: ExpiryType): void {
-    this.activeId.set(type.id);
+    this.activeId.set(this.keyOf(type));
     this.selected.set(new Set());
     this.success.set('');
   }
@@ -109,7 +119,12 @@ export class LeaveExpiryDialogComponent {
     this.sending.set(true);
     this.error.set('');
     this.success.set('');
-    this.api.remindBalances(type.id, { employeeIds, message: this.message.trim() || undefined }).subscribe({
+    this.api
+      .remindBalances(type.id, {
+        employeeIds,
+        message: this.message.trim() || undefined,
+        ...(type.companyId ? { companyId: type.companyId } : {}),
+      }).subscribe({
       next: (result) => {
         this.sending.set(false);
         this.message = '';

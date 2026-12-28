@@ -50,7 +50,19 @@ export interface WorkflowChain {
   steps: WorkflowChainStep[];
   /** Vrai quand rien n'est enregistré : circuit par défaut (RH seuls). */
   isDefault: boolean;
+  /** Entreprise du circuit ; null = circuit général. */
+  companyId: string | null;
+  /** Vu depuis une entreprise : circuit général appliqué faute de circuit propre. */
+  inherited: boolean;
 }
+
+type ConfigRow = {
+  id: string;
+  companyId?: string | null;
+  requestType: WorkflowRequestType;
+  subTypeCode?: string | null;
+  steps: StoredStep[];
+};
 
 type StoredStep = {
   role: WorkflowStepRole;
@@ -73,29 +85,80 @@ export class WorkflowsService {
 
   // ─── Configuration ──────────────────────────────────────────────────────────
 
-  /** Pour chaque type de demande : le circuit global et les circuits par type de congé. */
-  async listConfigs() {
+  /**
+   * Pour chaque type de demande : le circuit global et les circuits par type.
+   * Vu depuis une entreprise : ses circuits propres ; tant qu'elle n'a pas de circuit
+   * global pour ce type de demande, les circuits généraux s'appliquent (marqués hérités).
+   */
+  async listConfigs(companyId: string | null = null) {
+    if (companyId) await this.assertCompany(companyId);
     const [configs, names] = await Promise.all([
       this.prisma.workflowConfig.findMany({
         orderBy: [{ requestType: 'asc' }, { subTypeCode: 'asc' }],
       }),
       this.roleNames(),
     ]);
+    const general = configs.filter((config) => !config.companyId);
+    const own = companyId
+      ? configs.filter((config) => config.companyId === companyId)
+      : general;
     return Object.values(WorkflowRequestType).map((requestType) => {
-      const global = configs.find(
-        (config) => config.requestType === requestType && !config.subTypeCode,
+      const ofType = (rows: ConfigRow[]) =>
+        rows.filter((config) => config.requestType === requestType);
+      const ownGlobal = ofType(own).find((config) => !config.subTypeCode);
+      const generalGlobal = ofType(general).find(
+        (config) => !config.subTypeCode,
       );
+      const ownSpecific = ofType(own).filter((config) => config.subTypeCode);
+      // Sans circuit global propre, l'entreprise hérite aussi des circuits par type généraux.
+      const inheritedSpecific =
+        companyId && !ownGlobal
+          ? ofType(general).filter(
+              (config) =>
+                config.subTypeCode &&
+                !ownSpecific.some(
+                  (item) => item.subTypeCode === config.subTypeCode,
+                ),
+            )
+          : [];
+      const global = ownGlobal
+        ? this.chain(requestType, null, ownGlobal.steps, names, companyId)
+        : companyId && generalGlobal
+          ? {
+              ...this.chain(
+                requestType,
+                null,
+                generalGlobal.steps,
+                names,
+                companyId,
+              ),
+              inherited: true,
+            }
+          : this.chain(requestType, null, undefined, names, companyId);
       return {
         requestType,
-        global: this.chain(requestType, null, global?.steps, names),
-        specific: configs
-          .filter(
-            (config) =>
-              config.requestType === requestType && config.subTypeCode,
-          )
-          .map((config) =>
-            this.chain(requestType, config.subTypeCode, config.steps, names),
+        global,
+        specific: [
+          ...ownSpecific.map((config) =>
+            this.chain(
+              requestType,
+              config.subTypeCode ?? null,
+              config.steps,
+              names,
+              companyId,
+            ),
           ),
+          ...inheritedSpecific.map((config) => ({
+            ...this.chain(
+              requestType,
+              config.subTypeCode ?? null,
+              config.steps,
+              names,
+              companyId,
+            ),
+            inherited: true,
+          })),
+        ],
       };
     });
   }
@@ -120,31 +183,63 @@ export class WorkflowsService {
       .sort((a, b) => rank(a) - rank(b));
   }
 
-  /** Circuit en vigueur (étapes à appliquer) : celui du sous-type, sinon le global, sinon le défaut. */
+  /**
+   * Circuit en vigueur (étapes à appliquer), pour l'entreprise du demandeur :
+   * son circuit du sous-type, sinon son circuit global, sinon les circuits généraux
+   * (sous-type puis global), sinon le défaut.
+   */
   async getSteps(
     requestType: WorkflowRequestType,
     subTypeCode: string | null,
+    companyId: string | null = null,
   ): Promise<WorkflowStepDef[]> {
-    const config =
-      (subTypeCode && (await this.findConfig(requestType, subTypeCode))) ||
-      (await this.findConfig(requestType, null));
-    return this.definitions(config?.steps);
+    return this.definitions(
+      (await this.effectiveConfig(requestType, subTypeCode, companyId))?.steps,
+    );
+  }
+
+  private async effectiveConfig(
+    requestType: WorkflowRequestType,
+    subTypeCode: string | null,
+    companyId: string | null,
+  ) {
+    if (companyId) {
+      const own =
+        (subTypeCode &&
+          (await this.findConfig(requestType, subTypeCode, companyId))) ||
+        (await this.findConfig(requestType, null, companyId));
+      if (own) return own;
+    }
+    return (
+      (subTypeCode &&
+        (await this.findConfig(requestType, subTypeCode, null))) ||
+      (await this.findConfig(requestType, null, null))
+    );
   }
 
   /** Circuit en vigueur, tel qu'affiché. */
   async getChain(
     requestType: WorkflowRequestType,
     subTypeCode: string | null,
+    companyId: string | null = null,
   ): Promise<WorkflowChain> {
     const names = await this.roleNames();
-    if (subTypeCode) {
-      const specific = await this.findConfig(requestType, subTypeCode);
-      if (specific) {
-        return this.chain(requestType, subTypeCode, specific.steps, names);
-      }
-    }
-    const global = await this.findConfig(requestType, null);
-    return this.chain(requestType, null, global?.steps, names);
+    const config = await this.effectiveConfig(
+      requestType,
+      subTypeCode,
+      companyId,
+    );
+    const chain = this.chain(
+      requestType,
+      config?.subTypeCode ?? null,
+      config?.steps,
+      names,
+      companyId,
+    );
+    return {
+      ...chain,
+      inherited: !!companyId && !!config && !config.companyId,
+    };
   }
 
   /** Enregistre un circuit : codes de rôles sans doublon, dans l'ordre choisi. */
@@ -152,7 +247,9 @@ export class WorkflowsService {
     requestType: WorkflowRequestType,
     subTypeCode: string | null,
     codes: string[],
+    companyId: string | null = null,
   ): Promise<WorkflowChain> {
+    if (companyId) await this.assertCompany(companyId);
     const wanted = [...new Set(codes.map((code) => code.trim()))].filter(
       Boolean,
     );
@@ -179,7 +276,7 @@ export class WorkflowsService {
       ...step,
       order: index + 1,
     }));
-    const existing = await this.findConfig(requestType, code);
+    const existing = await this.findConfig(requestType, code, companyId);
     if (existing) {
       await this.prisma.workflowConfig.update({
         where: { id: existing.id },
@@ -187,22 +284,32 @@ export class WorkflowsService {
       });
     } else {
       await this.prisma.workflowConfig.create({
-        data: { requestType, subTypeCode: code, steps },
+        data: { requestType, subTypeCode: code, steps, companyId },
       });
     }
-    return this.chain(requestType, code, steps, await this.roleNames());
+    return this.chain(
+      requestType,
+      code,
+      steps,
+      await this.roleNames(),
+      companyId,
+    );
   }
 
-  /** Supprime le circuit : le global (ou le défaut) s'applique de nouveau. */
+  /**
+   * Supprime le circuit : le global (ou le défaut) s'applique de nouveau.
+   * Pour une entreprise : les circuits généraux s'appliquent de nouveau.
+   */
   async resetChain(
     requestType: WorkflowRequestType,
     subTypeCode: string | null,
+    companyId: string | null = null,
   ): Promise<WorkflowChain> {
-    const existing = await this.findConfig(requestType, subTypeCode);
+    const existing = await this.findConfig(requestType, subTypeCode, companyId);
     if (existing) {
       await this.prisma.workflowConfig.delete({ where: { id: existing.id } });
     }
-    return this.getChain(requestType, subTypeCode);
+    return this.getChain(requestType, subTypeCode, companyId);
   }
 
   // ─── Application aux demandes ───────────────────────────────────────────────
@@ -216,11 +323,21 @@ export class WorkflowsService {
     subTypeCode: string | null,
     requesterUserId: string,
   ): Promise<ApprovalStepState[]> {
-    const steps = await this.getSteps(requestType, subTypeCode);
     const employee = await this.prisma.employee.findFirst({
       where: { userId: requesterUserId },
-      select: { teamId: true, departmentId: true, branchId: true },
+      select: {
+        teamId: true,
+        departmentId: true,
+        branchId: true,
+        companyId: true,
+      },
     });
+    // Circuit de l'entreprise du demandeur, sinon le circuit général.
+    const steps = await this.getSteps(
+      requestType,
+      subTypeCode,
+      employee?.companyId ?? null,
+    );
     const [team, department, branch] = await Promise.all([
       employee?.teamId
         ? this.prisma.team.findUnique({
@@ -336,6 +453,7 @@ export class WorkflowsService {
     subTypeCode: string | null,
     steps: StoredStep[] | undefined,
     names: Record<string, string>,
+    companyId: string | null = null,
   ): WorkflowChain {
     return {
       requestType,
@@ -344,6 +462,8 @@ export class WorkflowsService {
         this.describe(step, names[codeOfStep(step)]),
       ),
       isDefault: !steps?.length,
+      companyId,
+      inherited: false,
     };
   }
 
@@ -398,18 +518,37 @@ export class WorkflowsService {
     return holders;
   }
 
+  /** Circuit enregistré d'une portée précise : une entreprise, ou le général (companyId null). */
   private findConfig(
     requestType: WorkflowRequestType,
     subTypeCode: string | null,
+    companyId: string | null = null,
   ) {
     return this.prisma.workflowConfig.findFirst({
-      where: subTypeCode
-        ? { requestType, subTypeCode }
-        : {
-            requestType,
-            OR: [{ subTypeCode: null }, { subTypeCode: { isSet: false } }],
-          },
+      where: {
+        requestType,
+        AND: [
+          subTypeCode
+            ? { subTypeCode }
+            : {
+                OR: [{ subTypeCode: null }, { subTypeCode: { isSet: false } }],
+              },
+          companyId
+            ? { companyId }
+            : { OR: [{ companyId: null }, { companyId: { isSet: false } }] },
+        ],
+      },
     });
+  }
+
+  private async assertCompany(companyId: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true },
+    });
+    if (!company) {
+      throw new BadRequestException('Entreprise introuvable.');
+    }
   }
 
   /** Un circuit propre à un type n'existe que pour les congés (code du type de congé). */

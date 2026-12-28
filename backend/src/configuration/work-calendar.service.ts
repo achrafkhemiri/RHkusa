@@ -31,6 +31,19 @@ const GENERAL_SCOPE: Prisma.WorkScheduleWhereInput = {
   OR: [{ companyId: null }, { companyId: { isSet: false } }],
 };
 
+/** Jours fériés qui s'appliquent à une entreprise : les généraux, plus les siens. */
+export function holidaysForCompany(
+  companyId?: string | null,
+): Prisma.PublicHolidayWhereInput {
+  return {
+    OR: [
+      { companyId: null },
+      { companyId: { isSet: false } },
+      ...(companyId ? [{ companyId }] : []),
+    ],
+  };
+}
+
 const DAY_LABELS: Record<string, string> = {
   MONDAY: 'lundi',
   TUESDAY: 'mardi',
@@ -71,7 +84,7 @@ export class WorkCalendarService {
         },
       }),
       this.prisma.publicHoliday.findMany({
-        where: { isActive: true },
+        where: { isActive: true, ...holidaysForCompany(companyId) },
         select: { date: true, isRecurring: true },
       }),
     ]);
@@ -93,10 +106,13 @@ export class WorkCalendarService {
 
   async createHoliday(dto: CreateHolidayDto) {
     const date = this.parseDate(dto.date);
-    await this.assertHolidayFree(date, dto.isRecurring);
+    const companyId = dto.companyId || null;
+    await this.assertCompany(companyId);
+    await this.assertHolidayFree(date, dto.isRecurring, companyId);
     return this.prisma.publicHoliday.create({
       data: {
         name: dto.name,
+        companyId,
         date,
         isRecurring: dto.isRecurring,
         isActive: dto.isActive ?? true,
@@ -113,7 +129,12 @@ export class WorkCalendarService {
     }
     const date = dto.date ? this.parseDate(dto.date) : existing.date;
     const isRecurring = dto.isRecurring ?? existing.isRecurring;
-    await this.assertHolidayFree(date, isRecurring, id);
+    await this.assertHolidayFree(
+      date,
+      isRecurring,
+      existing.companyId ?? null,
+      id,
+    );
     return this.prisma.publicHoliday.update({
       where: { id },
       data: {
@@ -141,14 +162,23 @@ export class WorkCalendarService {
     return holiday;
   }
 
-  /** Un même jour ne peut pas être déclaré férié deux fois. */
+  /**
+   * Un même jour ne peut pas être déclaré férié deux fois : ni dans la même portée,
+   * ni pour une entreprise quand il l'est déjà pour toutes.
+   */
   private async assertHolidayFree(
     date: Date,
     isRecurring: boolean,
+    companyId: string | null,
     exceptId?: string,
   ) {
     const others = await this.prisma.publicHoliday.findMany({
-      where: exceptId ? { id: { not: exceptId } } : {},
+      where: {
+        ...(companyId
+          ? holidaysForCompany(companyId)
+          : { OR: [{ companyId: null }, { companyId: { isSet: false } }] }),
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+      },
       select: { name: true, date: true, isRecurring: true },
     });
     const clash = others.find((other) =>

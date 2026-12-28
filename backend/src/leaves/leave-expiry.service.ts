@@ -10,6 +10,7 @@ import {
   EmployeeStatus,
   LeaveRequestStatus,
   LeaveType,
+  LeaveTypeCompanySetting,
   NotificationType,
   Prisma,
 } from '@prisma/client';
@@ -18,6 +19,30 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RemindBalanceDto } from './dto/leave.dto';
 import { roundDays } from './leave-accrual';
 import { LeavesService } from './leaves.service';
+import { effectiveType, sameDeadline } from './leave-type-overrides';
+
+/**
+ * Échéance appliquée à un groupe d'employés : la règle commune d'un type (moins les
+ * entreprises qui ont leur propre échéance), ou la personnalisation d'une entreprise.
+ */
+interface DeadlineVariant {
+  type: LeaveType;
+  companyId: string | null;
+  companyName: string | null;
+  setting: LeaveTypeCompanySetting | null;
+  employees: Prisma.EmployeeWhereInput;
+}
+
+function andWhere(
+  ...parts: (Prisma.EmployeeWhereInput | undefined)[]
+): Prisma.EmployeeWhereInput | undefined {
+  const defined = parts.filter(
+    (part): part is Prisma.EmployeeWhereInput =>
+      !!part && Object.keys(part).length > 0,
+  );
+  if (defined.length === 0) return undefined;
+  return defined.length === 1 ? defined[0] : { AND: defined };
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -52,6 +77,9 @@ function daysLabel(days: number): string {
 /** Un type à échéance, vu par les RH. */
 export interface ExpiryTypeView {
   id: string;
+  /** Entreprise à échéance propre (personnalisation) ; null = règle commune. */
+  companyId: string | null;
+  companyName: string | null;
   code: string;
   name: string;
   deadline: string;
@@ -117,22 +145,29 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Year must be between 2000 and 2100');
     }
     const today = startOfDay(now);
-    const types = (await this.deadlineTypes()).sort(
+    const variants = (await this.deadlineVariants()).sort(
       (a, b) =>
-        (deadlineFor(a, year)?.getTime() ?? 0) -
-        (deadlineFor(b, year)?.getTime() ?? 0),
+        (deadlineFor(a.type, year)?.getTime() ?? 0) -
+        (deadlineFor(b.type, year)?.getTime() ?? 0),
     );
     const result: ExpiryTypeView[] = [];
-    for (const type of types) {
+    for (const variant of variants) {
+      const type = variant.type;
       const deadline = deadlineFor(type, year)!;
       const reminderFrom =
         type.reminderDaysBefore !== null &&
         type.reminderDaysBefore !== undefined
           ? new Date(deadline.getTime() - type.reminderDaysBefore * DAY_MS)
           : null;
-      const rows = await this.expiringBalances(type, year, employees);
+      const rows = await this.expiringBalances(
+        type,
+        year,
+        andWhere(variant.employees, employees),
+      );
       result.push({
         id: type.id,
+        companyId: variant.companyId,
+        companyName: variant.companyName,
         code: type.code,
         name: type.name,
         deadline: deadline.toISOString().slice(0, 10),
@@ -145,8 +180,14 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
             : reminderFrom && today >= reminderFrom
               ? 'REMINDER'
               : 'UPCOMING',
-        hrAlertSent: type.reminderSentYear === year,
-        employeesRemindedAt: type.employeesRemindedAt ?? null,
+        hrAlertSent:
+          (variant.setting
+            ? variant.setting.reminderSentYear
+            : type.reminderSentYear) === year,
+        employeesRemindedAt:
+          (variant.setting
+            ? variant.setting.employeesRemindedAt
+            : type.employeesRemindedAt) ?? null,
         totalRemainingDays: roundDays(
           rows.reduce((sum, row) => sum + row.remainingDays, 0),
         ),
@@ -163,19 +204,28 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
     now = new Date(),
     employees?: Prisma.EmployeeWhereInput,
   ) {
-    const type = await this.prisma.leaveType.findUnique({
+    const stored = await this.prisma.leaveType.findUnique({
       where: { id: typeId },
     });
-    if (!type) throw new NotFoundException('Leave type not found');
+    if (!stored) throw new NotFoundException('Leave type not found');
+    const variant = (await this.deadlineVariants()).find(
+      (item) =>
+        item.type.id === typeId && item.companyId === (dto.companyId ?? null),
+    );
+    const type = variant?.type ?? stored;
     const year = now.getUTCFullYear();
-    const deadline = deadlineFor(type, year);
-    if (!deadline) {
+    const deadline = variant ? deadlineFor(type, year) : null;
+    if (!variant || !deadline) {
       throw new BadRequestException('This leave type has no balance deadline');
     }
     const chosen = dto.employeeIds?.length ? new Set(dto.employeeIds) : null;
-    const rows = (await this.expiringBalances(type, year, employees)).filter(
-      (row) => !chosen || chosen.has(row.employeeId),
-    );
+    const rows = (
+      await this.expiringBalances(
+        type,
+        year,
+        andWhere(variant.employees, employees),
+      )
+    ).filter((row) => !chosen || chosen.has(row.employeeId));
     const withAccount = rows.filter((row) => row.userId);
     const note = dto.message?.trim();
     if (withAccount.length) {
@@ -193,10 +243,17 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
         })),
       });
     }
-    await this.prisma.leaveType.update({
-      where: { id: type.id },
-      data: { employeesRemindedAt: now },
-    });
+    if (variant.setting) {
+      await this.prisma.leaveTypeCompanySetting.update({
+        where: { id: variant.setting.id },
+        data: { employeesRemindedAt: now },
+      });
+    } else {
+      await this.prisma.leaveType.update({
+        where: { id: type.id },
+        data: { employeesRemindedAt: now },
+      });
+    }
     return {
       notified: withAccount.length,
       withoutAccount: rows.filter((row) => !row.userId).map((row) => row.name),
@@ -211,13 +268,17 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
     const today = startOfDay(now);
     const year = today.getUTCFullYear();
     let sent = 0;
-    for (const type of await this.deadlineTypes()) {
+    for (const variant of await this.deadlineVariants()) {
+      const type = variant.type;
+      const sentYear = variant.setting
+        ? variant.setting.reminderSentYear
+        : type.reminderSentYear;
       if (
         type.reminderDaysBefore === null ||
         type.reminderDaysBefore === undefined
       )
         continue;
-      if (type.reminderSentYear === year) continue;
+      if (sentYear === year) continue;
       const deadline = deadlineFor(type, year)!;
       const reminderFrom = new Date(
         deadline.getTime() - type.reminderDaysBefore * DAY_MS,
@@ -225,21 +286,28 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
       if (today < reminderFrom || today > deadline) continue;
 
       // Réservation : une seule alerte même si deux passages se croisent.
-      const claimed = await this.prisma.leaveType.updateMany({
-        where: {
-          id: type.id,
-          OR: [
-            { reminderSentYear: null },
-            { reminderSentYear: { isSet: false } },
-            { reminderSentYear: { lt: year } },
-            { reminderSentYear: { gt: year } },
-          ],
-        },
-        data: { reminderSentYear: year },
-      });
+      const notSentYet = [
+        { reminderSentYear: null },
+        { reminderSentYear: { isSet: false } },
+        { reminderSentYear: { lt: year } },
+        { reminderSentYear: { gt: year } },
+      ];
+      const claimed = variant.setting
+        ? await this.prisma.leaveTypeCompanySetting.updateMany({
+            where: { id: variant.setting.id, OR: notSentYet },
+            data: { reminderSentYear: year },
+          })
+        : await this.prisma.leaveType.updateMany({
+            where: { id: type.id, OR: notSentYet },
+            data: { reminderSentYear: year },
+          });
       if (claimed.count !== 1) continue;
 
-      const rows = await this.expiringBalances(type, year);
+      const rows = await this.expiringBalances(
+        type,
+        year,
+        andWhere(variant.employees),
+      );
       if (!rows.length) continue;
       const total = roundDays(
         rows.reduce((sum, row) => sum + row.remainingDays, 0),
@@ -250,7 +318,7 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
       await this.notifications.notifyRole(this.prisma, 'HR_MANAGER', {
         type: NotificationType.LEAVE_BALANCE_EXPIRING,
         title: 'Soldes de congés bientôt à échéance',
-        message: `${type.name} : échéance le ${frenchDate(deadline)} (dans ${daysLeft} j). ${rows.length} employé(s) ont encore ${daysLabel(total)} à prendre. Ouvrez « Soldes à échéance » pour leur envoyer un rappel.`,
+        message: `${type.name}${variant.companyName ? ` (${variant.companyName})` : ''} : échéance le ${frenchDate(deadline)} (dans ${daysLeft} j). ${rows.length} employé(s) ont encore ${daysLabel(total)} à prendre. Ouvrez « Soldes à échéance » pour leur envoyer un rappel.`,
         entityId: type.id,
       });
       sent += 1;
@@ -332,11 +400,59 @@ export class LeaveExpiryService implements OnModuleInit, OnModuleDestroy {
       );
   }
 
-  private async deadlineTypes() {
-    const types = await this.prisma.leaveType.findMany({
-      where: { isActive: true, tracksBalance: true },
-    });
-    return types.filter((type) => deadlineFor(type, 2024) !== null);
+  /**
+   * Échéances en vigueur : pour chaque type, la règle commune, et à part chaque entreprise
+   * qui a personnalisé son échéance ou son activation.
+   */
+  private async deadlineVariants(): Promise<DeadlineVariant[]> {
+    const [types, settings] = await Promise.all([
+      this.prisma.leaveType.findMany({ where: { tracksBalance: true } }),
+      this.prisma.leaveTypeCompanySetting.findMany(),
+    ]);
+    const companyIds = [...new Set(settings.map((s) => s.companyId))];
+    const companies = companyIds.length
+      ? await this.prisma.company.findMany({
+          where: { id: { in: companyIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const nameOf = new Map(companies.map((c) => [c.id, c.name]));
+    const hasDeadline = (type: LeaveType) =>
+      type.isActive && deadlineFor(type, 2024) !== null;
+
+    const variants: DeadlineVariant[] = [];
+    for (const type of types) {
+      const own = type.companyId
+        ? []
+        : settings
+            .filter((setting) => setting.leaveTypeId === type.id)
+            .filter(
+              (setting) => !sameDeadline(effectiveType(type, setting), type),
+            );
+      if (hasDeadline(type)) {
+        variants.push({
+          type,
+          companyId: null,
+          companyName: null,
+          setting: null,
+          employees: own.length
+            ? { NOT: { companyId: { in: own.map((s) => s.companyId) } } }
+            : {},
+        });
+      }
+      for (const setting of own) {
+        const effective = effectiveType(type, setting);
+        if (!hasDeadline(effective)) continue;
+        variants.push({
+          type: effective,
+          companyId: setting.companyId,
+          companyName: nameOf.get(setting.companyId) ?? null,
+          setting,
+          employees: { companyId: setting.companyId },
+        });
+      }
+    }
+    return variants;
   }
 
   private schedule(delay?: number): void {

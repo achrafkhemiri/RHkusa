@@ -24,9 +24,9 @@
     } @else {
       @if (overview()!.types.length > 1) {
         <div class="type-tabs" role="tablist" aria-label="Types de congés à échéance">
-          @for (type of overview()!.types; track type.id) {
-            <button type="button" role="tab" [attr.aria-selected]="active()?.id === type.id" [class.active]="active()?.id === type.id" (click)="choose(type)">
-              {{ type.name }} <span>{{ type.employees.length }}</span>
+          @for (type of overview()!.types; track keyOf(type)) {
+            <button type="button" role="tab" [attr.aria-selected]="isActive(type)" [class.active]="isActive(type)" (click)="choose(type)">
+              {{ type.name }}{{ type.companyName ? ' (' + type.companyName + ')' : '' }} <span>{{ type.employees.length }}</span>
             </button>
           }
         </div>
@@ -36,7 +36,7 @@
         <section [class]="'summary status-' + type.status">
           <div class="summary-main">
             <span class="status-pill">{{ statusLabel(type) }}</span>
-            <h3>{{ type.name }} — à prendre avant le {{ date(type.deadline) }}</h3>
+            <h3>{{ type.name }}{{ type.companyName ? ' (' + type.companyName + ')' : '' }} — à prendre avant le {{ date(type.deadline) }}</h3>
             <p>
               Échéance {{ countdown(type) }}
               @if (type.reminderFrom) { · alerte des RH à partir du {{ date(type.reminderFrom) }} ({{ type.reminderDaysBefore }} j avant) }

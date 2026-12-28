@@ -558,6 +558,8 @@ model LeaveType {
   id                   String             @id @default(uuid()) @map("_id")
   code                 String             @unique
   name                 String
+  // Entreprise concernée (type propre) ; vide = type commun à toutes les entreprises
+  companyId            String?
   description          String?
   isPaid               Boolean            @default(true)
   tracksBalance        Boolean            @default(true)
@@ -1283,6 +1285,8 @@ model CalendarEvent {
 model PublicHoliday {
   id          String   @id @default(uuid()) @map("_id")
   name        String
+  // Entreprise concernée (jour férié propre, en plus des jours généraux) ; vide = toutes les entreprises
+  companyId   String?
   // Minuit UTC ; pour un jour annuel seuls le mois et le jour comptent
   date        DateTime
   isRecurring Boolean  @default(true)
@@ -1370,6 +1374,8 @@ type WorkflowStep {
 // Circuit d'un type de demande ; subTypeCode = code du type de congé (null = circuit global)
 model WorkflowConfig {
   id          String              @id @default(uuid()) @map("_id")
+  // Entreprise concernée (circuit propre) ; vide = circuit général, pour toutes les entreprises
+  companyId   String?
   requestType WorkflowRequestType
   subTypeCode String?
   steps       WorkflowStep[]
@@ -1390,4 +1396,30 @@ type ApprovalStep {
   decidedById    String?
   decidedAt      DateTime?
   note           String?
+}
+
+/// Personnalisation d'un type de congé commun pour une entreprise : copie complète de la
+/// règle, appliquée aux seuls employés de cette entreprise (le type commun reste inchangé).
+model LeaveTypeCompanySetting {
+  id                   String             @id @default(uuid()) @map("_id")
+  leaveTypeId          String
+  companyId            String
+  name                 String
+  description          String?
+  isPaid               Boolean
+  isActive             Boolean
+  accrualMethod        LeaveAccrualMethod
+  accrualDays          Float
+  accrueAtPeriodStart  Boolean
+  prorateOnHire        Boolean
+  maxDaysPerYear       Float?
+  carryOverMaxDays     Float?
+  balanceDeadlineDay   Int?
+  balanceDeadlineMonth Int?
+  reminderDaysBefore   Int?
+  // Alerte des RH / rappel des employés propres à cette personnalisation
+  reminderSentYear     Int?
+  employeesRemindedAt  DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 }

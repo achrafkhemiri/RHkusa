@@ -23,6 +23,7 @@ import {
 } from '../auth/require-permissions.decorator';
 import {
   CancelLeaveRequestDto,
+  CompanyLeaveTypeSettingDto,
   CreateLeaveRequestDto,
   CreateLeaveTypeDto,
   ReviewLeaveRequestDto,
@@ -39,11 +40,15 @@ export class LeavesController {
 
   @Get('types')
   @RequirePermissions('leave.read')
-  types(@CurrentUser() user: AuthenticatedUser) {
-    return this.leavesService.listTypes(
+  async types(@CurrentUser() user: AuthenticatedUser) {
+    const manager =
       user.permissions.includes('leave.manage') ||
-        user.permissions.includes('leave.configure') ||
-        user.permissions.includes(CONFIG_MANAGE),
+      user.permissions.includes('leave.configure') ||
+      user.permissions.includes(CONFIG_MANAGE);
+    // Un employé ne voit que les types communs et ceux de son entreprise.
+    return this.leavesService.listTypes(
+      manager,
+      manager ? undefined : await this.leavesService.companyOfUser(user.id),
     );
   }
 
@@ -60,6 +65,26 @@ export class LeavesController {
     @Body() dto: UpdateLeaveTypeDto,
   ) {
     return this.leavesService.updateType(id, dto);
+  }
+
+  /** Personnalisation d'un type commun pour une entreprise. */
+  @Put('types/:id/companies/:companyId')
+  @RequirePermissions(CONFIG_MANAGE)
+  saveCompanySetting(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('companyId', new ParseUUIDPipe()) companyId: string,
+    @Body() dto: CompanyLeaveTypeSettingDto,
+  ) {
+    return this.leavesService.saveCompanySetting(id, companyId, dto);
+  }
+
+  @Delete('types/:id/companies/:companyId')
+  @RequirePermissions(CONFIG_MANAGE)
+  resetCompanySetting(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('companyId', new ParseUUIDPipe()) companyId: string,
+  ) {
+    return this.leavesService.resetCompanySetting(id, companyId);
   }
 
   @Delete('types/:id')

@@ -60,3 +60,35 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .deadline-row select { width: auto; }
 .deadline-row .small-number { width: 6rem; }
 .deadline-preview { background: color-mix(in srgb, #f59e0b 10%, var(--surface)); border-color: color-mix(in srgb, #f59e0b 40%, transparent); color: color-mix(in srgb, #b45309 85%, var(--text)); }
+
+.common-heading {
+  margin-top: 18px;
+}
+
+.type-card.inherited {
+  background: #f8fafc;
+  border-style: dashed;
+
+  .type-main {
+    cursor: default;
+  }
+}
+
+.type-card.customized {
+  border-color: #a5b4fc;
+}
+
+.scope-badge {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.common-notice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #c7d2fe;
+  border-radius: 8px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 0.875rem;
+}

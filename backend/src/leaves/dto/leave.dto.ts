@@ -100,6 +100,12 @@ export class CreateLeaveTypeDto extends LeaveAccrualRuleDto {
 
   @IsBoolean()
   tracksBalance!: boolean;
+
+  /** Entreprise concernée (type propre) ; absent ou null = toutes les entreprises. */
+  @IsOptional()
+  @ValidateIf((_dto, value) => value !== null)
+  @IsUUID('4')
+  companyId?: string | null;
 }
 
 export class UpdateLeaveTypeDto extends LeaveAccrualRuleDto {
@@ -120,6 +126,9 @@ export class UpdateLeaveTypeDto extends LeaveAccrualRuleDto {
   @IsBoolean()
   isActive?: boolean;
 }
+
+/** Personnalisation d'un type commun pour une entreprise (champs absents : valeur actuelle). */
+export class CompanyLeaveTypeSettingDto extends UpdateLeaveTypeDto {}
 
 export class CreateLeaveRequestDto {
   @IsUUID('4')
@@ -158,6 +167,11 @@ export class CancelLeaveRequestDto {
 
 /** Rappel aux employés : tous les concernés par défaut, ou une sélection, avec un mot des RH. */
 export class RemindBalanceDto {
+  /** Personnalisation d'une entreprise (échéance propre) ; absent = règle commune. */
+  @IsOptional()
+  @IsUUID('4')
+  companyId?: string;
+
   @IsOptional()
   @IsUUID('4', { each: true })
   employeeIds?: string[];

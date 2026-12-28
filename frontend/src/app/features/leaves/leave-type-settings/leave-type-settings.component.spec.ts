@@ -79,6 +79,7 @@ describe('LeaveTypeSettingsComponent', () => {
       balanceDeadlineDay: null,
       balanceDeadlineMonth: null,
       reminderDaysBefore: null,
+      companyId: null,
     });
     request.flush({ ...ANNUAL, id: 'type-sick' });
 
@@ -192,6 +193,42 @@ describe('LeaveTypeSettingsComponent', () => {
 
     http.expectNone(`${TYPES_URL}/type-annual`);
     expect(component.error()).toContain('n’existe pas');
+  });
+  it('dans l’onglet d’une entreprise, modifie un type commun pour cette entreprise seulement', async () => {
+    fixture.componentRef.setInput('companyId', 'co-a');
+    fixture.componentRef.setInput('companyName', 'Alpha');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(component.ownTypes()).toEqual([]);
+    expect(component.commonTypes().map((type) => type.id)).toEqual(['type-annual']);
+
+    component.edit(component.commonTypes()[0]);
+    expect(component.editingCommon()).toBeTrue();
+    component.form.controls.name.setValue('Congé annuel Alpha');
+    component.save();
+
+    const request = http.expectOne(`${TYPES_URL}/type-annual/companies/co-a`);
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body.name).toBe('Congé annuel Alpha');
+    request.flush({ id: 's1', leaveTypeId: 'type-annual', companyId: 'co-a' });
+    expect(changed).toBe(1);
+    expect(component.success()).toContain('Alpha');
+  });
+
+  it('affiche la règle personnalisée de l’entreprise et permet de revenir à la règle commune', () => {
+    fixture.componentRef.setInput('types', [
+      {
+        ...ANNUAL,
+        companySettings: [
+          { ...ANNUAL, id: 's1', leaveTypeId: 'type-annual', companyId: 'co-a', name: 'Annuel Alpha', accrualMethod: 'MANUAL', accrualDays: 30 },
+        ],
+      },
+    ]);
+    fixture.componentRef.setInput('companyId', 'co-a');
+    fixture.detectChanges();
+    const [common] = component.commonTypes();
+    expect(common.name).toBe('Annuel Alpha');
+    expect(component.isCustomized(common)).toBeTrue();
   });
 });
 

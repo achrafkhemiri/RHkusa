@@ -24,10 +24,25 @@ export interface LeaveType extends Partial<LeaveAccrualRule>, LeaveDeadlineRule 
   isPaid: boolean;
   tracksBalance: boolean;
   isActive: boolean;
+  /** Entreprise du type propre ; vide = commun à toutes les entreprises. */
+  companyId?: string | null;
+  /** Personnalisations d'un type commun, par entreprise (vue des gestionnaires). */
+  companySettings?: LeaveTypeCompanySetting[];
   /** Alerte des RH déjà envoyée pour cette année. */
   reminderSentYear?: number | null;
   /** Dernier rappel envoyé aux employés. */
   employeesRemindedAt?: string | null;
+}
+
+/** Règle d'un type commun personnalisée pour une entreprise. */
+export interface LeaveTypeCompanySetting extends LeaveAccrualRule, LeaveDeadlineRule {
+  id: string;
+  leaveTypeId: string;
+  companyId: string;
+  name: string;
+  description?: string | null;
+  isPaid: boolean;
+  isActive: boolean;
 }
 
 /** Échéance du solde : à prendre avant le JJ/MM de l'année du solde, rappel N jours avant. */
@@ -59,6 +74,9 @@ export interface ExpiringBalance {
 /** Type de congé à échéance, vu par les RH. */
 export interface ExpiryType {
   id: string;
+  /** Entreprise à échéance personnalisée ; null = règle commune. */
+  companyId?: string | null;
+  companyName?: string | null;
   code: string;
   name: string;
   deadline: string;
@@ -154,7 +172,7 @@ export class LeavesApiService {
   }
 
   createType(
-    payload: LeaveTypePayload & { tracksBalance: boolean },
+    payload: LeaveTypePayload & { tracksBalance: boolean; companyId?: string | null },
   ): Observable<LeaveType> {
     return this.http.post<LeaveType>(`${this.baseUrl}/types`, payload);
   }
@@ -164,6 +182,23 @@ export class LeavesApiService {
     payload: Partial<LeaveTypePayload> & { isActive?: boolean },
   ): Observable<LeaveType> {
     return this.http.patch<LeaveType>(`${this.baseUrl}/types/${id}`, payload);
+  }
+
+  /** Personnalise un type commun pour une entreprise (ses employés seulement). */
+  saveCompanySetting(
+    id: string,
+    companyId: string,
+    payload: Partial<LeaveTypePayload> & { isActive?: boolean },
+  ): Observable<LeaveTypeCompanySetting> {
+    return this.http.put<LeaveTypeCompanySetting>(
+      `${this.baseUrl}/types/${id}/companies/${companyId}`,
+      payload,
+    );
+  }
+
+  /** L'entreprise revient à la règle commune du type. */
+  resetCompanySetting(id: string, companyId: string): Observable<unknown> {
+    return this.http.delete(`${this.baseUrl}/types/${id}/companies/${companyId}`);
   }
 
   deleteType(id: string): Observable<unknown> {
@@ -248,7 +283,7 @@ export class LeavesApiService {
   /** Rappel aux employés concernés (tous, ou ceux choisis). */
   remindBalances(
     typeId: string,
-    payload: { employeeIds?: string[]; message?: string },
+    payload: { employeeIds?: string[]; message?: string; companyId?: string },
   ): Observable<{ notified: number; withoutAccount: string[] }> {
     return this.http.post<{ notified: number; withoutAccount: string[] }>(
       `${this.baseUrl}/types/${typeId}/expiry-reminders`,

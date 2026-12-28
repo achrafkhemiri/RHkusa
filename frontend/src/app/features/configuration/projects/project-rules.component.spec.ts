@@ -40,6 +40,21 @@ describe('ProjectRulesComponent', () => {
     expect(fixture.componentInstance.generalCount()).toBe(1);
   });
 
+  it('shows one tab per company and opens its own rule', async () => {
+    const element = fixture.nativeElement as HTMLElement;
+    const tabs = [...element.querySelectorAll<HTMLButtonElement>('.scope-bar [role="tab"]')];
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
+      'Général (toutes les entreprises)',
+      'Grande SA ★',
+      'Start-up',
+    ]);
+    tabs[2].click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(element.textContent).toContain('Règle de Start-up');
+    expect(element.textContent).toContain('Personnaliser pour Start-up');
+  });
+
   it('saves a custom rule allowing role cumulation for a start-up', () => {
     const component = fixture.componentInstance;
     component.customize('start');

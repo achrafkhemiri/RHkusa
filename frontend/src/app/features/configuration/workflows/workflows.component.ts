@@ -184,6 +184,22 @@ const KIND_ORDER: WorkflowStepKind[] = ['LEADER', 'ROLE', 'ADMIN'];
     @if (error()) { <p class="notice notice-error" role="alert">{{ error() }}</p> }
     @if (success()) { <p class="notice notice-success" role="status">{{ success() }}</p> }
 
+    @if (companies().length > 0) {
+      <div class="scope-bar" role="tablist" aria-label="Entreprise">
+        <button type="button" role="tab" [class.is-active]="scope() === ''" [attr.aria-selected]="scope() === ''" (click)="setScope('')">Général (toutes les entreprises)</button>
+        @for (company of companies(); track company.id) {
+          <button type="button" role="tab" [class.is-active]="scope() === company.id" [attr.aria-selected]="scope() === company.id" (click)="setScope(company.id)">{{ company.name }}</button>
+        }
+      </div>
+      <p class="scope-hint">
+        @if (scope() === '') {
+          Circuits appliqués aux entreprises qui n’ont pas leur propre circuit.
+        } @else {
+          {{ companyName(scope()) }} : ses circuits propres s’appliquent à ses employés ; sinon, elle suit les circuits généraux (marqués « Hérité du général »). Enregistrer un circuit hérité crée un circuit propre à {{ companyName(scope()) }}.
+        }
+      </p>
+    }
+
     @if (loading()) {
       <div class="loading-card"><span class="loading-dot"></span> Chargement des workflows…</div>
     } @else {
@@ -204,10 +220,10 @@ const KIND_ORDER: WorkflowStepKind[] = ['LEADER', 'ROLE', 'ADMIN'];
               <svg viewBox="0 0 24 24"><path d="M5 5h14v15H5zM8 3v4m8-4v4M9 13l2 2 4-4" /></svg>
             </span>
             <div>
-              <h2>Workflow global — {{ activeMeta().title }}</h2>
+              <h2>Workflow global — {{ activeMeta().title }}@if (scope()) { · {{ companyName(scope()) }} }</h2>
               <p>{{ activeMeta().hasSubTypes ? 'Appliqué à tous les types sauf ceux qui ont un workflow spécifique' : 'Appliqué à toutes les demandes de ce type' }}</p>
             </div>
-            <span class="badge">{{ group.global.isDefault ? 'Par défaut' : 'Personnalisé' }}</span>
+            <span class="badge">{{ group.global.inherited ? 'Hérité du général' : group.global.isDefault ? 'Par défaut' : 'Personnalisé' }}</span>
           </header>
           <ng-container *ngTemplateOutlet="editor; context: { $implicit: group.global }" />
           <footer class="wf-foot">
@@ -216,8 +232,8 @@ const KIND_ORDER: WorkflowStepKind[] = ['LEADER', 'ROLE', 'ADMIN'];
             } @else {
               <span class="label">Workflow global — {{ activeMeta().title }}{{ isDirty(group.global) ? ' · modifications non enregistrées' : '' }}</span>
             }
-            <button class="button button-secondary" type="button" [disabled]="saving() || group.global.isDefault" (click)="reset(group.global)">Rétablir défaut</button>
-            <button class="button button-primary" type="button" [disabled]="saving() || !isDirty(group.global) || draft(group.global).length === 0" (click)="save(group.global)">
+            <button class="button button-secondary" type="button" [disabled]="saving() || group.global.isDefault || group.global.inherited" (click)="reset(group.global)">{{ scope() ? 'Revenir au général' : 'Rétablir défaut' }}</button>
+            <button class="button button-primary" type="button" [disabled]="saving() || !canSave(group.global)" (click)="save(group.global)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6" /></svg>
               Enregistrer
             </button>
@@ -258,6 +274,8 @@ const KIND_ORDER: WorkflowStepKind[] = ['LEADER', 'ROLE', 'ADMIN'];
                       <span class="name">{{ subTypeName(chain.subTypeCode) }}</span>
                       @if (isUnsaved(chain)) {
                         <span class="badge badge-new">Non enregistré</span>
+                      } @else if (chain.inherited) {
+                        <span class="badge badge-custom">Hérité du général</span>
                       } @else {
                         <span class="badge badge-custom">Personnalisé</span>
                       }
@@ -272,8 +290,10 @@ const KIND_ORDER: WorkflowStepKind[] = ['LEADER', 'ROLE', 'ADMIN'];
                           } @else {
                             <span class="label">{{ subTypeName(chain.subTypeCode) }}</span>
                           }
-                          <button class="button button-danger-soft" type="button" [disabled]="saving()" (click)="removeOverride(chain)">Supprimer</button>
-                          <button class="button button-primary" type="button" [disabled]="saving() || draft(chain).length === 0 || (!isDirty(chain) && !isUnsaved(chain))" (click)="save(chain)">Enregistrer</button>
+                          @if (!chain.inherited) {
+                            <button class="button button-danger-soft" type="button" [disabled]="saving()" (click)="removeOverride(chain)">Supprimer</button>
+                          }
+                          <button class="button button-primary" type="button" [disabled]="saving() || !canSave(chain)" (click)="save(chain)">Enregistrer</button>
                         </footer>
                       </div>
                     }
@@ -294,6 +314,7 @@ const KIND_ORDER: WorkflowStepKind[] = ['LEADER', 'ROLE', 'ADMIN'];
             <li>Une étape est sautée si personne ne peut la valider (ou seulement le demandeur lui-même) ; s’il ne reste aucune étape, la demande passe aux RH.</li>
             <li>Un refus à n’importe quelle étape refuse la demande.</li>
             <li>Un changement de workflow s’applique aux nouvelles demandes ; les demandes en cours gardent le leur.</li>
+            <li>Chaque entreprise peut avoir ses propres circuits : ceux de l’entreprise du demandeur s’appliquent, sinon les circuits généraux. Dès qu’une entreprise a son propre workflow global pour un type de demande, les workflows spécifiques généraux de ce type ne s’appliquent plus à elle.</li>
           </ul>
         </article>
       }
@@ -386,6 +407,9 @@ export class WorkflowsComponent implements OnInit {
   readonly leaveTypes = signal<SubType[]>([]);
   readonly certificateTypes = signal<SubType[]>([]);
   readonly activeTab = signal<WorkflowRequestType>('LEAVE');
+  readonly companies = signal<{ id: string; name: string }[]>([]);
+  /** Entreprise affichée ('' = circuits généraux). */
+  readonly scope = signal('');
   readonly expanded = signal<string | null>(null);
   /** Étapes modifiées non encore enregistrées, par circuit (« type|sous-type »). */
   readonly drafts = signal<Record<string, string[]>>({});
@@ -419,13 +443,15 @@ export class WorkflowsComponent implements OnInit {
   load(): void {
     this.loading.set(true);
     forkJoin({
-      groups: this.api.listWorkflows(),
+      groups: this.api.listWorkflows(this.scope() || null),
       roles: this.api.listWorkflowRoles(),
       types: this.leavesApi.listTypes(),
       certificateTypes: this.certificatesApi.requestTypes(),
+      companies: this.api.listCompanies(),
     }).subscribe({
-      next: ({ groups, roles, types, certificateTypes }) => {
+      next: ({ groups, roles, types, certificateTypes, companies }) => {
         this.groups.set(groups);
+        this.companies.set(companies);
         this.roleOptions.set(roles);
         this.leaveTypes.set(types.filter((type) => type.isActive));
         this.certificateTypes.set(certificateTypes);
@@ -436,6 +462,27 @@ export class WorkflowsComponent implements OnInit {
         this.loading.set(false);
       },
     });
+  }
+
+  /** Changer d'entreprise abandonne les modifications non enregistrées. */
+  setScope(companyId: string): void {
+    if (companyId === this.scope()) return;
+    this.scope.set(companyId);
+    this.drafts.set({});
+    this.unsaved.set({});
+    this.expanded.set(null);
+    this.success.set('');
+    this.load();
+  }
+
+  companyName(id: string): string {
+    return this.companies().find((company) => company.id === id)?.name ?? '';
+  }
+
+  /** Enregistrable : au moins une étape, et une modification — ou un circuit hérité / nouveau à créer. */
+  canSave(chain: WorkflowChain): boolean {
+    if (this.draft(chain).length === 0) return false;
+    return this.isDirty(chain) || this.isUnsaved(chain) || Boolean(chain.inherited);
   }
 
   // ── Affichage ──
@@ -575,6 +622,8 @@ export class WorkflowsComponent implements OnInit {
         subTypeCode: code,
         steps: this.draft(group.global).map((item) => this.stepInfo(item, group.global)),
         isDefault: false,
+        companyId: this.scope() || null,
+        inherited: false,
       };
       this.unsaved.update((items) => ({ ...items, [this.key(chain)]: chain }));
     }
@@ -588,12 +637,18 @@ export class WorkflowsComponent implements OnInit {
     if (steps.length === 0) return;
     this.saving.set(true);
     this.api
-      .saveWorkflow({ requestType: chain.requestType, subTypeCode: chain.subTypeCode ?? undefined, steps })
+      .saveWorkflow({
+        requestType: chain.requestType,
+        subTypeCode: chain.subTypeCode ?? undefined,
+        steps,
+        companyId: this.scope() || null,
+      })
       .subscribe({
         next: () => {
           this.saving.set(false);
           this.forget(chain);
-          this.flash(chain.subTypeCode ? `Workflow « ${this.subTypeName(chain.subTypeCode)} » enregistré.` : 'Workflow global enregistré.');
+          const where = this.scope() ? ` pour ${this.companyName(this.scope())}` : '';
+          this.flash(chain.subTypeCode ? `Workflow « ${this.subTypeName(chain.subTypeCode)} » enregistré${where}.` : `Workflow global enregistré${where}.`);
           this.load();
         },
         error: (error: unknown) => {
@@ -604,14 +659,24 @@ export class WorkflowsComponent implements OnInit {
   }
 
   async reset(chain: WorkflowChain): Promise<void> {
-    const confirmed = await this.confirmDialog.confirm({
-      title: 'Rétablir le workflow par défaut ?',
-      message: 'Les demandes seront validées par les RH uniquement.',
-      confirmLabel: 'Rétablir',
-      tone: 'warning',
-    });
+    const company = this.companyName(this.scope());
+    const confirmed = await this.confirmDialog.confirm(
+      company
+        ? {
+            title: 'Revenir au workflow général ?',
+            message: `${company} suivra de nouveau les workflows généraux pour ce type de demande.`,
+            confirmLabel: 'Revenir au général',
+            tone: 'warning',
+          }
+        : {
+            title: 'Rétablir le workflow par défaut ?',
+            message: 'Les demandes seront validées par les RH uniquement.',
+            confirmLabel: 'Rétablir',
+            tone: 'warning',
+          },
+    );
     if (!confirmed) return;
-    this.callReset(chain, 'Workflow global rétabli par défaut.');
+    this.callReset(chain, company ? `${company} suit de nouveau le workflow général.` : 'Workflow global rétabli par défaut.');
   }
 
   async removeOverride(chain: WorkflowChain): Promise<void> {
@@ -623,7 +688,9 @@ export class WorkflowsComponent implements OnInit {
     }
     const confirmed = await this.confirmDialog.confirm({
       title: 'Supprimer ce workflow ?',
-      message: 'Ce type suivra de nouveau le workflow global.',
+      message: this.scope()
+        ? `Pour ${this.companyName(this.scope())}, ce type suivra de nouveau le workflow global.`
+        : 'Ce type suivra de nouveau le workflow global.',
       details: [{ label: 'Type', value: name }],
     });
     if (!confirmed) return;
@@ -632,7 +699,7 @@ export class WorkflowsComponent implements OnInit {
 
   private callReset(chain: WorkflowChain, message: string): void {
     this.saving.set(true);
-    this.api.resetWorkflow({ requestType: chain.requestType, subTypeCode: chain.subTypeCode }).subscribe({
+    this.api.resetWorkflow({ requestType: chain.requestType, subTypeCode: chain.subTypeCode, companyId: this.scope() || null }).subscribe({
       next: () => {
         this.saving.set(false);
         this.forget(chain);
@@ -654,7 +721,7 @@ export class WorkflowsComponent implements OnInit {
   }
 
   key(chain: Pick<WorkflowChain, 'requestType' | 'subTypeCode'>): string {
-    return `${chain.requestType}|${chain.subTypeCode ?? ''}`;
+    return `${this.scope()}|${chain.requestType}|${chain.subTypeCode ?? ''}`;
   }
 
   private flash(message: string): void {
