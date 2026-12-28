@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { EMPTY, catchError, debounceTime, filter, fromEvent, merge, switchMap, timer } from 'rxjs';
@@ -53,6 +53,10 @@ export function notificationTarget(item: Pick<AppNotification, 'type' | 'entityI
 
 @Component({
   selector: 'app-notification-center',
+  host: {
+    '(document:pointerdown)': 'closeOnOutside($event)',
+    '(document:keydown.escape)': 'open.set(false)',
+  },
   template: `
     <div class="notification-center">
       <button
@@ -267,6 +271,7 @@ export class NotificationCenterComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly realtime = inject(NotificationsRealtimeService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private ringTimer?: ReturnType<typeof setTimeout>;
 
   readonly unreadCount = signal(0);
@@ -303,6 +308,16 @@ export class NotificationCenterComponent implements OnInit {
         error: () => this.error.set('Le nombre de notifications n’a pas pu être actualisé.'),
       });
 
+    // Défilement de la page (ou d'une zone de la page) : le panneau se ferme.
+    // Capture : l'événement « scroll » ne remonte pas depuis les zones qui défilent.
+    fromEvent<Event>(document, 'scroll', { capture: true, passive: true })
+      .pipe(
+        filter(() => this.open()),
+        filter((event) => !this.isInside(event.target)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(() => this.open.set(false));
+
     this.realtime.created$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       this.ring();
       // Panneau ouvert : la nouvelle notification s'affiche tout de suite.
@@ -317,6 +332,15 @@ export class NotificationCenterComponent implements OnInit {
     // Laisse le navigateur retirer la classe pour rejouer l'animation.
     setTimeout(() => this.ringing.set(true));
     this.ringTimer = setTimeout(() => this.ringing.set(false), 1_000);
+  }
+
+  /** Clic ou appui en dehors de la cloche et du panneau : le panneau se ferme. */
+  closeOnOutside(event: Event): void {
+    if (this.open() && !this.isInside(event.target)) this.open.set(false);
+  }
+
+  private isInside(target: EventTarget | null): boolean {
+    return target instanceof Node && this.host.nativeElement.contains(target);
   }
 
   toggle(): void {
