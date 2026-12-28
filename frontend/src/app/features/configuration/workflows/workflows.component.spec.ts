@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { CertificatesApiService } from '../../../core/certificates/certificates-api.service';
 import {
+  AvailableWorkflowStep,
   ConfigurationApiService,
   WorkflowChainStep,
   WorkflowGroup,
@@ -19,13 +20,19 @@ const groups: WorkflowGroup[] = (['LEAVE', 'TRAINING', 'CERTIFICATE'] as const).
 }));
 
 /** Rôles de « Rôles et permissions », tels que le serveur les propose. */
-const roles: WorkflowChainStep[] = [
-  { code: 'BRANCH_DIRECTOR', name: 'Directeur de branche', kind: 'LEADER' },
-  { code: 'DEPARTMENT_HEAD', name: 'Chef de département', kind: 'LEADER' },
-  { code: 'TEAM_LEAD', name: 'Chef d’équipe', kind: 'LEADER' },
-  { code: 'ROLE-002', name: 'Manager', kind: 'ROLE' },
-  { code: 'HR_MANAGER', name: 'Responsable RH', kind: 'ROLE' },
-  { code: 'ADMIN', name: 'Super administrateur', kind: 'ADMIN' },
+const ALL = ['LEAVE', 'TRAINING', 'CERTIFICATE'] as const;
+const role = (code: string, name: string, kind: AvailableWorkflowStep['kind'], eligibleFor: AvailableWorkflowStep['eligibleFor'] = [...ALL], present = true): AvailableWorkflowStep => ({ code, name, kind, eligibleFor, present });
+const roles: AvailableWorkflowStep[] = [
+  role('BRANCH_DIRECTOR', 'Directeur de branche', 'LEADER'),
+  role('DEPARTMENT_HEAD', 'Chef de département', 'LEADER'),
+  role('TEAM_LEAD', 'Chef d’équipe', 'LEADER'),
+  role('ROLE-002', 'Manager', 'ROLE'),
+  role('HR_MANAGER', 'Responsable RH', 'ROLE'),
+  role('ADMIN', 'Super administrateur', 'ADMIN'),
+  // Sans permission de traiter les congés : jamais proposé pour un congé.
+  role('DEVELOPER', 'Développeur', 'ROLE', ['TRAINING']),
+  // Absent de l'entreprise : jamais proposé.
+  role('PROJECT_LEAD', 'Chef de projet', 'ROLE', [], false),
 ];
 
 describe('WorkflowsComponent', () => {
@@ -85,6 +92,16 @@ describe('WorkflowsComponent', () => {
       ['Vos rôles', ['Manager', 'Responsable RH']],
       ['Administration', ['Super administrateur']],
     ]);
+  });
+
+  it('n’affiche que les rôles autorisés et présents, avec un message en bas de la liste', () => {
+    const { element } = render();
+    const options = Array.from(element.querySelectorAll('.wf-card .add-step option')).map((option) => option.textContent?.trim());
+    expect(options).not.toContain('Développeur');
+    expect(options).not.toContain('Chef de projet');
+    expect(element.querySelector('.wf-card .add-step .role-hint')?.textContent).toContain(
+      'Si vous ne trouvez pas un rôle, cela signifie qu’il ne dispose pas des permissions nécessaires pour gérer cette étape.',
+    );
   });
 
   it('ajoute le rôle Manager, le remonte en premier et enregistre cet ordre', () => {
