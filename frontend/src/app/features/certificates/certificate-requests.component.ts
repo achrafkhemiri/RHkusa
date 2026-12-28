@@ -1,4 +1,5 @@
 import { DatePipe } from '@angular/common';
+import { CertificateSignDialogComponent } from './certificate-sign-dialog.component';
 import { PdfPreviewDialogComponent } from '../../shared/pdf-preview/pdf-preview-dialog.component';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { Component, ElementRef, OnInit, computed, inject, signal, untracked, viewChild } from '@angular/core';
@@ -32,7 +33,7 @@ import { FocusTargetDirective, revealFocus } from '../../shared/focus-target';
 
 @Component({
   selector: 'app-certificate-requests',
-  imports: [PdfPreviewDialogComponent, PaginatorComponent, FocusTargetDirective, DatePipe, FormsModule, CertificatesComponent],
+  imports: [CertificateSignDialogComponent, PdfPreviewDialogComponent, PaginatorComponent, FocusTargetDirective, DatePipe, FormsModule, CertificatesComponent],
   styleUrls: ['../../shared/page.scss'],
   styles: `
     .request-block { margin-bottom: 1.4rem; }
@@ -295,6 +296,7 @@ import { FocusTargetDirective, revealFocus } from '../../shared/focus-target';
       </form>
     </dialog>
     <app-pdf-preview-dialog #pdfPreview />
+    <app-certificate-sign-dialog (approved)="onSigned()" />
   `,
 })
 export class CertificateRequestsComponent implements OnInit {
@@ -310,6 +312,7 @@ export class CertificateRequestsComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('requestDialog');
   private readonly pdfPreview = viewChild.required(PdfPreviewDialogComponent);
+  private readonly signDialog = viewChild.required(CertificateSignDialogComponent);
 
   /** Vue RH : toutes les demandes (lecture seule ou gestion) ; décider reste lié à l'étape du circuit. */
   readonly isManager = () => this.auth.hasPermission('certificate.read');
@@ -450,6 +453,11 @@ export class CertificateRequestsComponent implements OnInit {
   }
 
   async decide(request: CertificateRequest, decision: 'APPROVE' | 'REJECT'): Promise<void> {
+    // Accord final : l'attestation est signée puis déposée avant l'approbation.
+    if (decision === 'APPROVE' && request.isFinalStep) {
+      this.signDialog().open(request);
+      return;
+    }
     let note: string | undefined;
     if (decision === 'REJECT') {
       const answer = await this.confirmDialog.ask({
@@ -483,6 +491,11 @@ export class CertificateRequestsComponent implements OnInit {
         this.error.set(apiErrorMessage(error, 'La décision n’a pas pu être enregistrée.'));
       },
     });
+  }
+
+  onSigned(): void {
+    this.flash('Demande approuvée : l’employé peut télécharger son attestation signée.');
+    this.load();
   }
 
   async cancel(request: CertificateRequest): Promise<void> {

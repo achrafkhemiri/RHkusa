@@ -155,6 +155,18 @@ describe('CertificateRequestsService', () => {
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);
 
+    // Dernière étape : l'attestation signée doit être déposée avant l'accord.
+    await expect(
+      service.decide('req-1', actor('hr', ['certificate.manage']), {
+        decision: CertificateDecision.APPROVE,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.certificateRequest.updateMany).not.toHaveBeenCalled();
+
+    prisma.certificateRequest.findUnique.mockResolvedValue({
+      ...pending,
+      signedPdfKey: 'signed.pdf',
+    });
     prisma.certificateRequest.updateMany.mockResolvedValue({ count: 1 });
     await service.decide('req-1', actor('hr', ['certificate.manage']), {
       decision: CertificateDecision.APPROVE,
@@ -199,6 +211,55 @@ describe('CertificateRequestsService', () => {
       filename: 'a.pdf',
     });
     await service.pdf('req-1', actor('user-1', ['certificate.request']));
+    expect(certificates.generate).toHaveBeenCalledWith(
+      { templateId: 'tpl-1', employeeId: 'emp-1' },
+      { allowInactive: true, reason: undefined, requestId: 'req-1' },
+    );
+  });
+
+  it('attestation signée : réservée au valideur de l’étape en cours, PDF valide uniquement', async () => {
+    const pending = {
+      id: 'req-1',
+      status: CertificateRequestStatus.PENDING,
+      approvalSteps: legacySteps(),
+      currentStep: 0,
+      templateId: 'tpl-1',
+      employeeId: 'emp-1',
+      employee: { userId: 'user-1' },
+      template,
+    };
+    prisma.certificateRequest.findUnique.mockResolvedValue(pending);
+    const file = (content: string) => ({
+      buffer: Buffer.from(content),
+      originalname: 'signee.pdf',
+      mimetype: 'application/pdf',
+      size: Buffer.byteLength(content),
+    });
+
+    await expect(
+      service.uploadSigned(
+        'req-1',
+        actor('colleague', ['certificate.request']),
+        file('%PDF-1.7'),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.draftPdf('req-1', actor('colleague', ['certificate.request'])),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.uploadSigned(
+        'req-1',
+        actor('hr', ['certificate.manage']),
+        file('pas un pdf'),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.certificateRequest.updateMany).not.toHaveBeenCalled();
+
+    certificates.generate.mockResolvedValue({
+      buffer: Buffer.from('pdf'),
+      filename: 'a.pdf',
+    });
+    await service.draftPdf('req-1', actor('hr', ['certificate.manage']));
     expect(certificates.generate).toHaveBeenCalledWith(
       { templateId: 'tpl-1', employeeId: 'emp-1' },
       { allowInactive: true, reason: undefined, requestId: 'req-1' },

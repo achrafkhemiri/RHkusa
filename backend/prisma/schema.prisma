@@ -754,6 +754,11 @@ model CertificateRequest {
   reviewerId    String?
   reviewerNote  String?
   reviewedAt    DateTime?
+  // Attestation signée déposée par le dernier valideur (PDF stocké dans storage/certificate-signed)
+  signedPdfKey  String?
+  signedPdfName String?
+  signedById    String?
+  signedAt      DateTime?
   employee      Employee                 @relation(fields: [employeeId], references: [id])
   template      CertificateTemplate      @relation(fields: [templateId], references: [id])
   reviewer      User?                    @relation("CertificateRequestReviewer", fields: [reviewerId], references: [id])
