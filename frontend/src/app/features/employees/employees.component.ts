@@ -937,10 +937,10 @@ import { PhotoCropperComponent } from '../../shared/photo-cropper/photo-cropper.
           <nav class="profile-tabs" role="tablist" aria-label="Rubriques du dossier employé">
             <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'overview'" [class.is-active]="profileTab() === 'overview'" (click)="setProfileTab('overview')">Profil</button>
             @if (employee.contracts) {
-              <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'contracts'" [class.is-active]="profileTab() === 'contracts'" (click)="setProfileTab('contracts')">Contrats <span>{{ employee.contracts?.length ?? 0 }}</span></button>
+              <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'contracts'" [class.is-active]="profileTab() === 'contracts'" (click)="setProfileTab('contracts')">Contrats <span>{{ employee.contracts.length }}</span></button>
             }
             @if (employee.documents) {
-              <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'documents'" [class.is-active]="profileTab() === 'documents'" (click)="setProfileTab('documents')">Documents <span>{{ employee.documents?.length ?? 0 }}</span></button>
+              <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'documents'" [class.is-active]="profileTab() === 'documents'" (click)="setProfileTab('documents')">Documents <span>{{ employee.documents.length }}</span></button>
             }
             <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'history'" [class.is-active]="profileTab() === 'history'" (click)="setProfileTab('history')">Historique</button>
           </nav>
