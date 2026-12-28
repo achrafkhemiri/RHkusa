@@ -123,6 +123,19 @@ export class LeavePlanningDialogComponent {
     });
   }
 
+  /**
+   * Clic hors de la fenêtre (sur le fond assombri) : elle se ferme. Le clic sur le fond
+   * vise l'élément <dialog> lui-même, un clic dans la fenêtre vise son contenu.
+   */
+  closeOnBackdrop(event: MouseEvent): void {
+    const dialog = event.currentTarget;
+    if (!(dialog instanceof HTMLDialogElement) || event.target !== dialog) return;
+    const box = dialog.getBoundingClientRect();
+    const outside =
+      event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+    if (outside) dialog.close();
+  }
+
   close(): void {
     this.dialog()?.nativeElement.close();
   }

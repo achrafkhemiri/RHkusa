@@ -1,4 +1,4 @@
-<dialog #dialog class="app-dialog planning-dialog" aria-labelledby="planning-title">
+<dialog #dialog class="app-dialog planning-dialog" aria-labelledby="planning-title" (click)="closeOnBackdrop($event)">
   <div class="dialog-card planning-card">
     <header class="dialog-heading">
       <div>
@@ -71,7 +71,7 @@
     }
   </div>
 
-  <dialog #eventDialog class="app-dialog archive-dialog event-dialog" aria-labelledby="event-title">
+  <dialog #eventDialog class="app-dialog archive-dialog event-dialog" aria-labelledby="event-title" (click)="closeOnBackdrop($event)">
     <form class="dialog-card event-card" (ngSubmit)="saveEvent()">
       <header class="dialog-heading">
         <div>
