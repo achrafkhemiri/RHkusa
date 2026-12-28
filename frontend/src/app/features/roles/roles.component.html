@@ -77,7 +77,7 @@
           <tbody>
             @for (role of rolesPager.items(); track role.id) {
               <tr>
-                <td><div class="role-cell"><span class="role-avatar" aria-hidden="true">{{ role.name.slice(0, 1).toLocaleUpperCase() }}</span><span class="role-name"><strong>{{ role.name }}</strong><small>{{ holdersLabel(role) }}@if (role.isLeadership) { <span class="leadership-badge" title="Attribué automatiquement aux employés qui dirigent une unité dans l’organigramme ; ses permissions s’ajoutent à celles de leur poste">Responsabilité · via l’organigramme</span>}</small></span></div></td>
+                <td><div class="role-cell"><span class="role-name"><strong>{{ role.name }}</strong><small>{{ holdersLabel(role) }}@if (role.isLeadership) { <span class="leadership-badge" title="Attribué automatiquement aux employés qui dirigent une unité dans l’organigramme ; ses permissions s’ajoutent à celles de leur poste">Responsabilité · via l’organigramme</span>}</small></span></div></td>
                 <td><span class="role-code-badge">{{ role.code }}</span></td>
                 <td><span class="scope-badge" [class.is-wide]="(role.dataScope ?? 'ALL') === 'ALL'" [attr.title]="scopeDescription(role.dataScope)">{{ scopeLabel(role.dataScope) }}</span></td>
                 <td>

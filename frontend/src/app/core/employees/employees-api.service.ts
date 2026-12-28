@@ -1,7 +1,8 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
+import { SKIP_SUCCESS_DIALOG } from '../../shared/success-dialog/success.interceptor';
 
 export type EmployeeStatus = 'ACTIVE' | 'INACTIVE';
 export type EmploymentContractStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'TERMINATED';
@@ -283,12 +284,18 @@ export class EmployeesApiService {
     label: string,
     skillDomainId?: string,
     roleId?: string,
+    /** silent : pas de fenêtre « Création réussie » (la valeur apparaît cochée dans le formulaire). */
+    options: { silent?: boolean } = {},
   ): Observable<SkillCategoryValue & QualificationValue> {
-    return this.http.post<SkillCategoryValue & QualificationValue>(`${this.baseUrl}/reference-data/${kind}`, {
-      label,
-      ...(skillDomainId ? { skillDomainId } : {}),
-      ...(roleId ? { roleId } : {}),
-    });
+    return this.http.post<SkillCategoryValue & QualificationValue>(
+      `${this.baseUrl}/reference-data/${kind}`,
+      {
+        label,
+        ...(skillDomainId ? { skillDomainId } : {}),
+        ...(roleId ? { roleId } : {}),
+      },
+      { context: new HttpContext().set(SKIP_SUCCESS_DIALOG, options.silent === true) },
+    );
   }
 
   /** Nom d'utilisateur libre proposé à partir du nom et du prénom (nom.prenom). */

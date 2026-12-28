@@ -53,6 +53,19 @@ describe('FormErrorService', () => {
     expect(service.current()).toBeNull();
   });
 
+  it('assistant par étapes : ne signale pas les champs vides de l’étape affichée après l’envoi', async () => {
+    form.querySelector('#t-cin')!.className = 'ng-valid';
+    const nextStep = document.createElement('div');
+    nextStep.className = 'field';
+    nextStep.innerHTML = '<label for="t-company">Entreprise</label><select id="t-company" class="ng-invalid"></select>';
+    // Comme « Suivant » : l'étape suivante, encore vide, s'affiche juste après l'envoi.
+    form.addEventListener('submit', () => setTimeout(() => form.prepend(nextStep), 0));
+    form.querySelector('button')!.click();
+    await wait(120);
+    expect(form.querySelector('#t-company')).not.toBeNull();
+    expect(service.current()).toBeNull();
+  });
+
   it('refus du serveur : reprend le message du formulaire et trouve le champ d’après ce message', async () => {
     form.querySelector('#t-cin')!.className = 'ng-valid';
     form.querySelector('.field-error')!.remove();

@@ -1,4 +1,5 @@
 import { DatePipe } from '@angular/common';
+import { PdfPreviewDialogComponent } from '../../shared/pdf-preview/pdf-preview-dialog.component';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { Component, ElementRef, OnInit, computed, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -31,7 +32,7 @@ import { FocusTargetDirective, revealFocus } from '../../shared/focus-target';
 
 @Component({
   selector: 'app-certificate-requests',
-  imports: [PaginatorComponent, FocusTargetDirective, DatePipe, FormsModule, CertificatesComponent],
+  imports: [PdfPreviewDialogComponent, PaginatorComponent, FocusTargetDirective, DatePipe, FormsModule, CertificatesComponent],
   styleUrls: ['../../shared/page.scss'],
   styles: `
     .request-block { margin-bottom: 1.4rem; }
@@ -168,6 +169,7 @@ import { FocusTargetDirective, revealFocus } from '../../shared/focus-target';
                         <button class="action-icon is-success" type="button" [disabled]="saving()" (click)="decide(request, 'APPROVE')" [attr.aria-label]="'Approuver la demande de ' + employeeName(request)" title="Approuver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></button>
                         <button class="action-icon is-danger" type="button" [disabled]="saving()" (click)="decide(request, 'REJECT')" [attr.aria-label]="'Refuser la demande de ' + employeeName(request)" title="Refuser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
                       } @else if (request.status === 'APPROVED') {
+                        <button class="action-icon" type="button" (click)="preview(request)" [attr.aria-label]="'Aperçu de ' + request.template.name" title="Aperçu du PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg></button>
                         <button class="action-icon" type="button" (click)="download(request)" [attr.aria-label]="'Télécharger ' + request.template.name" title="Télécharger le PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg></button>
                       }
                     </div></td>
@@ -204,6 +206,7 @@ import { FocusTargetDirective, revealFocus } from '../../shared/focus-target';
                     </td>
                     <td><div class="actions">
                       @if (request.status === 'APPROVED') {
+                        <button class="action-icon" type="button" (click)="preview(request)" [attr.aria-label]="'Aperçu de ' + request.template.name" title="Aperçu du PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg></button>
                         <button class="action-icon" type="button" (click)="download(request)" [attr.aria-label]="'Télécharger ' + request.template.name" title="Télécharger le PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg></button>
                       } @else if (request.status === 'PENDING') {
                         <button class="action-icon is-danger" type="button" [disabled]="saving()" (click)="cancel(request)" [attr.aria-label]="'Annuler la demande ' + request.template.name" title="Annuler la demande"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></svg></button>
@@ -291,6 +294,7 @@ import { FocusTargetDirective, revealFocus } from '../../shared/focus-target';
         </footer>
       </form>
     </dialog>
+    <app-pdf-preview-dialog #pdfPreview />
   `,
 })
 export class CertificateRequestsComponent implements OnInit {
@@ -305,6 +309,7 @@ export class CertificateRequestsComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('requestDialog');
+  private readonly pdfPreview = viewChild.required(PdfPreviewDialogComponent);
 
   /** Vue RH : toutes les demandes (lecture seule ou gestion) ; décider reste lié à l'étape du circuit. */
   readonly isManager = () => this.auth.hasPermission('certificate.read');
@@ -503,18 +508,29 @@ export class CertificateRequestsComponent implements OnInit {
     });
   }
 
+  preview(request: CertificateRequest): void {
+    this.api.requestPdf(request.id).subscribe({
+      next: (pdf) => this.pdfPreview().open(pdf, this.pdfFileName(request), request.template.name),
+      error: () => this.error.set('Le PDF n’a pas pu être généré. Vérifiez le modèle et la fiche employé.'),
+    });
+  }
+
   download(request: CertificateRequest): void {
     this.api.requestPdf(request.id).subscribe({
       next: (pdf) => {
         const url = URL.createObjectURL(pdf);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `${request.template.code.toLowerCase()}-${request.employee.employeeNumber}.pdf`;
+        link.download = this.pdfFileName(request);
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
       },
       error: () => this.error.set('Le PDF n’a pas pu être généré. Vérifiez le modèle et la fiche employé.'),
     });
+  }
+
+  private pdfFileName(request: CertificateRequest): string {
+    return `${request.template.code.toLowerCase()}-${request.employee.employeeNumber}.pdf`;
   }
 
   private flash(message: string): void {

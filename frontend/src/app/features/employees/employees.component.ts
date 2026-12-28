@@ -2583,7 +2583,7 @@ export class EmployeesComponent implements OnInit {
     const roleId = this.employeeForm.controls.roleId.value || undefined;
     this.savingSpecialty.set(true);
     this.specialtyError.set('');
-    this.api.addReferenceValue('qualifications', label, undefined, roleId).subscribe({
+    this.api.addReferenceValue('qualifications', label, undefined, roleId, { silent: true }).subscribe({
       next: (created) => {
         this.savingSpecialty.set(false);
         this.referenceData.update((data) => ({ ...data, qualifications: [...data.qualifications, created] }));
