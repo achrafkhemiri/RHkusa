@@ -1,0 +1,313 @@
+.cropper-dialog {
+  background: transparent;
+  border: 0;
+  max-height: calc(100dvh - 2rem);
+  max-width: min(560px, calc(100vw - 2rem));
+  padding: 0;
+  width: 100%;
+}
+
+.cropper-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  display: grid;
+  gap: 1rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 1.4rem;
+}
+
+.cropper-heading {
+  align-items: flex-start;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.cropper-heading h2 {
+  color: var(--text);
+  font-size: 1.1rem;
+  font-weight: 720;
+  margin: 0;
+}
+
+.cropper-heading p {
+  color: var(--text-3);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  margin: 0.25rem 0 0;
+}
+
+.cropper-error {
+  background: var(--danger-soft);
+  border-radius: 10px;
+  color: var(--danger-text);
+  font-size: 0.84rem;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+}
+
+.cropper-body {
+  align-items: center;
+  display: flex;
+  gap: 1.2rem;
+  justify-content: center;
+}
+
+.cropper-stage {
+  aspect-ratio: 1;
+  background: repeating-conic-gradient(var(--surface-2) 0% 25%, var(--surface) 0% 50%) 50% / 20px
+    20px;
+  border-radius: 14px;
+  cursor: grab;
+  flex: 0 1 340px;
+  overflow: hidden;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+}
+
+.cropper-stage:active {
+  cursor: grabbing;
+}
+
+.cropper-stage:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.cropper-image {
+  left: 50%;
+  max-width: none;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  transform-origin: center;
+}
+
+.is-ready .cropper-image {
+  opacity: 1;
+}
+
+/* Cadre centré ; l'extérieur est assombri. */
+.cropper-frame {
+  border: 2px solid #fff;
+  border-radius: 6px;
+  box-shadow: 0 0 0 9999px rgb(10 14 30 / 55%);
+  left: 50%;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* Repère du rendu rond de l'avatar. */
+.cropper-circle {
+  border: 1px dashed rgb(255 255 255 / 70%);
+  border-radius: 999px;
+  inset: 0;
+  position: absolute;
+}
+
+.cropper-grid {
+  background:
+    linear-gradient(rgb(255 255 255 / 28%), rgb(255 255 255 / 28%)) 33.33% 0 / 1px 100% no-repeat,
+    linear-gradient(rgb(255 255 255 / 28%), rgb(255 255 255 / 28%)) 66.66% 0 / 1px 100% no-repeat,
+    linear-gradient(rgb(255 255 255 / 28%), rgb(255 255 255 / 28%)) 0 33.33% / 100% 1px no-repeat,
+    linear-gradient(rgb(255 255 255 / 28%), rgb(255 255 255 / 28%)) 0 66.66% / 100% 1px no-repeat;
+  inset: 0;
+  position: absolute;
+}
+
+.cropper-handle {
+  background: #fff;
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  height: 16px;
+  pointer-events: auto;
+  position: absolute;
+  touch-action: none;
+  width: 16px;
+}
+
+.handle-nw {
+  cursor: nwse-resize;
+  left: -9px;
+  top: -9px;
+}
+
+.handle-ne {
+  cursor: nesw-resize;
+  right: -9px;
+  top: -9px;
+}
+
+.handle-sw {
+  bottom: -9px;
+  cursor: nesw-resize;
+  left: -9px;
+}
+
+.handle-se {
+  bottom: -9px;
+  cursor: nwse-resize;
+  right: -9px;
+}
+
+.cropper-side {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: center;
+}
+
+.cropper-side small {
+  color: var(--text-3);
+  font-size: 0.76rem;
+}
+
+.cropper-preview {
+  background: var(--surface-2);
+  border: 3px solid var(--surface);
+  border-radius: 999px;
+  box-shadow: var(--shadow-md, 0 6px 18px rgb(16 24 40 / 14%));
+  overflow: hidden;
+  position: relative;
+}
+
+.cropper-preview img {
+  left: 50%;
+  max-width: none;
+  position: absolute;
+  top: 50%;
+  transform-origin: center;
+}
+
+.cropper-controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  justify-content: space-between;
+}
+
+.cropper-zoom {
+  align-items: center;
+  display: flex;
+  flex: 1 1 240px;
+  gap: 0.5rem;
+}
+
+.cropper-zoom input {
+  accent-color: var(--accent);
+  flex: 1;
+}
+
+.cropper-zoom-value {
+  color: var(--text-2);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  min-width: 3.2rem;
+  text-align: right;
+}
+
+.cropper-tools {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.cropper-icon,
+.cropper-tool,
+.cropper-secondary,
+.cropper-primary {
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 620;
+  gap: 0.4rem;
+  justify-content: center;
+}
+
+.cropper-icon {
+  background: var(--surface);
+  color: var(--text-2);
+  flex: 0 0 auto;
+  height: 2.1rem;
+  width: 2.1rem;
+}
+
+.cropper-icon svg,
+.cropper-tool svg {
+  fill: none;
+  height: 1.05rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  width: 1.05rem;
+}
+
+.cropper-tool,
+.cropper-secondary {
+  background: var(--surface);
+  color: var(--text);
+  min-height: 2.2rem;
+  padding: 0.4rem 0.8rem;
+}
+
+.cropper-icon:hover:not(:disabled),
+.cropper-tool:hover:not(:disabled),
+.cropper-secondary:hover {
+  background: var(--surface-2);
+}
+
+.cropper-footer {
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 0.6rem;
+  justify-content: flex-end;
+  padding-top: 1rem;
+}
+
+.cropper-secondary,
+.cropper-primary {
+  min-height: 2.5rem;
+  padding: 0.5rem 1.1rem;
+}
+
+.cropper-primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+
+.cropper-primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 540px) {
+  .cropper-body {
+    flex-direction: column;
+  }
+
+  .cropper-stage {
+    flex-basis: auto;
+    width: 100%;
+  }
+}

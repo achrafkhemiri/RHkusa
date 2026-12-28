@@ -1,0 +1,154 @@
+<dialog #dialog class="cropper-dialog" aria-labelledby="cropper-title" (close)="onClosed()">
+  @if (src()) {
+    <div class="cropper-card">
+      <header class="cropper-heading">
+        <div>
+          <h2 id="cropper-title">Ajuster la photo</h2>
+          <p>
+            Faites glisser l’image pour la déplacer, zoomez, et tirez les coins du cadre pour le
+            redimensionner.
+          </p>
+        </div>
+        <button
+          class="cropper-icon"
+          type="button"
+          (click)="close()"
+          aria-label="Fermer sans enregistrer"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+
+      @if (error()) {
+        <p class="cropper-error" role="alert">{{ error() }}</p>
+      }
+
+      <div class="cropper-body">
+        <div
+          #stage
+          class="cropper-stage"
+          [class.is-ready]="ready()"
+          tabindex="0"
+          role="application"
+          aria-label="Zone de recadrage : flèches pour déplacer, + et − pour zoomer"
+          (pointerdown)="startMove($event)"
+          (pointermove)="onPointerMove($event)"
+          (pointerup)="endDrag($event)"
+          (pointercancel)="endDrag($event)"
+          (wheel)="onWheel($event)"
+          (keydown)="onKeydown($event)"
+        >
+          <img
+            #image
+            class="cropper-image"
+            [src]="src()"
+            alt=""
+            draggable="false"
+            [style.width.px]="state().width || null"
+            [style.height.px]="state().height || null"
+            [style.transform]="transform()"
+            (load)="onImageLoad()"
+            (error)="onImageError()"
+          />
+          <div
+            class="cropper-frame"
+            [style.width.px]="state().frame"
+            [style.height.px]="state().frame"
+          >
+            <span class="cropper-circle" aria-hidden="true"></span>
+            <span class="cropper-grid" aria-hidden="true"></span>
+            @for (corner of corners; track corner) {
+              <span
+                [class]="'cropper-handle handle-' + corner"
+                (pointerdown)="startResize($event)"
+                title="Redimensionner le cadre"
+              ></span>
+            }
+          </div>
+        </div>
+
+        <aside class="cropper-side">
+          <div
+            class="cropper-preview"
+            [style.width.px]="previewSize"
+            [style.height.px]="previewSize"
+          >
+            @if (ready()) {
+              <img
+                [src]="src()"
+                alt="Aperçu de la photo"
+                [style.width.px]="state().width"
+                [style.height.px]="state().height"
+                [style.transform]="previewTransform()"
+              />
+            }
+          </div>
+          <small>Aperçu</small>
+        </aside>
+      </div>
+
+      <div class="cropper-controls">
+        <div class="cropper-zoom">
+          <button
+            class="cropper-icon"
+            type="button"
+            (click)="zoomBy(-0.1)"
+            [disabled]="!ready() || state().zoom <= minZoom"
+            aria-label="Dézoomer"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5M8 11h6" />
+            </svg>
+          </button>
+          <input
+            type="range"
+            [min]="minZoom"
+            [max]="maxZoom"
+            step="0.01"
+            [value]="state().zoom"
+            [disabled]="!ready()"
+            (input)="setZoom(+$any($event.target).value)"
+            aria-label="Zoom"
+          />
+          <button
+            class="cropper-icon"
+            type="button"
+            (click)="zoomBy(0.1)"
+            [disabled]="!ready() || state().zoom >= maxZoom"
+            aria-label="Zoomer"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5M8 11h6M11 8v6" />
+            </svg>
+          </button>
+          <span class="cropper-zoom-value">{{ zoomPercent() }} %</span>
+        </div>
+        <div class="cropper-tools">
+          <button class="cropper-tool" type="button" (click)="rotate()" [disabled]="!ready()">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" />
+            </svg>
+            Pivoter
+          </button>
+          <button class="cropper-tool" type="button" (click)="reset()" [disabled]="!ready()">
+            Réinitialiser
+          </button>
+        </div>
+      </div>
+
+      <footer class="cropper-footer">
+        <button class="cropper-secondary" type="button" (click)="close()">Annuler</button>
+        <button
+          class="cropper-primary"
+          type="button"
+          (click)="confirm()"
+          [disabled]="!ready() || saving()"
+        >
+          {{ saving() ? 'Préparation…' : 'Valider la photo' }}
+        </button>
+      </footer>
+    </div>
+  }
+</dialog>

@@ -60,6 +60,8 @@ const MIN_AGE = 18;
 /** Identifiants uniques vérifiés par le serveur dès l'étape « Identité », dans l'ordre du formulaire. */
 const IDENTITY_FIELDS: readonly IdentityField[] = ['username', 'cin', 'email', 'phone'];
 const MAX_AGE = 70;
+/** Image choisie avant recadrage ; la photo recadrée (512 px, JPEG) reste bien sous les 2 Mo du serveur. */
+const PHOTO_SOURCE_MAX_BYTES = 10 * 1024 * 1024;
 /** Même règle que le backend (src/common/username.ts). */
 const USERNAME_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
 
@@ -276,10 +278,11 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
 
 import { findDuplicate, sameText } from '../../shared/duplicates';
 import { PaginatorComponent, pager } from '../../shared/pagination';
+import { PhotoCropperComponent } from '../../shared/photo-cropper/photo-cropper.component';
 
 @Component({
   selector: 'app-employees',
-  imports: [PaginatorComponent, ReactiveFormsModule],
+  imports: [PaginatorComponent, PhotoCropperComponent, ReactiveFormsModule],
   styleUrls: ['./employee-form.css'],
   template: `
     <section class="employees-page">
@@ -408,15 +411,17 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
                             <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onPhotoSelected($event)" hidden />
                           </label>
                           @if (photoPreview()) {
+                            <button type="button" class="secondary" (click)="adjustPhoto()">Ajuster</button>
                             <button type="button" class="secondary" (click)="removePhoto()">Retirer</button>
                           }
                           @if (photoError()) {
                             <small class="field-error">{{ photoError() }}</small>
                           } @else {
-                            <small class="field-hint">PNG, JPEG ou WebP, 2 Mo maximum (facultative).</small>
+                            <small class="field-hint">PNG, JPEG ou WebP, 10 Mo maximum (facultative). Vous pourrez la recadrer avant de l’enregistrer.</small>
                           }
                         </div>
                       </div>
+                      <app-photo-cropper (confirmed)="onPhotoCropped($event)" />
                     </div>
                     <div class="field">
                       <label for="employee-last-name">Nom <span class="required">*</span></label>
@@ -1601,6 +1606,7 @@ export class EmployeesComponent implements OnInit {
   readonly employeesPager = pager(() => this.filteredEmployees());
   @ViewChild('employeeDialog') private employeeDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('profileDialog') private profileDialog?: ElementRef<HTMLDialogElement>;
+  @ViewChild(PhotoCropperComponent) private photoCropper?: PhotoCropperComponent;
 
   private readonly api = inject(EmployeesApiService);
 
@@ -1629,6 +1635,10 @@ export class EmployeesComponent implements OnInit {
   readonly photoError = signal('');
   /** Photo choisie, envoyée après l'enregistrement de la fiche. */
   private photoFile: File | null = null;
+  /** Image d'origine (fichier choisi ou photo actuelle), pour réajuster le recadrage. */
+  private photoSource: Blob | null = null;
+  /** Image en cours de recadrage, retenue seulement si l'utilisateur valide. */
+  private pendingPhotoSource: Blob | null = null;
   /** Photo existante retirée dans le formulaire. */
   private photoRemoved = false;
   /** Photo affichée dans le dossier de l'employé. */
@@ -1954,6 +1964,7 @@ export class EmployeesComponent implements OnInit {
 
   private resetPhoto(employee?: EmployeeRecord): void {
     this.photoFile = null;
+    this.photoSource = null;
     this.photoRemoved = false;
     this.photoError.set('');
     this.setObjectUrl(this.photoPreview, '');
@@ -1961,6 +1972,7 @@ export class EmployeesComponent implements OnInit {
       this.api.photo(employee.id).subscribe({
         next: (blob) => {
           if (this.editingEmployeeId() === employee.id && !this.photoFile && !this.photoRemoved) {
+            this.photoSource = blob;
             this.setObjectUrl(this.photoPreview, URL.createObjectURL(blob));
           }
         },
@@ -1974,10 +1986,28 @@ export class EmployeesComponent implements OnInit {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
-      this.photoError.set('La photo doit être une image PNG, JPEG ou WebP de 2 Mo maximum.');
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > PHOTO_SOURCE_MAX_BYTES) {
+      this.photoError.set('La photo doit être une image PNG, JPEG ou WebP de 10 Mo maximum.');
       return;
     }
+    this.photoError.set('');
+    // La photo n'est retenue qu'une fois recadrée et validée.
+    this.pendingPhotoSource = file;
+    this.photoCropper?.open(file);
+  }
+
+  /** Recadre à nouveau, à partir de l'image d'origine. */
+  adjustPhoto(): void {
+    const source = this.photoSource ?? this.photoFile;
+    if (!source) return;
+    this.pendingPhotoSource = source;
+    this.photoCropper?.open(source);
+  }
+
+  /** Photo recadrée validée : elle sera envoyée à l'enregistrement de la fiche. */
+  onPhotoCropped(file: File): void {
+    this.photoSource = this.pendingPhotoSource ?? this.photoSource;
+    this.pendingPhotoSource = null;
     this.photoError.set('');
     this.photoFile = file;
     this.photoRemoved = false;
@@ -1986,6 +2016,7 @@ export class EmployeesComponent implements OnInit {
 
   removePhoto(): void {
     this.photoFile = null;
+    this.photoSource = null;
     this.photoRemoved = true;
     this.photoError.set('');
     this.setObjectUrl(this.photoPreview, '');
