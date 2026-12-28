@@ -90,9 +90,13 @@ const courseInclude = {
     select: {
       id: true,
       scope: true,
+      companyId: true,
+      branchId: true,
       departmentId: true,
       teamId: true,
       userId: true,
+      company: { select: { id: true, name: true } },
+      branch: { select: { id: true, name: true } },
       department: { select: { id: true, name: true } },
       team: { select: { id: true, name: true } },
       user: { select: personSelect },
@@ -146,6 +150,9 @@ type CourseRecord = Prisma.CourseGetPayload<{ include: typeof courseInclude }>;
 interface Viewer {
   user: AuthenticatedUser;
   manage: boolean;
+  /** Place de l'employé, déduite au besoin de son équipe ou de son département. */
+  companyId: string | null;
+  branchId: string | null;
   departmentId: string | null;
   teamId: string | null;
 }
@@ -605,7 +612,7 @@ export class TrainingService {
         orderBy: { email: 'asc' },
       }),
       this.prisma.department.findMany({
-        select: { id: true, name: true },
+        select: { id: true, name: true, branchId: true, companyId: true },
         orderBy: { name: 'asc' },
       }),
       this.prisma.team.findMany({
@@ -614,15 +621,43 @@ export class TrainingService {
       }),
       this.listCategories(),
     ]);
-    if (!user) return { users, departments, teams, categories };
+    const [companies, branches, people] = await Promise.all([
+      this.prisma.company.findMany({
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.branch.findMany({
+        select: { id: true, name: true, companyId: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.audiencePeople(users.map((item) => item.id)),
+    ]);
+    const units = {
+      companies,
+      branches,
+      departments: departments.map((item) => ({
+        ...item,
+        branchId: item.branchId ?? null,
+      })),
+      teams,
+    };
+    if (!user) return { users, ...units, people, categories };
     const visible = await visibleUnits(
       this.prisma,
       scopeForAny(user, [TRAINING_READ_ALL, TRAINING_MANAGE]),
     );
     return {
       users,
-      departments: keepVisible(departments, visible, 'departments'),
-      teams: keepVisible(teams, visible, 'teams'),
+      // Une entreprise n'est proposée que si le périmètre la couvre en entier.
+      companies: visible.all
+        ? units.companies
+        : units.companies.filter((item) =>
+            visible.covered.companies.has(item.id),
+          ),
+      branches: keepVisible(units.branches, visible, 'branches'),
+      departments: keepVisible(units.departments, visible, 'departments'),
+      teams: keepVisible(units.teams, visible, 'teams'),
+      people,
       categories,
     };
   }
@@ -1628,11 +1663,49 @@ export class TrainingService {
     });
   }
 
+  /**
+   * Personnes du ciblage hiérarchique (entreprise > branche > département > équipe > personne) : les comptes
+   * ayant une fiche employé, identifiés par leur compte (un cours vise des comptes).
+   */
+  private async audiencePeople(userIds: string[]) {
+    if (!userIds.length) return [];
+    const employees = await this.prisma.employee.findMany({
+      where: { userId: { in: userIds } },
+      select: {
+        userId: true,
+        employeeNumber: true,
+        firstName: true,
+        lastName: true,
+        companyId: true,
+        branchId: true,
+        departmentId: true,
+        teamId: true,
+        team: { select: { name: true } },
+        department: { select: { name: true } },
+      },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+    });
+    return employees
+      .filter((employee) => !!employee.userId)
+      .map((employee) => ({
+        id: employee.userId as string,
+        employeeNumber: employee.employeeNumber,
+        name: `${employee.firstName} ${employee.lastName}`.trim(),
+        group: employee.team?.name ?? employee.department?.name ?? null,
+        companyId: employee.companyId ?? null,
+        branchId: employee.branchId ?? null,
+        departmentId: employee.departmentId ?? null,
+        teamId: employee.teamId ?? null,
+      }));
+  }
+
   /** Comptes actifs visés par un cours : tout le personnel, ou son public ciblé. */
   private audienceUsersWhere(
     visibility: CourseVisibility,
     audiences: {
       scope: CourseAudienceScope;
+      companyId?: string | null;
+      branchId?: string | null;
       departmentId: string | null;
       teamId: string | null;
       userId: string | null;
@@ -1721,13 +1794,38 @@ export class TrainingService {
   private async viewer(user: AuthenticatedUser): Promise<Viewer> {
     const employee = await this.prisma.employee.findUnique({
       where: { userId: user.id },
-      select: { departmentId: true, teamId: true },
+      select: {
+        companyId: true,
+        branchId: true,
+        departmentId: true,
+        teamId: true,
+        branch: { select: { companyId: true } },
+        team: {
+          select: {
+            departmentId: true,
+            department: { select: { branchId: true, companyId: true } },
+          },
+        },
+        department: { select: { branchId: true, companyId: true } },
+      },
     });
     return {
       user,
       // Vue d'ensemble, catalogue complet et archives : lecture de tout (incluse dans la gestion).
       manage: this.canViewAll(user),
-      departmentId: employee?.departmentId ?? null,
+      companyId:
+        employee?.companyId ??
+        employee?.department?.companyId ??
+        employee?.team?.department?.companyId ??
+        employee?.branch?.companyId ??
+        null,
+      branchId:
+        employee?.branchId ??
+        employee?.department?.branchId ??
+        employee?.team?.department?.branchId ??
+        null,
+      departmentId:
+        employee?.departmentId ?? employee?.team?.departmentId ?? null,
       teamId: employee?.teamId ?? null,
     };
   }
@@ -1746,6 +1844,18 @@ export class TrainingService {
         departmentId: viewer.departmentId,
       });
     }
+    if (viewer.branchId) {
+      targets.push({
+        scope: CourseAudienceScope.BRANCH,
+        branchId: viewer.branchId,
+      });
+    }
+    if (viewer.companyId) {
+      targets.push({
+        scope: CourseAudienceScope.COMPANY,
+        companyId: viewer.companyId,
+      });
+    }
     return {
       isArchived: false,
       isPublished: true,
@@ -1762,6 +1872,8 @@ export class TrainingService {
   private audienceUserFilters(
     audiences: {
       scope: CourseAudienceScope;
+      companyId?: string | null;
+      branchId?: string | null;
       departmentId: string | null;
       teamId: string | null;
       userId: string | null;
@@ -1780,8 +1892,51 @@ export class TrainingService {
         audience.scope === CourseAudienceScope.DEPARTMENT &&
         audience.departmentId
       ) {
+        // Le département, y compris ses équipes (employés rangés seulement par équipe).
         filters.push({
-          employee: { is: { departmentId: audience.departmentId } },
+          employee: {
+            is: {
+              OR: [
+                { departmentId: audience.departmentId },
+                { team: { is: { departmentId: audience.departmentId } } },
+              ],
+            },
+          },
+        });
+      } else if (
+        audience.scope === CourseAudienceScope.BRANCH &&
+        audience.branchId
+      ) {
+        // La branche, y compris ses départements et leurs équipes.
+        const branchId = audience.branchId;
+        filters.push({
+          employee: {
+            is: {
+              OR: [
+                { branchId },
+                { department: { is: { branchId } } },
+                { team: { is: { department: { is: { branchId } } } } },
+              ],
+            },
+          },
+        });
+      } else if (
+        audience.scope === CourseAudienceScope.COMPANY &&
+        audience.companyId
+      ) {
+        // L'entreprise, y compris ses branches, départements et équipes.
+        const companyId = audience.companyId;
+        filters.push({
+          employee: {
+            is: {
+              OR: [
+                { companyId },
+                { branch: { is: { companyId } } },
+                { department: { is: { companyId } } },
+                { team: { is: { department: { is: { companyId } } } } },
+              ],
+            },
+          },
         });
       }
     }
@@ -1948,6 +2103,14 @@ export class TrainingService {
     }
     return dto.audiences.map((audience) => ({
       scope: audience.scope,
+      companyId:
+        audience.scope === CourseAudienceScope.COMPANY
+          ? audience.companyId
+          : null,
+      branchId:
+        audience.scope === CourseAudienceScope.BRANCH
+          ? audience.branchId
+          : null,
       departmentId:
         audience.scope === CourseAudienceScope.DEPARTMENT
           ? audience.departmentId
@@ -1981,42 +2144,54 @@ export class TrainingService {
 
   private async assertAudiences(audiences: CourseAudienceDto[]): Promise<void> {
     const ids = {
+      company: [] as string[],
+      branch: [] as string[],
       department: [] as string[],
       team: [] as string[],
       user: [] as string[],
     };
+    const kind = {
+      [CourseAudienceScope.COMPANY]: 'company',
+      [CourseAudienceScope.BRANCH]: 'branch',
+      [CourseAudienceScope.DEPARTMENT]: 'department',
+      [CourseAudienceScope.TEAM]: 'team',
+      [CourseAudienceScope.USER]: 'user',
+    } as const;
     for (const audience of audiences) {
-      const id =
-        audience.scope === CourseAudienceScope.DEPARTMENT
-          ? audience.departmentId
-          : audience.scope === CourseAudienceScope.TEAM
-            ? audience.teamId
-            : audience.userId;
+      const id = {
+        [CourseAudienceScope.COMPANY]: audience.companyId,
+        [CourseAudienceScope.BRANCH]: audience.branchId,
+        [CourseAudienceScope.DEPARTMENT]: audience.departmentId,
+        [CourseAudienceScope.TEAM]: audience.teamId,
+        [CourseAudienceScope.USER]: audience.userId,
+      }[audience.scope];
       if (!id) {
         throw new BadRequestException(
-          'Each audience needs its department, team or user',
+          'Each audience needs its company, branch, department, team or user',
         );
       }
-      ids[
-        audience.scope === CourseAudienceScope.DEPARTMENT
-          ? 'department'
-          : audience.scope === CourseAudienceScope.TEAM
-            ? 'team'
-            : 'user'
-      ].push(id);
+      ids[kind[audience.scope]].push(id);
     }
-    const [departments, teams, users] = await Promise.all([
+    const [companies, branches, departments, teams, users] = await Promise.all([
+      ids.company.length
+        ? this.prisma.company.count({ where: { id: { in: ids.company } } })
+        : 0,
+      ids.branch.length
+        ? this.prisma.branch.count({ where: { id: { in: ids.branch } } })
+        : 0,
       this.prisma.department.count({ where: { id: { in: ids.department } } }),
       this.prisma.team.count({ where: { id: { in: ids.team } } }),
       this.prisma.user.count({ where: { id: { in: ids.user } } }),
     ]);
     if (
+      companies !== new Set(ids.company).size ||
+      branches !== new Set(ids.branch).size ||
       departments !== new Set(ids.department).size ||
       teams !== new Set(ids.team).size ||
       users !== new Set(ids.user).size
     ) {
       throw new BadRequestException(
-        'An audience refers to an unknown department, team or user',
+        'An audience refers to an unknown company, branch, department, team or user',
       );
     }
   }

@@ -232,37 +232,8 @@
           <button type="button" role="radio" [attr.aria-checked]="form.visibility === 'TARGETED'" [class.active]="form.visibility === 'TARGETED'" (click)="form.visibility = 'TARGETED'">Public ciblé</button>
         </div>
         @if (form.visibility === 'TARGETED') {
-          <div class="rows">
-            @for (audience of form.audiences; track $index; let index = $index) {
-              <div class="row-line audience-row">
-                <label class="field">
-                  <span>Portée</span>
-                  <select [name]="'scope-' + index" [(ngModel)]="audience.scope" (ngModelChange)="audience.targetId = ''">
-                    @for (scope of scopes; track scope) {
-                      <option [value]="scope">{{ scopeLabels[scope] }}</option>
-                    }
-                  </select>
-                </label>
-                <label class="field">
-                  <span>Cible</span>
-                  <select [name]="'target-' + index" [(ngModel)]="audience.targetId">
-                    <option value="">Choisir…</option>
-                    @for (target of targetsFor(audience.scope); track target.id) {
-                      <option [value]="target.id">{{ target.label }}</option>
-                    }
-                  </select>
-                </label>
-                <button class="icon-button danger" type="button" (click)="removeAudience(index)" [attr.aria-label]="'Retirer la cible ' + (index + 1)" title="Retirer">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
-                </button>
-              </div>
-            } @empty {
-              <p class="muted">Aucune cible pour le moment.</p>
-            }
-            <button class="button button-secondary small add-line" type="button" (click)="addAudience()">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-              Ajouter une cible
-            </button>
+          <div class="audience-picker">
+            <app-audience-tree [lists]="treeLists()" [selected]="form.audienceIds" (selectedChange)="form.audienceIds = $event" />
           </div>
         }
       </section>
@@ -348,7 +319,7 @@
           <li><span>Inscription</span><strong>{{ form.selfEnrollment ? 'Libre' : 'Sur demande' }}</strong></li>
           <li><span>Demande d'accès</span><strong>{{ form.isMandatory ? 'Oui' : 'Non' }}</strong></li>
           <li><span>Obligatoire</span><strong>{{ form.attendanceRequired ? 'Oui' : 'Non' }}</strong></li>
-          <li><span>Public</span><strong>{{ form.visibility === 'PUBLIC' ? 'Tous' : form.audiences.length + ' cible(s)' }}</strong></li>
+          <li><span>Public</span><strong>{{ form.visibility === 'PUBLIC' ? 'Tous' : form.audienceIds.length + ' cible(s)' }}</strong></li>
           <li><span>Places</span><strong>{{ form.seats || 'Illimitées' }}</strong></li>
           @if (course(); as current) {
             <li><span>Inscrits</span><strong>{{ current.enrolledCount }}</strong></li>

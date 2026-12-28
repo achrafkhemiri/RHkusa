@@ -21,14 +21,17 @@ export type CalendarAudience = 'ALL' | 'GROUPS' | 'BRANCH' | 'DEPARTMENT' | 'TEA
 
 /** Organisation pour choisir le public : chaque niveau connaît son parent. */
 export interface EventAudiences {
-  branches: { id: string; name: string }[];
-  departments: { id: string; name: string; branchId: string | null }[];
+  /** Niveau le plus haut : absent ou vide, l'arbre commence aux branches. */
+  companies?: { id: string; name: string }[];
+  branches: { id: string; name: string; companyId?: string | null }[];
+  departments: { id: string; name: string; branchId: string | null; companyId?: string | null }[];
   teams: { id: string; name: string; departmentId: string }[];
   employees: {
     id: string;
     employeeNumber: string;
     name: string;
     group: string | null;
+    companyId?: string | null;
     branchId: string | null;
     departmentId: string | null;
     teamId: string | null;

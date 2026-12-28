@@ -357,39 +357,41 @@ model Employee {
 }
 
 model Company {
-  id             String       @id @default(uuid()) @map("_id")
-  name           String
+  id              String           @id @default(uuid()) @map("_id")
+  name            String
   // Matricule fiscal (ex. 1234567A/A/M/000), unique quand il est renseigné (vérifié par le service)
-  taxId          String?
-  address        String?
-  phone          String?
+  taxId           String?
+  address         String?
+  phone           String?
   // Logo stocké dans storage/company-logos
-  logoStorageKey String?
-  logoMimeType   String?
-  logoUpdatedAt  DateTime?
-  branches       Branch[]
-  departments    Department[]
-  employees      Employee[]
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-  projects       Project[]
+  logoStorageKey  String?
+  logoMimeType    String?
+  logoUpdatedAt   DateTime?
+  branches        Branch[]
+  departments     Department[]
+  employees       Employee[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  projects        Project[]
+  courseAudiences CourseAudience[]
 }
 
 /// Facultative : un département peut dépendre directement de l'entreprise.
 model Branch {
-  id                 String       @id @default(uuid()) @map("_id")
+  id                 String           @id @default(uuid()) @map("_id")
   name               String
   address            String?
   companyId          String
   // Directeur de la branche (employé rattaché à la branche)
   directorEmployeeId String?
-  director           Employee?    @relation("BranchDirector", fields: [directorEmployeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  company            Company      @relation(fields: [companyId], references: [id])
+  director           Employee?        @relation("BranchDirector", fields: [directorEmployeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  company            Company          @relation(fields: [companyId], references: [id])
   departments        Department[]
-  employees          Employee[]   @relation("EmployeeBranch")
+  employees          Employee[]       @relation("EmployeeBranch")
   projects           Project[]
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
+  courseAudiences    CourseAudience[]
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
 
   @@index([companyId])
 }
@@ -1074,6 +1076,8 @@ enum CourseVisibility {
 }
 
 enum CourseAudienceScope {
+  COMPANY
+  BRANCH
   DEPARTMENT
   TEAM
   USER
@@ -1175,10 +1179,14 @@ model CourseAudience {
   id           String              @id @default(uuid()) @map("_id")
   courseId     String
   scope        CourseAudienceScope
+  companyId    String?
+  branchId     String?
   departmentId String?
   teamId       String?
   userId       String?
   course       Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  company      Company?            @relation(fields: [companyId], references: [id])
+  branch       Branch?             @relation(fields: [branchId], references: [id])
   department   Department?         @relation(fields: [departmentId], references: [id])
   team         Team?               @relation(fields: [teamId], references: [id])
   user         User?               @relation(fields: [userId], references: [id])

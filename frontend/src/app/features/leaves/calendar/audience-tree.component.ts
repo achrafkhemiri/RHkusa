@@ -20,7 +20,8 @@ interface TreeRow {
 }
 
 /**
- * Choix hiérarchique du public d'un événement : branches > départements > équipes > personnes.
+ * Choix hiérarchique du public d'un événement : entreprises > branches > départements > équipes >
+ * personnes.
  * On coche à n'importe quel niveau (tout ce qui est dessous est inclus) et on peut mêler des
  * éléments de groupes différents.
  */
@@ -44,7 +45,14 @@ export class AudienceTreeComponent {
   });
   private readonly ancestors = computed(() => ancestorsOf(this.roots()));
   private readonly byId = computed(() => new Map(flatten(this.roots()).map((node) => [node.id, node])));
-  readonly hasBranches = computed(() => (this.lists()?.branches.length ?? 0) > 0);
+  /** Niveaux proposés au-dessus des départements, pour l'aide : « entreprise, branche, ». */
+  readonly upperLevels = computed(() => {
+    const lists = this.lists();
+    return [
+      lists?.companies?.length ? 'entreprise, ' : '',
+      lists?.branches.length ? 'branche, ' : '',
+    ].join('');
+  });
 
   /** Lignes visibles : nœuds dépliés, ou chemins vers les résultats de la recherche. */
   readonly rows = computed<TreeRow[]>(() => {
@@ -107,7 +115,7 @@ export class AudienceTreeComponent {
 
   stateTitle(row: TreeRow): string {
     if (row.state === 'covered') return 'Déjà inclus par le niveau au-dessus';
-    if (row.node.kind === 'GROUP') return 'Dépliez pour choisir des personnes';
+    if (row.node.kind === 'GROUP') return `${row.node.caption ?? ''} — cochez pour choisir chacune de ces personnes`;
     return '';
   }
 }

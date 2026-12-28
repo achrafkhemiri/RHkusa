@@ -141,7 +141,14 @@ export class TrainingCoursesComponent implements OnInit {
       return 'Tous les employés';
     }
     return course.audiences
-      .map((audience) => audience.department?.name ?? audience.team?.name ?? personName(audience.user))
+      .map(
+        (audience) =>
+          audience.company?.name ??
+          audience.branch?.name ??
+          audience.department?.name ??
+          audience.team?.name ??
+          personName(audience.user),
+      )
       .join(', ');
   }
 

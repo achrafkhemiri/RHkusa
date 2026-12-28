@@ -172,6 +172,11 @@
   min-width: 0;
 }
 
+// Ciblage : arbre branches > départements > équipes > personnes (comme les événements).
+.audience-picker {
+  margin-top: 0.9rem;
+}
+
 // Tarification (Gratuit / Payant), date + heure, durée en heures et minutes.
 .pricing {
   align-items: center;

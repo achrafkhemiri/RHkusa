@@ -87,6 +87,7 @@ function parseDay(value: string): Date {
 /** Ce qui situe un employé dans l'organisation (pour savoir quels événements le concernent). */
 interface Viewer {
   id: string;
+  companyId?: string | null;
   branchId: string | null;
   departmentId: string | null;
   teamId: string | null;
@@ -100,16 +101,22 @@ function audienceOf(event: {
 }
 
 /**
- * L'événement concerne-t-il cet employé ? Le public ciblé mélange branches, départements,
- * équipes et personnes (identifiants uniques) : l'employé est concerné si lui-même, son équipe,
- * son département ou sa branche fait partie de la sélection.
+ * L'événement concerne-t-il cet employé ? Le public ciblé mélange entreprises, branches,
+ * départements, équipes et personnes (identifiants uniques) : l'employé est concerné si lui-même,
+ * son équipe, son département, sa branche ou son entreprise fait partie de la sélection.
  */
 export function eventConcerns(
   event: { audience: CalendarAudience | null; targetIds: string[] },
   viewer: Viewer,
 ): boolean {
   if (audienceOf(event) === CalendarAudience.ALL) return true;
-  const keys = [viewer.id, viewer.teamId, viewer.departmentId, viewer.branchId];
+  const keys = [
+    viewer.id,
+    viewer.teamId,
+    viewer.departmentId,
+    viewer.branchId,
+    viewer.companyId,
+  ];
   const targets = event.targetIds ?? [];
   return keys.some((key) => !!key && targets.includes(key));
 }
@@ -206,9 +213,17 @@ export class LeavePlanningService {
     const department = departmentId
       ? await this.prisma.department.findUnique({
           where: { id: departmentId },
-          select: { branchId: true },
+          select: { branchId: true, companyId: true },
         })
       : null;
+    const branchId = employee.branchId ?? department?.branchId ?? null;
+    const branch =
+      !employee.companyId && !department && branchId
+        ? await this.prisma.branch.findUnique({
+            where: { id: branchId },
+            select: { companyId: true },
+          })
+        : null;
     return this.month(
       range,
       { employeeId: employee.id },
@@ -218,7 +233,12 @@ export class LeavePlanningService {
         id: employee.id,
         teamId: employee.teamId,
         departmentId,
-        branchId: employee.branchId ?? department?.branchId ?? null,
+        branchId,
+        companyId:
+          employee.companyId ??
+          department?.companyId ??
+          branch?.companyId ??
+          null,
       },
     );
   }
@@ -413,6 +433,7 @@ export class LeavePlanningService {
       }),
     ]);
     const reachable = new Set([
+      ...visible.covered.companies,
       ...visible.covered.branches,
       ...visible.covered.departments,
       ...visible.covered.teams,
@@ -423,7 +444,7 @@ export class LeavePlanningService {
       (event.targetIds ?? []).some((id) => reachable.has(id));
   }
 
-  /** Organisation pour choisir le public : branches > départements > équipes > employés. */
+  /** Organisation pour choisir le public : entreprises > branches > départements > équipes > employés. */
   /** Public possible d'un événement : les unités et employés de son périmètre. */
   async audiences(user?: AuthenticatedUser) {
     const scope = user ? scopeFor(user, 'leave.event.manage') : null;
@@ -431,14 +452,18 @@ export class LeavePlanningService {
     const employeeScope = scope
       ? employeeScopeWhere(scope, user?.id)
       : undefined;
-    const [allBranches, allDepartments, allTeams, employees] =
+    const [allCompanies, allBranches, allDepartments, allTeams, employees] =
       await Promise.all([
-        this.prisma.branch.findMany({
+        this.prisma.company.findMany({
           select: { id: true, name: true },
           orderBy: { name: 'asc' },
         }),
+        this.prisma.branch.findMany({
+          select: { id: true, name: true, companyId: true },
+          orderBy: { name: 'asc' },
+        }),
         this.prisma.department.findMany({
-          select: { id: true, name: true, branchId: true },
+          select: { id: true, name: true, branchId: true, companyId: true },
           orderBy: { name: 'asc' },
         }),
         this.prisma.team.findMany({
@@ -455,6 +480,7 @@ export class LeavePlanningService {
             employeeNumber: true,
             firstName: true,
             lastName: true,
+            companyId: true,
             branchId: true,
             departmentId: true,
             teamId: true,
@@ -465,6 +491,12 @@ export class LeavePlanningService {
         }),
       ]);
     // Seulement les unités couvertes : un événement ne cible pas une unité hors périmètre.
+    // Une entreprise n'est proposée que si elle est couverte en entier.
+    const companies = visible
+      ? allCompanies.filter(
+          (item) => visible.all || visible.covered.companies.has(item.id),
+        )
+      : allCompanies;
     const branches = visible
       ? allBranches.filter(
           (item) => visible.all || visible.covered.branches.has(item.id),
@@ -483,6 +515,7 @@ export class LeavePlanningService {
         )
       : allTeams;
     return {
+      companies,
       branches,
       departments: departments.map((item) => ({
         ...item,
@@ -494,6 +527,7 @@ export class LeavePlanningService {
         employeeNumber: employee.employeeNumber,
         name: fullName(employee),
         group: employee.team?.name ?? employee.department?.name ?? null,
+        companyId: employee.companyId ?? null,
         branchId: employee.branchId ?? null,
         departmentId: employee.departmentId ?? null,
         teamId: employee.teamId ?? null,
@@ -846,10 +880,11 @@ export class LeavePlanningService {
     };
   }
 
-  /** Tous les éléments choisis existent-ils (branches, départements, équipes, employés) ? */
+  /** Tous les éléments choisis existent-ils (entreprises, branches, départements, équipes, employés) ? */
   private async countTargets(ids: string[]): Promise<number> {
     const where = { id: { in: ids } };
     const counts = await Promise.all([
+      this.prisma.company.count({ where }),
       this.prisma.branch.count({ where }),
       this.prisma.department.count({ where }),
       this.prisma.team.count({ where }),
@@ -858,7 +893,7 @@ export class LeavePlanningService {
     return counts.reduce((sum, count) => sum + count, 0);
   }
 
-  /** Public lisible : « Branche : Tunis · Département : Ventes · Équipe web · Personnes : … ». */
+  /** Public lisible : « Entreprise : … · Branche : Tunis · Département : Ventes · Équipe web · Personnes : … ». */
   private async withAudienceLabels(events: CalendarEvent[]) {
     const ids = [
       ...new Set(
@@ -868,8 +903,12 @@ export class LeavePlanningService {
       ),
     ];
     const where = { id: { in: ids } };
-    const [branches, departments, teams, employees] = ids.length
+    const [companies, branches, departments, teams, employees] = ids.length
       ? await Promise.all([
+          this.prisma.company.findMany({
+            where,
+            select: { id: true, name: true },
+          }),
           this.prisma.branch.findMany({
             where,
             select: { id: true, name: true },
@@ -887,8 +926,9 @@ export class LeavePlanningService {
             select: { id: true, firstName: true, lastName: true },
           }),
         ])
-      : [[], [], [], []];
+      : [[], [], [], [], []];
     const kinds: [string, Map<string, string>][] = [
+      ['Entreprise', new Map(companies.map((item) => [item.id, item.name]))],
       ['Branche', new Map(branches.map((item) => [item.id, item.name]))],
       ['Département', new Map(departments.map((item) => [item.id, item.name]))],
       ['Équipe', new Map(teams.map((item) => [item.id, item.name]))],
@@ -924,7 +964,7 @@ export class LeavePlanningService {
 
   /**
    * Notifie les comptes actifs des employés concernés (sauf l'auteur) : ceux choisis, et ceux
-   * des branches, départements et équipes choisis (avec leurs sous-niveaux).
+   * des entreprises, branches, départements et équipes choisis (avec leurs sous-niveaux).
    */
   private async notifyAudience(
     event: CalendarEvent & { audience: CalendarAudience },
@@ -936,7 +976,14 @@ export class LeavePlanningService {
     let scope: Prisma.EmployeeWhereInput = {};
     if (event.audience !== CalendarAudience.ALL) {
       const departments = await this.prisma.department.findMany({
-        where: { OR: [{ id: { in: targets } }, { branchId: { in: targets } }] },
+        where: {
+          OR: [
+            { id: { in: targets } },
+            { branchId: { in: targets } },
+            { companyId: { in: targets } },
+            { branch: { is: { companyId: { in: targets } } } },
+          ],
+        },
         select: { id: true },
       });
       const departmentIds = departments.map((item) => item.id);
@@ -952,7 +999,9 @@ export class LeavePlanningService {
       scope = {
         OR: [
           { id: { in: targets } },
+          { companyId: { in: targets } },
           { branchId: { in: targets } },
+          { branch: { is: { companyId: { in: targets } } } },
           { departmentId: { in: departmentIds } },
           { teamId: { in: teams.map((item) => item.id) } },
         ],

@@ -1,6 +1,6 @@
 <div class="tree-box">
   <p class="tree-help">
-    Cochez à n’importe quel niveau{{ hasBranches() ? ' : branche,' : ' :' }} département, équipe ou personne — tout ce qui est
+    Cochez à n’importe quel niveau : {{ upperLevels() }}département, équipe ou personne — tout ce qui est
     dessous est inclus. Dépliez (›) pour aller plus loin, et mêlez des éléments de groupes différents.
   </p>
 
@@ -15,7 +15,7 @@
   }
 
   <div class="tree-tools">
-    <input type="search" [value]="search()" (input)="search.set($any($event.target).value)" placeholder="Rechercher une branche, un département, une équipe, une personne…" aria-label="Rechercher dans l’organisation" />
+    <input type="search" [value]="search()" (input)="search.set($any($event.target).value)" placeholder="Rechercher une entreprise, une équipe, une personne…" aria-label="Rechercher dans l’organisation" />
     <button type="button" class="link-button" (click)="expandAll()">Tout déplier</button>
     <button type="button" class="link-button" (click)="collapseAll()">Replier</button>
   </div>
@@ -41,15 +41,13 @@
           <span class="caret-space" aria-hidden="true"></span>
         }
         <label class="row-label">
-          @if (row.node.kind !== 'GROUP') {
-            <input
-              type="checkbox"
-              [checked]="row.state === 'checked' || row.state === 'covered'"
-              [indeterminate]="row.state === 'partial'"
-              [disabled]="row.state === 'covered'"
-              (change)="toggle(row.node)"
-            />
-          }
+          <input
+            type="checkbox"
+            [checked]="row.state === 'checked' || row.state === 'covered'"
+            [indeterminate]="row.state === 'partial'"
+            [disabled]="row.state === 'covered'"
+            (change)="toggle(row.node)"
+          />
           <span class="kind-pill">{{ kindLabels[row.node.kind] }}</span>
           <span class="row-name">{{ row.node.name }}</span>
           @if (row.node.detail) { <small class="row-detail">{{ row.node.detail }}</small> }

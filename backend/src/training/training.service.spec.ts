@@ -85,8 +85,10 @@ describe('TrainingService', () => {
       deleteMany: jest.fn(),
     },
     employee: { findUnique: jest.fn(), findMany: jest.fn() },
-    team: { findMany: jest.fn() },
-    department: { findMany: jest.fn() },
+    team: { findMany: jest.fn(), count: jest.fn() },
+    department: { findMany: jest.fn(), count: jest.fn() },
+    branch: { count: jest.fn() },
+    company: { count: jest.fn() },
     course: {
       create: jest.fn(),
       findMany: jest.fn(),
@@ -157,6 +159,150 @@ describe('TrainingService', () => {
         },
       },
     });
+  });
+
+  it('shows a course aimed at the branch of the employee, found through their team', async () => {
+    prismaMock.employee.findUnique.mockResolvedValue({
+      branchId: null,
+      departmentId: null,
+      teamId: 'team-id',
+      department: null,
+      team: { departmentId: 'dept-id', department: { branchId: 'branch-id' } },
+    });
+    prismaMock.course.findMany.mockResolvedValue([]);
+
+    await service.listCourses(employee);
+
+    const [query] = prismaMock.course.findMany.mock.calls[0] as [
+      { where: { OR: unknown[] } },
+    ];
+    expect(query.where.OR).toContainEqual({
+      visibility: CourseVisibility.TARGETED,
+      audiences: {
+        some: {
+          OR: [
+            { scope: 'USER', userId: employee.id },
+            { scope: 'TEAM', teamId: 'team-id' },
+            { scope: 'DEPARTMENT', departmentId: 'dept-id' },
+            { scope: 'BRANCH', branchId: 'branch-id' },
+          ],
+        },
+      },
+    });
+  });
+
+  it('saves a branch audience and refuses an unknown branch', async () => {
+    prismaMock.course.findMany.mockResolvedValue([]);
+    prismaMock.course.create.mockResolvedValue({
+      id: 'course-id',
+      audiences: [],
+      budgetMillimes: null,
+      seats: null,
+    });
+    prismaMock.department.count.mockResolvedValue(0);
+    prismaMock.team.count.mockResolvedValue(0);
+    prismaMock.user.count.mockResolvedValue(1);
+    const dto = courseDto({
+      courseType: CourseType.ONSITE,
+      visibility: CourseVisibility.TARGETED,
+      audiences: [
+        { scope: 'BRANCH', branchId: 'branch-id' },
+        { scope: 'USER', userId: 'user-id' },
+      ] as CourseDto['audiences'],
+    });
+
+    prismaMock.branch.count.mockResolvedValue(0);
+    await expect(service.createCourse(dto, hr)).rejects.toThrow(
+      'unknown company, branch, department, team or user',
+    );
+
+    prismaMock.branch.count.mockResolvedValue(1);
+    await service.createCourse(dto, hr);
+    const [{ data }] = prismaMock.course.create.mock.calls[0] as [
+      { data: { audiences: { create: unknown[] } } },
+    ];
+    expect(data.audiences.create).toEqual([
+      {
+        scope: 'BRANCH',
+        companyId: null,
+        branchId: 'branch-id',
+        departmentId: null,
+        teamId: null,
+        userId: null,
+      },
+      {
+        scope: 'USER',
+        companyId: null,
+        branchId: null,
+        departmentId: null,
+        teamId: null,
+        userId: 'user-id',
+      },
+    ]);
+  });
+
+  it('shows a course aimed at the company of the employee, found through their department', async () => {
+    prismaMock.employee.findUnique.mockResolvedValue({
+      companyId: null,
+      branchId: null,
+      departmentId: 'dept-id',
+      teamId: null,
+      branch: null,
+      team: null,
+      department: { branchId: null, companyId: 'company-id' },
+    });
+    prismaMock.course.findMany.mockResolvedValue([]);
+
+    await service.listCourses(employee);
+
+    const [query] = prismaMock.course.findMany.mock.calls[0] as [
+      { where: { OR: { audiences?: { some: { OR: unknown[] } } }[] } },
+    ];
+    expect(query.where.OR[1].audiences?.some.OR).toContainEqual({
+      scope: 'COMPANY',
+      companyId: 'company-id',
+    });
+  });
+
+  it('saves a company audience and refuses an unknown company', async () => {
+    prismaMock.course.findMany.mockResolvedValue([]);
+    prismaMock.course.create.mockResolvedValue({
+      id: 'course-id',
+      audiences: [],
+      budgetMillimes: null,
+      seats: null,
+    });
+    const dto = courseDto({
+      courseType: CourseType.ONSITE,
+      visibility: CourseVisibility.TARGETED,
+      audiences: [
+        { scope: 'COMPANY', companyId: 'company-id' },
+      ] as CourseDto['audiences'],
+    });
+
+    prismaMock.department.count.mockResolvedValue(0);
+    prismaMock.team.count.mockResolvedValue(0);
+    prismaMock.user.count.mockResolvedValue(0);
+    prismaMock.company.count.mockResolvedValue(0);
+    await expect(service.createCourse(dto, hr)).rejects.toThrow(
+      'unknown company',
+    );
+
+    prismaMock.company.count.mockResolvedValue(1);
+    await service.createCourse(dto, hr);
+    const [{ data }] = prismaMock.course.create.mock.calls[0] as [
+      { data: { audiences: { create: unknown[] } } },
+    ];
+    expect(data.audiences.create).toEqual([
+      {
+        scope: 'COMPANY',
+        companyId: 'company-id',
+        branchId: null,
+        departmentId: null,
+        teamId: null,
+        userId: null,
+      },
+    ]);
   });
 
   it('keeps archived courses for training managers', async () => {
@@ -292,6 +438,68 @@ describe('TrainingService', () => {
       expect(notices.map((item) => item.userId)).toEqual(['u1', 'u2']);
       expect(notices[0].type).toBe('TRAINING_REQUIRED');
       expect(notices[0].message).toContain('le 12/01/2027 à 09:30');
+    });
+
+    it('puts a course aimed at a company on the calendar of all its employees', async () => {
+      prismaMock.department.count.mockResolvedValue(0);
+      prismaMock.team.count.mockResolvedValue(0);
+      prismaMock.user.count.mockResolvedValue(0);
+      prismaMock.company.count.mockResolvedValue(1);
+      prismaMock.course.create.mockResolvedValue({
+        ...created,
+        visibility: CourseVisibility.TARGETED,
+        audiences: [
+          {
+            scope: 'COMPANY',
+            companyId: 'company-id',
+            branchId: null,
+            departmentId: null,
+            teamId: null,
+            userId: null,
+          },
+        ],
+      });
+      await service.createCourse(
+        courseDto({
+          courseType: CourseType.ONSITE,
+          visibility: CourseVisibility.TARGETED,
+          audiences: [
+            { scope: 'COMPANY', companyId: 'company-id' },
+          ] as CourseDto['audiences'],
+          scheduledDate: '2027-01-12',
+          attendanceRequired: true,
+        }),
+        hr,
+      );
+      expect(prismaMock.calendarEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          audience: 'GROUPS',
+          targetIds: ['company-id'],
+        }) as unknown,
+      });
+      const calls = prismaMock.user.findMany.mock.calls as [
+        { where: { OR?: unknown[] } },
+      ][];
+      expect(calls.some(([args]) => !!args.where.OR)).toBe(true);
+      const [audienceQuery] = calls.find(([args]) => !!args.where.OR) ?? [];
+      expect(audienceQuery?.where.OR).toEqual([
+        {
+          employee: {
+            is: {
+              OR: [
+                { companyId: 'company-id' },
+                { branch: { is: { companyId: 'company-id' } } },
+                { department: { is: { companyId: 'company-id' } } },
+                {
+                  team: {
+                    is: { department: { is: { companyId: 'company-id' } } },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      ]);
     });
 
     it('removes the event once the course is no longer required', async () => {

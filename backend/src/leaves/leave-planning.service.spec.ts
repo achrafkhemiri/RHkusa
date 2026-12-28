@@ -36,7 +36,7 @@ describe('LeavePlanningService', () => {
     leaveRequest: { findUnique: jest.fn(), findMany: jest.fn() },
     employee: { findUnique: jest.fn(), findMany: jest.fn(), count: jest.fn() },
     team: { findMany: jest.fn(), count: jest.fn() },
-    branch: { findMany: jest.fn(), count: jest.fn() },
+    branch: { findMany: jest.fn(), findUnique: jest.fn(), count: jest.fn() },
     department: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
@@ -53,7 +53,7 @@ describe('LeavePlanningService', () => {
     project: { findMany: jest.fn() },
     publicHoliday: { findMany: jest.fn() },
     workSchedule: { findMany: jest.fn() },
-    company: { findMany: jest.fn() },
+    company: { findMany: jest.fn(), count: jest.fn() },
   };
   const workflowsMock = {
     stepsOf: (request: { approvalSteps?: ApprovalStepState[] | null }) =>
@@ -68,6 +68,8 @@ describe('LeavePlanningService', () => {
     prismaMock.publicHoliday.findMany.mockResolvedValue([]);
     prismaMock.workSchedule.findMany.mockResolvedValue([]);
     prismaMock.company.findMany.mockResolvedValue([]);
+    prismaMock.company.count.mockResolvedValue(0);
+    prismaMock.branch.findUnique.mockResolvedValue(null);
     for (const model of [
       prismaMock.branch,
       prismaMock.department,
@@ -266,6 +268,7 @@ describe('LeavePlanningService', () => {
   it('decides which employees an event concerns', () => {
     const viewer = {
       id: 'e1',
+      companyId: 'c1',
       branchId: 'b1',
       departmentId: 'd1',
       teamId: 't1',
@@ -286,6 +289,71 @@ describe('LeavePlanningService', () => {
     expect(
       eventConcerns(event(CalendarAudience.EMPLOYEES, ['e1']), viewer),
     ).toBe(true);
+    expect(eventConcerns(event(CalendarAudience.GROUPS, ['c1']), viewer)).toBe(
+      true,
+    );
+    expect(eventConcerns(event(CalendarAudience.GROUPS, ['c2']), viewer)).toBe(
+      false,
+    );
+  });
+
+  it('shows an event aimed at the company of the employee, found through their branch', async () => {
+    prismaMock.employee.findUnique.mockResolvedValue({
+      id: 'e1',
+      companyId: null,
+      teamId: null,
+      departmentId: null,
+      branchId: 'b1',
+    });
+    prismaMock.branch.findUnique.mockResolvedValue({ companyId: 'c1' });
+    prismaMock.company.findMany.mockResolvedValue([
+      { id: 'c1', name: 'Société fictive' },
+    ]);
+    prismaMock.calendarEvent.findMany.mockResolvedValue([
+      { ...event(CalendarAudience.GROUPS, ['c1']), id: 'company' },
+      { ...event(CalendarAudience.GROUPS, ['c2']), id: 'other' },
+    ]);
+
+    const result = await service.planning(employee, 2027, 1);
+
+    expect(result.events.map((item) => item.id)).toEqual(['company']);
+    expect(result.events[0].audienceLabel).toBe('Entreprise : Société fictive');
+  });
+
+  it('notifie les employés de toute une entreprise choisie', async () => {
+    prismaMock.company.count.mockResolvedValue(1);
+    prismaMock.department.findMany.mockResolvedValue([{ id: 'd1' }]);
+    prismaMock.team.findMany.mockResolvedValue([{ id: 't1' }]);
+    prismaMock.calendarEvent.create.mockImplementation(({ data }) =>
+      Promise.resolve({ ...event(null), ...data, id: 'new' }),
+    );
+    prismaMock.employee.findMany.mockResolvedValue([{ userId: 'u1' }]);
+
+    await service.createEvent(
+      {
+        title: 'Séminaire',
+        type: CalendarEventType.EVENT,
+        startDate: '2027-01-14',
+        endDate: '2027-01-14',
+        audience: CalendarAudience.GROUPS,
+        targetIds: ['c1'],
+      },
+      hr,
+    );
+
+    const [departmentArgs] = prismaMock.department.findMany.mock.calls.at(
+      -1,
+    ) as [{ where: { OR: unknown[] } }];
+    expect(departmentArgs.where.OR).toContainEqual({
+      companyId: { in: ['c1'] },
+    });
+    const findArgs = (
+      prismaMock.employee.findMany.mock.calls as unknown[][]
+    ).at(-1)?.[0] as { where: { OR?: unknown[] } };
+    expect(findArgs.where.OR).toContainEqual({ companyId: { in: ['c1'] } });
+    expect(findArgs.where.OR).toContainEqual({
+      branch: { is: { companyId: { in: ['c1'] } } },
+    });
   });
 
   it('shows an employee only the events meant for them', async () => {
@@ -547,7 +615,9 @@ describe('LeavePlanningService', () => {
     ).at(-1)?.[0] as { where: { OR?: unknown[] } };
     expect(findArgs.where.OR).toEqual([
       { id: { in: ['b1'] } },
+      { companyId: { in: ['b1'] } },
       { branchId: { in: ['b1'] } },
+      { branch: { is: { companyId: { in: ['b1'] } } } },
       { departmentId: { in: ['d1'] } },
       { teamId: { in: ['t1'] } },
     ]);

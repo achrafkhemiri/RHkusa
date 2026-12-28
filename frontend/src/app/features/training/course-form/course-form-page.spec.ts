@@ -1,10 +1,76 @@
-import { courseDetails, modernType, supportVideo } from './course-form-page.component';
+import {
+  audienceLists,
+  audienceRowsFor,
+  courseDetails,
+  modernType,
+  supportVideo,
+} from './course-form-page.component';
+import { TrainingOptions } from '../../../core/training/training-api.service';
 import {
   courseTypesOf,
   durationText,
   hasVideo,
   slotText,
 } from '../../../core/training/training-api.service';
+
+describe('formulaire de cours : ciblage hiérarchique', () => {
+  const options: TrainingOptions = {
+    users: [],
+    companies: [{ id: 'c1', name: 'Société fictive' }],
+    branches: [{ id: 'b1', name: 'Agence fictive', companyId: 'c1' }],
+    departments: [{ id: 'd1', name: 'Développement', branchId: 'b1' }],
+    teams: [{ id: 't1', name: 'Front-End', departmentId: 'd1' }],
+    people: [
+      {
+        id: 'u1',
+        employeeNumber: 'EMP-1',
+        name: 'Demo Employe',
+        group: 'Front-End',
+        branchId: null,
+        departmentId: null,
+        teamId: 't1',
+      },
+    ],
+    categories: [],
+  };
+
+  it('donne à l’arbre les mêmes listes que pour les événements du calendrier', () => {
+    const lists = audienceLists(options);
+    expect(lists.companies).toEqual(options.companies!);
+    expect(lists.branches).toEqual(options.branches!);
+    expect(lists.departments[0].branchId).toBe('b1');
+    expect(lists.employees).toEqual(options.people!);
+  });
+
+  it('transforme les éléments cochés en public du cours, en gardant les cibles hors de l’arbre', () => {
+    const rows = audienceRowsFor(
+      ['c1', 'b1', 't1', 'u1', 'u1', 'hors-arbre', 'inconnu'],
+      options,
+      new Map([['hors-arbre', 'DEPARTMENT']]),
+    );
+    const none = {
+      companyId: null,
+      branchId: null,
+      departmentId: null,
+      teamId: null,
+      userId: null,
+    };
+    expect(rows).toEqual([
+      { ...none, scope: 'COMPANY', companyId: 'c1' },
+      { ...none, scope: 'BRANCH', branchId: 'b1' },
+      { ...none, scope: 'TEAM', teamId: 't1' },
+      { ...none, scope: 'USER', userId: 'u1' },
+      {
+        scope: 'DEPARTMENT',
+        companyId: null,
+        branchId: null,
+        departmentId: 'hors-arbre',
+        teamId: null,
+        userId: null,
+      },
+    ]);
+  });
+});
 
 describe('formulaire de cours : types et détails', () => {
   it('demande les champs pratiques selon le type', () => {

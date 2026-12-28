@@ -58,6 +58,14 @@ export class CourseAudienceDto {
 
   @IsOptional()
   @IsUUID('4')
+  companyId?: string;
+
+  @IsOptional()
+  @IsUUID('4')
+  branchId?: string;
+
+  @IsOptional()
+  @IsUUID('4')
   departmentId?: string;
 
   @IsOptional()

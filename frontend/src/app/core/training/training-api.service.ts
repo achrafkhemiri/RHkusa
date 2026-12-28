@@ -6,7 +6,7 @@ import { API_URL } from '../api';
 /** ONSITE, ONLINE, EXTERNAL : types proposés ; INTERNAL, YOUTUBE, PLAYLIST : anciens cours. */
 export type CourseType = 'ONSITE' | 'ONLINE' | 'EXTERNAL' | 'INTERNAL' | 'YOUTUBE' | 'PLAYLIST';
 export type CourseVisibility = 'PUBLIC' | 'TARGETED';
-export type CourseAudienceScope = 'DEPARTMENT' | 'TEAM' | 'USER';
+export type CourseAudienceScope = 'COMPANY' | 'BRANCH' | 'DEPARTMENT' | 'TEAM' | 'USER';
 export type EnrollmentStatus = 'ENROLLED' | 'COMPLETED' | 'CANCELLED';
 export type EnrollmentSource = 'MANUAL' | 'MANDATORY' | 'REQUEST_APPROVED' | 'SELF';
 export type CourseRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
@@ -113,9 +113,13 @@ export interface CourseCategory {
 export interface CourseAudience {
   id?: string;
   scope: CourseAudienceScope;
+  companyId?: string | null;
+  branchId?: string | null;
   departmentId?: string | null;
   teamId?: string | null;
   userId?: string | null;
+  company?: { id: string; name: string } | null;
+  branch?: { id: string; name: string } | null;
   department?: { id: string; name: string } | null;
   team?: { id: string; name: string } | null;
   user?: Person | null;
@@ -202,7 +206,7 @@ export type CoursePayload = Omit<
 > & {
   scheduledDate?: string | null;
   categoryId?: string | null;
-  audiences: Pick<CourseAudience, 'scope' | 'departmentId' | 'teamId' | 'userId'>[];
+  audiences: Pick<CourseAudience, 'scope' | 'companyId' | 'branchId' | 'departmentId' | 'teamId' | 'userId'>[];
 };
 
 export interface Enrollment {
@@ -408,8 +412,21 @@ export interface TeamTraining {
 
 export interface TrainingOptions {
   users: Person[];
-  departments: { id: string; name: string }[];
+  /** Ciblage hiérarchique : entreprises > branches > départements > équipes > personnes (id = compte). */
+  companies?: { id: string; name: string }[];
+  branches?: { id: string; name: string; companyId?: string | null }[];
+  departments: { id: string; name: string; branchId?: string | null; companyId?: string | null }[];
   teams: { id: string; name: string; departmentId: string }[];
+  people?: {
+    id: string;
+    employeeNumber: string;
+    name: string;
+    group: string | null;
+    companyId?: string | null;
+    branchId: string | null;
+    departmentId: string | null;
+    teamId: string | null;
+  }[];
   categories: CourseCategory[];
 }
 

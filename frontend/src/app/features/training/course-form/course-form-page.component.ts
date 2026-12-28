@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   Course,
+  CourseAudience,
   CourseAudienceScope,
   CoursePayload,
   CourseType,
@@ -17,10 +18,68 @@ import {
 } from '../../../core/training/training-api.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import { findDuplicate } from '../../../shared/duplicates';
+import { EventAudiences } from '../../../core/leaves/leave-planning-api.service';
+import { AudienceTreeComponent } from '../../leaves/calendar/audience-tree.component';
 
 interface AudienceRow {
   scope: CourseAudienceScope;
-  targetId: string;
+  companyId: string | null;
+  branchId: string | null;
+  departmentId: string | null;
+  teamId: string | null;
+  userId: string | null;
+}
+
+/** Élément visé par une ligne du public du cours. */
+function audienceTarget(audience: CourseAudience): string {
+  return (
+    audience.companyId ?? audience.branchId ?? audience.departmentId ?? audience.teamId ?? audience.userId ?? ''
+  );
+}
+
+/** Lignes du ciblage arborescent, pour l'arbre (mêmes listes que les événements du calendrier). */
+export function audienceLists(options: TrainingOptions): EventAudiences {
+  return {
+    companies: options.companies ?? [],
+    branches: options.branches ?? [],
+    departments: options.departments.map((item) => ({ ...item, branchId: item.branchId ?? null })),
+    teams: options.teams,
+    employees: options.people ?? [],
+  };
+}
+
+/**
+ * Éléments cochés dans l'arbre → public du cours : entreprise, branche, département, équipe ou personne
+ * (compte). Un élément hors des listes (hors périmètre, compte sans fiche) garde sa portée d'origine.
+ */
+export function audienceRowsFor(
+  ids: string[],
+  options: TrainingOptions,
+  previous: ReadonlyMap<string, CourseAudienceScope> = new Map(),
+): AudienceRow[] {
+  const scopeOf = (id: string): CourseAudienceScope | null => {
+    if (options.companies?.some((item) => item.id === id)) return 'COMPANY';
+    if (options.branches?.some((item) => item.id === id)) return 'BRANCH';
+    if (options.departments.some((item) => item.id === id)) return 'DEPARTMENT';
+    if (options.teams.some((item) => item.id === id)) return 'TEAM';
+    if (options.people?.some((item) => item.id === id) || options.users.some((item) => item.id === id)) return 'USER';
+    return previous.get(id) ?? null;
+  };
+  return [...new Set(ids)].flatMap((id) => {
+    const scope = scopeOf(id);
+    return scope
+      ? [
+          {
+            scope,
+            companyId: scope === 'COMPANY' ? id : null,
+            branchId: scope === 'BRANCH' ? id : null,
+            departmentId: scope === 'DEPARTMENT' ? id : null,
+            teamId: scope === 'TEAM' ? id : null,
+            userId: scope === 'USER' ? id : null,
+          },
+        ]
+      : [];
+  });
 }
 
 interface SessionRow {
@@ -61,7 +120,8 @@ export interface CourseForm {
   budget: number | null;
   scheduledDate: string;
   scheduledTime: string;
-  audiences: AudienceRow[];
+  /** Éléments cochés dans l'arbre du ciblage (branches, départements, équipes, comptes). */
+  audienceIds: string[];
   sessions: SessionRow[];
 }
 
@@ -93,7 +153,7 @@ export function emptyCourseForm(): CourseForm {
     budget: null,
     scheduledDate: '',
     scheduledTime: '',
-    audiences: [],
+    audienceIds: [],
     sessions: [],
   };
 }
@@ -143,7 +203,7 @@ export function modernType(course: Pick<Course, 'courseType' | 'location' | 'mee
  */
 @Component({
   selector: 'app-course-form-page',
-  imports: [DatePipe, FormsModule, RouterLink],
+  imports: [AudienceTreeComponent, DatePipe, FormsModule, RouterLink],
   templateUrl: './course-form-page.component.html',
   styleUrls: ['../../../shared/page.scss', '../training.scss', './course-form-page.component.scss'],
 })
@@ -182,13 +242,9 @@ export class CourseFormPageComponent implements OnInit {
     ONLINE: 'À distance : plateforme, lien de réunion. Un lien de support YouTube est suivi dans l’application (terminé à 80 %).',
     EXTERNAL: 'Assurée par un organisme : prestataire, formateur, lieu ou lien. Tous les champs sont facultatifs.',
   };
-  readonly scopeLabels: Record<CourseAudienceScope, string> = {
-    DEPARTMENT: 'Département',
-    TEAM: 'Équipe',
-    USER: 'Utilisateur',
-  };
-  readonly scopes = Object.keys(this.scopeLabels) as CourseAudienceScope[];
   readonly personName = personName;
+  /** Portée des cibles du cours ouvert, pour garder celles absentes de l'arbre. */
+  private previousScopes = new Map<string, CourseAudienceScope>();
 
   readonly mode = signal<Mode>((this.route.snapshot.data['mode'] as Mode | undefined) ?? 'create');
   readonly readOnly = computed(() => this.mode() === 'view');
@@ -197,6 +253,7 @@ export class CourseFormPageComponent implements OnInit {
   readonly error = signal('');
   readonly categoryError = signal('');
   readonly options = signal<TrainingOptions>({ users: [], departments: [], teams: [], categories: [] });
+  readonly treeLists = computed(() => audienceLists(this.options()));
   readonly course = signal<Course | null>(null);
   form: CourseForm = emptyCourseForm();
   categoryDraft = { name: '', description: '' };
@@ -213,6 +270,12 @@ export class CourseFormPageComponent implements OnInit {
         this.api.course(id).subscribe({
           next: (course) => {
             this.course.set(course);
+            this.previousScopes = new Map(
+              course.audiences.map((audience) => [
+                audienceTarget(audience),
+                audience.scope,
+              ]),
+            );
             this.form = this.fromCourse(course);
             this.loading.set(false);
           },
@@ -273,28 +336,6 @@ export class CourseFormPageComponent implements OnInit {
     return this.options().categories.find((item) => item.id === this.form.categoryId)?.name ?? 'Sans catégorie';
   }
 
-  targetsFor(scope: CourseAudienceScope): { id: string; label: string }[] {
-    const options = this.options();
-    if (scope === 'DEPARTMENT') {
-      return options.departments.map((item) => ({ id: item.id, label: item.name }));
-    }
-    if (scope === 'TEAM') {
-      return options.teams.map((item) => ({ id: item.id, label: item.name }));
-    }
-    return options.users.map((item) => ({ id: item.id, label: `${personName(item)} (${item.email})` }));
-  }
-
-  targetLabel(audience: AudienceRow): string {
-    return this.targetsFor(audience.scope).find((item) => item.id === audience.targetId)?.label ?? '—';
-  }
-
-  addAudience(): void {
-    this.form.audiences = [...this.form.audiences, { scope: 'DEPARTMENT', targetId: '' }];
-  }
-
-  removeAudience(index: number): void {
-    this.form.audiences = this.form.audiences.filter((_, position) => position !== index);
-  }
 
   addSession(): void {
     this.form.sessions = [
@@ -414,11 +455,8 @@ export class CourseFormPageComponent implements OnInit {
       return fail('La fin de disponibilité doit suivre son début.');
     }
     if (form.visibility === 'TARGETED') {
-      if (form.audiences.length === 0) {
-        return fail('Ajoutez au moins une cible pour un cours ciblé.');
-      }
-      if (form.audiences.some((audience) => !audience.targetId)) {
-        return fail('Choisissez chaque cible, ou retirez la ligne vide.');
+      if (form.audienceIds.length === 0) {
+        return fail('Cochez au moins une branche, un département, une équipe ou une personne pour un cours ciblé.');
       }
     }
     const sessions = [];
@@ -466,14 +504,7 @@ export class CourseFormPageComponent implements OnInit {
       scheduledDate: form.scheduledDate || null,
       scheduledTime: form.scheduledDate ? form.scheduledTime || null : null,
       audiences:
-        form.visibility === 'TARGETED'
-          ? form.audiences.map(({ scope, targetId }) => ({
-              scope,
-              departmentId: scope === 'DEPARTMENT' ? targetId : null,
-              teamId: scope === 'TEAM' ? targetId : null,
-              userId: scope === 'USER' ? targetId : null,
-            }))
-          : [],
+        form.visibility === 'TARGETED' ? audienceRowsFor(form.audienceIds, this.options(), this.previousScopes) : [],
       sessions,
     };
   }
@@ -512,10 +543,9 @@ export class CourseFormPageComponent implements OnInit {
       budget: course.budget ?? null,
       scheduledDate: course.scheduledDate?.slice(0, 10) ?? '',
       scheduledTime: course.scheduledTime ?? '',
-      audiences: course.audiences.map((audience) => ({
-        scope: audience.scope,
-        targetId: audience.departmentId ?? audience.teamId ?? audience.userId ?? '',
-      })),
+      audienceIds: course.audiences
+        .map(audienceTarget)
+        .filter(Boolean),
       sessions: course.sessions.map((session) => {
         const start = new Date(session.startAt);
         const end = new Date(session.endAt);

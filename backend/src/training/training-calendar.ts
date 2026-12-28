@@ -100,6 +100,8 @@ export interface RequiredCourse {
   durationMinutes: number | null;
   audiences: {
     scope: CourseAudienceScope;
+    companyId?: string | null;
+    branchId?: string | null;
     departmentId: string | null;
     teamId: string | null;
     userId: string | null;
@@ -142,12 +144,18 @@ export function courseEventData(course: RequiredCourse, employeeIds: string[]) {
     ? [
         ...new Set([
           ...course.audiences.flatMap((audience) =>
-            audience.scope === CourseAudienceScope.DEPARTMENT &&
-            audience.departmentId
-              ? [audience.departmentId]
-              : audience.scope === CourseAudienceScope.TEAM && audience.teamId
-                ? [audience.teamId]
-                : [],
+            audience.scope === CourseAudienceScope.COMPANY && audience.companyId
+              ? [audience.companyId]
+              : audience.scope === CourseAudienceScope.BRANCH &&
+                  audience.branchId
+                ? [audience.branchId]
+                : audience.scope === CourseAudienceScope.DEPARTMENT &&
+                    audience.departmentId
+                  ? [audience.departmentId]
+                  : audience.scope === CourseAudienceScope.TEAM &&
+                      audience.teamId
+                    ? [audience.teamId]
+                    : [],
           ),
           ...employeeIds,
         ]),
