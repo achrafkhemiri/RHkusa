@@ -46,6 +46,10 @@ export interface CertificateRequest {
   currentStepLabel?: string | null;
   /** Vrai si c'est à l'utilisateur connecté de décider. */
   canDecide?: boolean;
+  /** Vrai si l'accord de l'étape en cours termine le circuit : l'attestation signée est alors exigée. */
+  isFinalStep?: boolean;
+  /** Une attestation signée a été déposée. */
+  hasSignedPdf?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -125,6 +129,20 @@ export class CertificatesApiService {
 
   cancelRequest(id: string): Observable<CertificateRequest> {
     return this.http.patch<CertificateRequest>(`${this.baseUrl}/requests/${id}/cancel`, {});
+  }
+
+  /** Attestation avant signature (valideur de l'étape en cours). */
+  requestDraftPdf(id: string): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/requests/${id}/draft-pdf`, { responseType: 'blob' });
+  }
+
+  /** Dépôt de l'attestation signée, avant l'accord final. */
+  uploadSignedPdf(id: string, file: File): Observable<CertificateRequest> {
+    const body = new FormData();
+    body.append('file', file);
+    return this.http.post<CertificateRequest>(`${this.baseUrl}/requests/${id}/signed-pdf`, body, {
+      context: new HttpContext().set(SKIP_SUCCESS_DIALOG, true),
+    });
   }
 
   requestPdf(id: string): Observable<Blob> {

@@ -5,7 +5,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
+  ApprovalStepStatus,
   CertificateRequestStatus,
   EmployeeStatus,
   NotificationType,
@@ -35,6 +39,17 @@ import {
   CreateCertificateRequestDto,
   ReviewCertificateRequestDto,
 } from './dto/certificate.dto';
+
+/** PDF signé déposé par le valideur. */
+export type SignedCertificateUpload = {
+  buffer: Buffer;
+  originalname: string;
+  mimetype: string;
+  size: number;
+};
+
+export const MAX_SIGNED_PDF_SIZE = 10 * 1024 * 1024;
+const SIGNED_DIRECTORY = join(process.cwd(), 'storage', 'certificate-signed');
 
 /** Valideur « RH » des attestations. */
 export const CERTIFICATE_MANAGE = 'certificate.manage';
@@ -266,9 +281,23 @@ export class CertificateRequestsService {
         });
       }
 
+      // Dernière étape : l'attestation signée doit avoir été déposée avant l'accord.
+      if (approve && !request.signedPdfKey) {
+        throw new BadRequestException(
+          'Déposez l’attestation signée avant d’approuver la demande.',
+        );
+      }
       const updated = await tx.certificateRequest.updateMany({
         where: { id: requestId, status: CertificateRequestStatus.PENDING },
         data: {
+          ...(approve
+            ? {}
+            : {
+                signedPdfKey: null,
+                signedPdfName: null,
+                signedById: null,
+                signedAt: null,
+              }),
           status: approve
             ? CertificateRequestStatus.APPROVED
             : CertificateRequestStatus.REJECTED,
@@ -283,6 +312,9 @@ export class CertificateRequestsService {
         throw new ConflictException(
           'Cette demande vient d’être modifiée ; rechargez la page.',
         );
+      }
+      if (!approve && request.signedPdfKey) {
+        await this.removeSignedFile(request.signedPdfKey);
       }
       await this.notifications.notifyUser(tx, request.employee.userId, {
         type: NotificationType.CERTIFICATE_REQUEST_DECIDED,
@@ -350,10 +382,100 @@ export class CertificateRequestsService {
         'L’attestation n’est disponible qu’une fois la demande approuvée.',
       );
     }
+    if (request.signedPdfKey) {
+      return {
+        buffer: await readFile(join(SIGNED_DIRECTORY, request.signedPdfKey)),
+        filename: `attestation-signee-${requestId.slice(0, 8)}.pdf`,
+      };
+    }
     return this.certificates.generate(
       { templateId: request.templateId, employeeId: request.employeeId },
       { allowInactive: true, reason: request.reason, requestId },
     );
+  }
+
+  /**
+   * Attestation avant signature, pour le valideur de l'étape en cours : il la télécharge,
+   * la signe, puis la dépose (uploadSigned). Le numéro d'ordre attribué ici est conservé.
+   */
+  async draftPdf(requestId: string, actor: AuthenticatedUser) {
+    const request = await this.pendingForDecider(requestId, actor);
+    return this.certificates.generate(
+      { templateId: request.templateId, employeeId: request.employeeId },
+      { allowInactive: true, reason: request.reason, requestId },
+    );
+  }
+
+  /** Dépôt (ou remplacement) de l'attestation signée par le valideur de l'étape en cours. */
+  async uploadSigned(
+    requestId: string,
+    actor: AuthenticatedUser,
+    file: SignedCertificateUpload,
+  ) {
+    const request = await this.pendingForDecider(requestId, actor);
+    if (
+      file.mimetype !== 'application/pdf' ||
+      !file.originalname.toLowerCase().endsWith('.pdf') ||
+      file.size < 1 ||
+      file.size > MAX_SIGNED_PDF_SIZE ||
+      file.size !== file.buffer.length ||
+      file.buffer.subarray(0, 5).toString('ascii') !== '%PDF-'
+    ) {
+      throw new BadRequestException(
+        'Déposez un fichier PDF valide de 10 Mo maximum.',
+      );
+    }
+    const key = `${randomUUID()}.pdf`;
+    await mkdir(SIGNED_DIRECTORY, { recursive: true });
+    await writeFile(join(SIGNED_DIRECTORY, key), file.buffer, {
+      flag: 'wx',
+      mode: 0o600,
+    });
+    const updated = await this.prisma.certificateRequest.updateMany({
+      where: { id: requestId, status: CertificateRequestStatus.PENDING },
+      data: {
+        signedPdfKey: key,
+        signedPdfName: file.originalname
+          .replace(/[^\p{L}\p{N} ._()-]/gu, '_')
+          .slice(0, 160),
+        signedById: actor.id,
+        signedAt: new Date(),
+      },
+    });
+    if (updated.count !== 1) {
+      await this.removeSignedFile(key);
+      throw new ConflictException('Cette demande a déjà été traitée.');
+    }
+    if (request.signedPdfKey) await this.removeSignedFile(request.signedPdfKey);
+    const saved = await this.prisma.certificateRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      include: requestInclude,
+    });
+    return this.withApproval(saved, actor);
+  }
+
+  /** Demande en attente dont l'étape en cours revient à l'utilisateur. */
+  private async pendingForDecider(requestId: string, actor: AuthenticatedUser) {
+    const request = await this.prisma.certificateRequest.findUnique({
+      where: { id: requestId },
+      include: requestInclude,
+    });
+    if (!request) {
+      throw new NotFoundException('Demande d’attestation introuvable.');
+    }
+    if (request.status !== CertificateRequestStatus.PENDING) {
+      throw new ConflictException('Cette demande a déjà été traitée.');
+    }
+    if (!this.withApproval(request, actor).canDecide) {
+      throw new ForbiddenException(
+        'Cette étape de validation ne vous revient pas.',
+      );
+    }
+    return request;
+  }
+
+  private async removeSignedFile(key: string): Promise<void> {
+    await unlink(join(SIGNED_DIRECTORY, key)).catch(() => undefined);
   }
 
   private withApproval<
@@ -361,15 +483,18 @@ export class CertificateRequestsService {
       status: CertificateRequestStatus;
       approvalSteps: ApprovalStepState[];
       employee: { userId: string | null };
+      signedPdfKey?: string | null;
     },
   >(request: T, actor: AuthenticatedUser) {
     const steps = this.workflows.stepsOf(request);
+    const index = currentStepIndex(steps);
     const step =
       request.status === CertificateRequestStatus.PENDING
-        ? steps[currentStepIndex(steps)]
+        ? steps[index]
         : undefined;
+    const { signedPdfKey, ...rest } = request;
     return {
-      ...request,
+      ...rest,
       approvalSteps: steps,
       currentStepLabel: step ? stepLabel(step) : null,
       canDecide: canActOnStep(
@@ -379,6 +504,14 @@ export class CertificateRequestsService {
         CERTIFICATE_MANAGE,
         request.employee,
       ),
+      // Accord de cette étape = accord final : la signature est demandée.
+      isFinalStep:
+        !!step &&
+        !steps.some(
+          (other, position) =>
+            position > index && other.status === ApprovalStepStatus.PENDING,
+        ),
+      hasSignedPdf: !!signedPdfKey,
     };
   }
 

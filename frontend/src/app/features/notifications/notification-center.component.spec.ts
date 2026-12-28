@@ -74,6 +74,33 @@ describe('NotificationCenterComponent', () => {
     await wait(350);
     expect(fixture.componentInstance.unreadCount()).toBe(0);
   });
+  it('se ferme au défilement de la page, au clic en dehors et avec Échap', async () => {
+    const fixture = TestBed.createComponent(NotificationCenterComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    const element = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(element);
+
+    component.toggle();
+    await fixture.whenStable();
+    // Défilement dans le panneau : il reste ouvert.
+    element.querySelector('.notification-panel')!.dispatchEvent(new Event('scroll'));
+    expect(component.open()).toBeTrue();
+    document.dispatchEvent(new Event('scroll'));
+    expect(component.open()).toBeFalse();
+
+    component.toggle();
+    element.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(component.open()).toBeTrue();
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(component.open()).toBeFalse();
+
+    component.toggle();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(component.open()).toBeFalse();
+    element.remove();
+  });
+
 });
 
 describe('notificationTarget', () => {
