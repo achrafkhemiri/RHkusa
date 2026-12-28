@@ -88,11 +88,12 @@ export interface CompanyCard {
 
 type TreeNodeKind = 'company' | 'branch' | 'department' | 'team';
 
-const COLLAPSED_STORAGE_KEY = 'rhkusa.org-chart.collapsed';
+/** Nœuds ouverts : tout est fermé par défaut (nouvelle clé, l'ancien état « replié » est ignoré). */
+const EXPANDED_STORAGE_KEY = 'rhkusa.org-chart.expanded';
 
-function readCollapsed(): Set<string> {
+function readExpanded(): Set<string> {
   try {
-    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(COLLAPSED_STORAGE_KEY);
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(EXPANDED_STORAGE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     return new Set(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []);
   } catch {
@@ -366,24 +367,48 @@ export class OrganizationComponent implements OnInit, OnDestroy {
 
   // ── Repli de l'arbre : un état par nœud, indépendant de ses parents et enfants ──
 
-  /** Nœuds repliés (« type:id ») ; tout est déplié par défaut. Conservé entre les visites. */
-  readonly collapsedNodes = signal<ReadonlySet<string>>(readCollapsed());
+  /**
+   * Nœuds ouverts (« type:id », ou « group:niveau-id » pour un groupe d'employés non affectés).
+   * Tout est fermé au départ ; l'état est conservé entre les visites.
+   */
+  readonly expandedNodes = signal<ReadonlySet<string>>(readExpanded());
+
+  isOpen(key: string): boolean {
+    return this.expandedNodes().has(key);
+  }
 
   isCollapsed(kind: TreeNodeKind, id: string): boolean {
-    return this.collapsedNodes().has(`${kind}:${id}`);
+    return !this.isOpen(`${kind}:${id}`);
   }
 
   /** Ouvre ou ferme ce seul nœud : l'état de ses enfants reste celui qu'ils avaient. */
-  toggleNode(kind: TreeNodeKind, id: string): void {
-    const key = `${kind}:${id}`;
-    const next = new Set(this.collapsedNodes());
+  toggleKey(key: string): void {
+    const next = new Set(this.expandedNodes());
     if (next.has(key)) next.delete(key);
     else next.add(key);
-    this.setCollapsed(next);
+    this.setExpanded(next);
   }
 
-  expandAll(): void {
-    this.setCollapsed(new Set());
+  toggleNode(kind: TreeNodeKind, id: string): void {
+    this.toggleKey(`${kind}:${id}`);
+  }
+
+  /** Ouvre tous les niveaux de l'entreprise, groupes d'employés non affectés compris. */
+  expandAll(companyId: string): void {
+    const branches = this.branchesOf(companyId);
+    const departments = this.departments().filter((department) => department.companyId === companyId);
+    const next = new Set(this.expandedNodes());
+    next.add(`company:${companyId}`).add(`group:company-${companyId}`);
+    for (const branch of branches) next.add(`branch:${branch.id}`).add(`group:branch-${branch.id}`);
+    for (const department of departments) {
+      next.add(`department:${department.id}`).add(`group:department-${department.id}`);
+      for (const team of this.teamsOf(department.id)) next.add(`team:${team.id}`);
+    }
+    this.setExpanded(next);
+  }
+
+  collapseAll(): void {
+    this.setExpanded(new Set());
   }
 
   /** Replie tous les départements (ou toutes les équipes) de l'entreprise, sans toucher aux autres niveaux. */
@@ -393,9 +418,9 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       kind === 'department'
         ? departments.map((department) => department.id)
         : departments.flatMap((department) => this.teamsOf(department.id).map((team) => team.id));
-    const next = new Set(this.collapsedNodes());
-    for (const id of ids) next.add(`${kind}:${id}`);
-    this.setCollapsed(next);
+    const next = new Set(this.expandedNodes());
+    for (const id of ids) next.delete(`${kind}:${id}`);
+    this.setExpanded(next);
   }
 
   /** Contenu d'un nœud replié, ex. « 2 branches · 5 départements ». */
@@ -418,7 +443,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       parts.push(count(this.employeesOfTeam(id).length, 'employé', 'employés'));
     }
     const text = parts.filter(Boolean).join(' · ');
-    return `Replié${text ? ' — ' + text : ' — vide'}`;
+    return text || 'Vide';
   }
 
   private employeesInDepartment(departmentId: string): number {
@@ -428,10 +453,10 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     );
   }
 
-  private setCollapsed(next: Set<string>): void {
-    this.collapsedNodes.set(next);
+  private setExpanded(next: Set<string>): void {
+    this.expandedNodes.set(next);
     try {
-      localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify([...next]));
+      localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify([...next]));
     } catch {
       // Stockage indisponible : l'état reste en mémoire pour la session.
     }
