@@ -8,6 +8,7 @@ import {
   invalidFields,
   revealField,
   visibleAlert,
+  visibleFields,
 } from './form-fields';
 
 export interface FormErrorNotice {
@@ -51,11 +52,18 @@ export class FormErrorService {
    * faux s'il n'y en a pas.
    */
   reportInvalid(
-    options: { root?: Element | null; title?: string; message?: string } = {},
+    options: {
+      root?: Element | null;
+      title?: string;
+      message?: string;
+      /** Ne retenir que ces champs (ceux affichés au moment de l'envoi). */
+      among?: ReadonlySet<Element>;
+    } = {},
   ): boolean {
     const root = options.root ?? this.contextRoot();
     if (!root) return false;
-    const fields = invalidFields(root);
+    const among = options.among;
+    const fields = invalidFields(root).filter((field) => !among || among.has(field));
     if (!fields.length) return false;
     const field = fields[0];
     const label = fieldLabel(field);
@@ -125,9 +133,12 @@ export class FormErrorService {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || form.closest(APP_NOTICE_SELECTOR)) return;
     this.context = { root: form, at: Date.now() };
+    // Champs affichés au moment de l'envoi : un assistant par étapes peut afficher l'étape
+    // suivante entre-temps, et ses champs encore vides ne doivent pas être signalés.
+    const among = new Set(visibleFields(form));
     // Laisse l'affichage marquer les champs touchés avant de les chercher.
     setTimeout(() => {
-      if (form.isConnected && !this.current()) this.reportInvalid({ root: form });
+      if (form.isConnected && !this.current()) this.reportInvalid({ root: form, among });
     }, 50);
   }
 

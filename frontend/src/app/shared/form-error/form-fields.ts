@@ -26,6 +26,11 @@ export function isVisible(element: Element): boolean {
   );
 }
 
+/** Champs de saisie visibles du formulaire. */
+export function visibleFields(root: ParentNode): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FIELD_SELECTOR)).filter(isVisible);
+}
+
 /** Champs en erreur visibles, dans l'ordre du formulaire (un champ par contrôle). */
 export function invalidFields(root: ParentNode): HTMLElement[] {
   const fields = Array.from(root.querySelectorAll<HTMLElement>(FIELD_SELECTOR)).filter(
