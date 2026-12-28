@@ -138,6 +138,14 @@
       <li><span class="level-dot level-team"></span>Équipe <small>(facultative)</small></li>
       <li><span class="level-dot level-position"></span>Employé <small>(automatique)</small></li>
     </ol>
+    @if (selectedCompany(); as company) {
+      <div class="tree-toolbar" role="group" aria-label="Affichage de l’arbre">
+        <span>Chaque niveau se replie avec son chevron ; l’état de chaque nœud est conservé.</span>
+        <button class="button button-secondary button-small" type="button" (click)="expandAll()">Tout déplier</button>
+        <button class="button button-secondary button-small" type="button" (click)="collapseLevel('department', company.id)">Replier les départements</button>
+        <button class="button button-secondary button-small" type="button" (click)="collapseLevel('team', company.id)">Replier les équipes</button>
+      </div>
+    }
 
     @if (loading() && companies().length === 0) {
       <div class="loading-state" aria-live="polite"><span class="loading-spinner" aria-hidden="true"></span><span>Chargement de l’organisation…</span></div>
@@ -155,6 +163,7 @@
         @if (selectedCompany(); as company) {
           <article class="org-company">
             <div class="node node-company">
+              <button class="node-toggle" type="button" (click)="toggleNode('company', company.id)" [class.is-open]="!isCollapsed('company', company.id)" [attr.aria-expanded]="!isCollapsed('company', company.id)" [attr.aria-label]="(isCollapsed('company', company.id) ? 'Déplier ' : 'Replier ') + company.name" [title]="isCollapsed('company', company.id) ? 'Déplier' : 'Replier'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button>
               @if (logoUrls()[company.id]; as logo) {
                 <img class="node-icon node-logo" [src]="logo" alt="" />
               } @else {
@@ -166,6 +175,7 @@
                 @if (company.taxId || company.address || company.phone) {
                   <small>{{ company.taxId ? 'MF ' + company.taxId : '' }}{{ company.taxId && (company.address || company.phone) ? ' · ' : '' }}{{ company.address }}{{ company.address && company.phone ? ' · ' : '' }}{{ company.phone }}</small>
                 }
+                @if (isCollapsed('company', company.id)) { <span class="node-summary">{{ nodeSummary('company', company.id) }}</span> }
               </div>
               @if (canManage()) {
                 <div class="node-actions">
@@ -176,6 +186,7 @@
               }
             </div>
 
+            @if (!isCollapsed('company', company.id)) {
             <ul class="org-children">
               @for (employee of directEmployeesOfCompany(company.id); track employee.id) {
                 <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
@@ -183,8 +194,9 @@
               @for (branch of branchesOf(company.id); track branch.id) {
                 <li>
                   <div class="node node-branch">
-                    <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10Z" /><circle cx="12" cy="11" r="2" /></svg></span>
-                    <div class="node-copy"><span class="node-kind">Branche</span><strong>{{ branch.name }}</strong>@if (responsibleName(branch.directorEmployeeId); as director) { <small>Directeur : {{ director }}</small> }@if (branch.address) { <small>{{ branch.address }}</small> }</div>
+                    <button class="node-toggle" type="button" (click)="toggleNode('branch', branch.id)" [class.is-open]="!isCollapsed('branch', branch.id)" [attr.aria-expanded]="!isCollapsed('branch', branch.id)" [attr.aria-label]="(isCollapsed('branch', branch.id) ? 'Déplier ' : 'Replier ') + branch.name" [title]="isCollapsed('branch', branch.id) ? 'Déplier' : 'Replier'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button>
+              <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10Z" /><circle cx="12" cy="11" r="2" /></svg></span>
+                    <div class="node-copy"><span class="node-kind">Branche</span><strong>{{ branch.name }}</strong>@if (responsibleName(branch.directorEmployeeId); as director) { <small>Directeur : {{ director }}</small> }@if (branch.address) { <small>{{ branch.address }}</small> }@if (isCollapsed('branch', branch.id)) { <span class="node-summary">{{ nodeSummary('branch', branch.id) }}</span> }</div>
                     @if (canManage()) {
                       <div class="node-actions">
                         <button class="action-icon is-add" type="button" (click)="openCreate('department', { companyId: company.id, branchId: branch.id })" [attr.aria-label]="'Ajouter un département à ' + branch.name" title="Ajouter un département"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="6" height="6" rx="1.5" /><rect x="3" y="14" width="6" height="6" rx="1.5" /><rect x="13" y="14" width="6" height="6" rx="1.5" /><path d="M16 3v7M12.5 6.5h7" /></svg></button>
@@ -192,6 +204,7 @@
                       </div>
                     }
                   </div>
+                  @if (!isCollapsed('branch', branch.id)) {
                   <ul class="org-children">
                     @for (employee of directEmployeesOfBranch(branch.id); track employee.id) {
                       <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
@@ -202,6 +215,7 @@
                       <li class="org-empty">Aucun département dans cette branche.</li>
                     }
                   </ul>
+                  }
                 </li>
               }
               @for (department of directDepartmentsOf(company.id); track department.id) {
@@ -211,6 +225,7 @@
                 <li class="org-empty">Ajoutez une branche (facultative) ou directement un département.</li>
               }
             </ul>
+            }
           </article>
         }
       </div>
@@ -218,8 +233,9 @@
 
     <ng-template #departmentNode let-department>
       <div class="node node-department">
-        <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5" /><rect x="14" y="4" width="6" height="6" rx="1.5" /><rect x="4" y="14" width="6" height="6" rx="1.5" /><rect x="14" y="14" width="6" height="6" rx="1.5" /></svg></span>
-        <div class="node-copy"><span class="node-kind">Département</span><strong>{{ department.name }}</strong>@if (responsibleName(department.managerEmployeeId); as manager) { <small>Chef de département : {{ manager }}</small> }</div>
+        <button class="node-toggle" type="button" (click)="toggleNode('department', department.id)" [class.is-open]="!isCollapsed('department', department.id)" [attr.aria-expanded]="!isCollapsed('department', department.id)" [attr.aria-label]="(isCollapsed('department', department.id) ? 'Déplier ' : 'Replier ') + department.name" [title]="isCollapsed('department', department.id) ? 'Déplier' : 'Replier'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button>
+              <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5" /><rect x="14" y="4" width="6" height="6" rx="1.5" /><rect x="4" y="14" width="6" height="6" rx="1.5" /><rect x="14" y="14" width="6" height="6" rx="1.5" /></svg></span>
+        <div class="node-copy"><span class="node-kind">Département</span><strong>{{ department.name }}</strong>@if (responsibleName(department.managerEmployeeId); as manager) { <small>Chef de département : {{ manager }}</small> }@if (isCollapsed('department', department.id)) { <span class="node-summary">{{ nodeSummary('department', department.id) }}</span> }</div>
         @if (canManage()) {
           <div class="node-actions">
             <button class="action-icon is-add" type="button" (click)="openAssign('department', department)" [attr.aria-label]="'Ajouter un employé au département ' + department.name" title="Ajouter un employé au département"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
@@ -228,6 +244,7 @@
           </div>
         }
       </div>
+      @if (!isCollapsed('department', department.id)) {
       <ul class="org-children">
         @for (employee of directEmployeesOf(department.id); track employee.id) {
           <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
@@ -235,8 +252,9 @@
         @for (team of teamsOf(department.id); track team.id) {
           <li>
             <div class="node node-team">
+              <button class="node-toggle" type="button" (click)="toggleNode('team', team.id)" [class.is-open]="!isCollapsed('team', team.id)" [attr.aria-expanded]="!isCollapsed('team', team.id)" [attr.aria-label]="(isCollapsed('team', team.id) ? 'Déplier ' : 'Replier ') + team.name" [title]="isCollapsed('team', team.id) ? 'Déplier' : 'Replier'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button>
               <span class="node-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3" /><circle cx="17" cy="9" r="2.3" /><path d="M3 20v-1.2a4.2 4.2 0 0 1 4.2-4.2h3.6a4.2 4.2 0 0 1 4.2 4.2V20m.5-5.2a3.5 3.5 0 0 1 5.5 2.8V20" /></svg></span>
-              <div class="node-copy"><span class="node-kind">Équipe</span><strong>{{ team.name }}</strong>@if (responsibleName(team.leadEmployeeId); as lead) { <small>Chef d’équipe : {{ lead }}</small> }</div>
+              <div class="node-copy"><span class="node-kind">Équipe</span><strong>{{ team.name }}</strong>@if (responsibleName(team.leadEmployeeId); as lead) { <small>Chef d’équipe : {{ lead }}</small> }@if (isCollapsed('team', team.id)) { <span class="node-summary">{{ nodeSummary('team', team.id) }}</span> }</div>
               @if (canManage()) {
                 <div class="node-actions">
                   <button class="action-icon is-add" type="button" (click)="openAssign('team', team)" [attr.aria-label]="'Ajouter un employé à l’équipe ' + team.name" title="Ajouter un employé à l’équipe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
@@ -244,6 +262,7 @@
                 </div>
               }
             </div>
+            @if (!isCollapsed('team', team.id)) {
             <ul class="org-children">
               @for (employee of employeesOfTeam(team.id); track employee.id) {
                 <li><ng-container *ngTemplateOutlet="employeeNode; context: { $implicit: employee }" /></li>
@@ -251,12 +270,14 @@
                 <li class="org-empty">Aucun employé : ajoutez-en avec le bouton + ou depuis leur fiche.</li>
               }
             </ul>
+            }
           </li>
         }
         @if (teamsOf(department.id).length === 0 && directEmployeesOf(department.id).length === 0) {
           <li class="org-empty">Ajoutez une équipe ; les employés rattachés à ce département apparaîtront ici.</li>
         }
       </ul>
+      }
     </ng-template>
 
     <ng-template #employeeNode let-employee>

@@ -86,6 +86,20 @@ export interface CompanyCard {
   projects: CompanyProject[];
 }
 
+type TreeNodeKind = 'company' | 'branch' | 'department' | 'team';
+
+const COLLAPSED_STORAGE_KEY = 'rhkusa.org-chart.collapsed';
+
+function readCollapsed(): Set<string> {
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(COLLAPSED_STORAGE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
 @Component({
   selector: 'app-organization',
   imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink],
@@ -349,6 +363,79 @@ export class OrganizationComponent implements OnInit, OnDestroy {
   }
 
   // ─── Arbre ──────────────────────────────────────────────────────────────────
+
+  // ── Repli de l'arbre : un état par nœud, indépendant de ses parents et enfants ──
+
+  /** Nœuds repliés (« type:id ») ; tout est déplié par défaut. Conservé entre les visites. */
+  readonly collapsedNodes = signal<ReadonlySet<string>>(readCollapsed());
+
+  isCollapsed(kind: TreeNodeKind, id: string): boolean {
+    return this.collapsedNodes().has(`${kind}:${id}`);
+  }
+
+  /** Ouvre ou ferme ce seul nœud : l'état de ses enfants reste celui qu'ils avaient. */
+  toggleNode(kind: TreeNodeKind, id: string): void {
+    const key = `${kind}:${id}`;
+    const next = new Set(this.collapsedNodes());
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    this.setCollapsed(next);
+  }
+
+  expandAll(): void {
+    this.setCollapsed(new Set());
+  }
+
+  /** Replie tous les départements (ou toutes les équipes) de l'entreprise, sans toucher aux autres niveaux. */
+  collapseLevel(kind: 'department' | 'team', companyId: string): void {
+    const departments = this.departments().filter((department) => department.companyId === companyId);
+    const ids =
+      kind === 'department'
+        ? departments.map((department) => department.id)
+        : departments.flatMap((department) => this.teamsOf(department.id).map((team) => team.id));
+    const next = new Set(this.collapsedNodes());
+    for (const id of ids) next.add(`${kind}:${id}`);
+    this.setCollapsed(next);
+  }
+
+  /** Contenu d'un nœud replié, ex. « 2 branches · 5 départements ». */
+  nodeSummary(kind: TreeNodeKind, id: string): string {
+    const count = (value: number, one: string, many: string) => (value ? `${value} ${value > 1 ? many : one}` : '');
+    const parts: string[] = [];
+    if (kind === 'company') {
+      const departments = this.departments().filter((department) => department.companyId === id).length;
+      parts.push(count(this.branchesOf(id).length, 'branche', 'branches'), count(departments, 'département', 'départements'));
+      parts.push(count(this.employees().filter((employee) => employee.companyId === id).length, 'employé', 'employés'));
+    } else if (kind === 'branch') {
+      const departments = this.departmentsOfBranch(id);
+      const employees =
+        this.directEmployeesOfBranch(id).length +
+        departments.reduce((sum, department) => sum + this.employeesInDepartment(department.id), 0);
+      parts.push(count(departments.length, 'département', 'départements'), count(employees, 'employé', 'employés'));
+    } else if (kind === 'department') {
+      parts.push(count(this.teamsOf(id).length, 'équipe', 'équipes'), count(this.employeesInDepartment(id), 'employé', 'employés'));
+    } else {
+      parts.push(count(this.employeesOfTeam(id).length, 'employé', 'employés'));
+    }
+    const text = parts.filter(Boolean).join(' · ');
+    return `Replié${text ? ' — ' + text : ' — vide'}`;
+  }
+
+  private employeesInDepartment(departmentId: string): number {
+    return (
+      this.directEmployeesOf(departmentId).length +
+      this.teamsOf(departmentId).reduce((sum, team) => sum + this.employeesOfTeam(team.id).length, 0)
+    );
+  }
+
+  private setCollapsed(next: Set<string>): void {
+    this.collapsedNodes.set(next);
+    try {
+      localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify([...next]));
+    } catch {
+      // Stockage indisponible : l'état reste en mémoire pour la session.
+    }
+  }
 
   branchesOf(companyId: string): Branch[] {
     return this.branches().filter((branch) => branch.companyId === companyId);

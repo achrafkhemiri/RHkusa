@@ -169,6 +169,21 @@ svg { fill: none; height: 1.1rem; stroke: currentColor; stroke-linecap: round; s
 .node-copy small { color: var(--text-3); font-size: 0.74rem; }
 .node-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 0.35rem; margin-left: auto; }
 
+// Chevron de repli : propre à chaque nœud.
+.node-toggle {
+  align-items: center; background: transparent; border: 1px solid var(--line); border-radius: 0.45rem; color: var(--text-3);
+  cursor: pointer; display: inline-flex; flex: 0 0 auto; height: 1.6rem; justify-content: center; padding: 0; transition: background 0.15s, color 0.15s; width: 1.6rem;
+}
+.node-toggle svg { fill: none; height: 0.95rem; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.2; transition: transform 0.15s; width: 0.95rem; }
+.node-toggle.is-open svg { transform: rotate(90deg); }
+.node-toggle:hover { background: var(--surface-2); color: var(--text); }
+.node-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.node-summary { color: var(--text-4); font-size: 0.72rem; font-style: italic; }
+
+.tree-toolbar { align-items: center; display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 0.8rem; }
+.tree-toolbar span { color: var(--text-3); flex: 1 1 16rem; font-size: 0.78rem; }
+.button-small { font-size: 0.76rem; min-height: 2rem; padding: 0.3rem 0.7rem; }
+
 .node-company { background: var(--surface-2); border-color: var(--accent-line) var(--accent-line) var(--accent-line) var(--accent); }
 .node-company .node-icon { background: var(--accent-soft); color: var(--accent-text); }
 .node-company strong { font-size: 1rem; }
