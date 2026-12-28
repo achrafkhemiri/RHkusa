@@ -58,6 +58,19 @@ describe('ProfileComponent — changement de mot de passe', () => {
     expect(page.textContent).toContain('Développeur');
   });
 
+  it('coche les règles du nouveau mot de passe au fil de la saisie', () => {
+    expect(component.checks().every((check) => !check.ok)).toBeTrue();
+    component.form.setValue({
+      currentPassword: '123456789123',
+      newPassword: 'NouveauMotDePasse1',
+      confirmPassword: 'NouveauMotDePasse1',
+    });
+    expect(component.checks().map((check) => check.ok)).toEqual([true, true, true]);
+    component.form.controls.newPassword.setValue('123456789123');
+    expect(component.checks().map((check) => check.ok)).toEqual([true, false, false]);
+    expect(component.initials()).toBe('EM');
+  });
+
   it('refuse un mot de passe trop court ou une confirmation différente', () => {
     component.form.setValue({ currentPassword: 'a', newPassword: 'court', confirmPassword: 'court' });
     expect(component.form.invalid).toBeTrue();

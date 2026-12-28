@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
   FormControl,
@@ -24,7 +25,7 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
   imports: [ReactiveFormsModule],
   template: `
     <section class="profile-page">
-      <header>
+      <header class="page-head">
         <h1>Mon profil</h1>
         <p class="muted">Informations de votre compte et sécurité de connexion.</p>
       </header>
@@ -32,72 +33,190 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
       @if (auth.user(); as user) {
         @if (user.mustChangePassword) {
           <p class="notice warning" role="alert">
-            Pour sécuriser votre compte, vous devez remplacer le mot de passe par défaut avant de
-            continuer.
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>
+            <span>
+              <strong>Action requise :</strong> remplacez le mot de passe par défaut avant de continuer,
+              pour sécuriser votre compte.
+            </span>
           </p>
         }
 
-        <article class="card">
-          <h2>Compte</h2>
-          <dl>
-            <div><dt>Adresse e-mail</dt><dd>{{ user.email }}</dd></div>
-            <div><dt>Poste</dt><dd>{{ user.roleNames?.join(', ') || '—' }}</dd></div>
-          </dl>
-        </article>
+        <div class="layout">
+          <article class="card account">
+            <div class="identity">
+              <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+              <div class="who">
+                <strong>{{ displayName() }}</strong>
+                <span class="email">{{ user.email }}</span>
+              </div>
+            </div>
 
-        <article class="card">
-          <h2>Changer le mot de passe</h2>
-          <form [formGroup]="form" (ngSubmit)="submit()">
-            <label for="current-password">Mot de passe actuel</label>
-            <input id="current-password" type="password" autocomplete="current-password" formControlName="currentPassword" />
+            <dl>
+              <div>
+                <dt>Poste</dt>
+                <dd class="chips">
+                  @for (role of user.roleNames ?? []; track role) { <span class="chip">{{ role }}</span> }
+                  @empty { <span>—</span> }
+                </dd>
+              </div>
+              <div>
+                <dt>Sécurité</dt>
+                <dd>
+                  @if (user.mustChangePassword) {
+                    <span class="status status-warning">Mot de passe à changer</span>
+                  } @else {
+                    <span class="status status-ok">Mot de passe personnel</span>
+                  }
+                </dd>
+              </div>
+            </dl>
+          </article>
 
-            <label for="new-password">Nouveau mot de passe</label>
-            <input id="new-password" type="password" autocomplete="new-password" formControlName="newPassword" />
-            <small>8 caractères minimum, différent du mot de passe par défaut.</small>
+          <article class="card password">
+            <div class="card-head">
+              <span class="card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+              </span>
+              <div>
+                <h2>Changer le mot de passe</h2>
+                <p class="muted small">Choisissez un mot de passe que vous n’utilisez nulle part ailleurs.</p>
+              </div>
+            </div>
 
-            <label for="confirm-password">Confirmer le nouveau mot de passe</label>
-            <input id="confirm-password" type="password" autocomplete="new-password" formControlName="confirmPassword" />
-            @if (form.touched && form.hasError('mismatch')) {
-              <small class="error">Les deux mots de passe ne correspondent pas.</small>
-            }
+            <form [formGroup]="form" (ngSubmit)="submit()">
+              <div class="field full">
+                <label for="current-password">Mot de passe actuel</label>
+                <div class="secret">
+                  <input id="current-password" [type]="visible() ? 'text' : 'password'" autocomplete="current-password" formControlName="currentPassword" />
+                </div>
+              </div>
 
-            @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
-            @if (success()) { <p class="notice success" role="status">{{ success() }}</p> }
+              <div class="field">
+                <label for="new-password">Nouveau mot de passe</label>
+                <div class="secret">
+                  <input id="new-password" [type]="visible() ? 'text' : 'password'" autocomplete="new-password" formControlName="newPassword" />
+                </div>
+              </div>
 
-            <button type="submit" [disabled]="form.invalid || saving()">
-              {{ saving() ? 'Enregistrement…' : 'Changer le mot de passe' }}
-            </button>
-          </form>
-        </article>
+              <div class="field">
+                <label for="confirm-password">Confirmer</label>
+                <div class="secret">
+                  <input
+                    id="confirm-password"
+                    [type]="visible() ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    formControlName="confirmPassword"
+                    [class.invalid]="form.controls.confirmPassword.touched && form.hasError('mismatch')"
+                  />
+                </div>
+              </div>
+
+              <div class="full checks-row">
+                <ul class="checks" aria-label="Règles du nouveau mot de passe">
+                  @for (check of checks(); track check.label) {
+                    <li [class.ok]="check.ok">
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        @if (check.ok) { <path d="m5 12 5 5 9-10" /> } @else { <circle cx="12" cy="12" r="4" /> }
+                      </svg>
+                      {{ check.label }}
+                    </li>
+                  }
+                </ul>
+                <label class="show">
+                  <input type="checkbox" [checked]="visible()" (change)="visible.set(!visible())" />
+                  Afficher
+                </label>
+              </div>
+
+              @if (form.controls.confirmPassword.touched && form.hasError('mismatch')) {
+                <small class="error full">Les deux mots de passe ne correspondent pas.</small>
+              }
+              @if (error()) { <p class="notice error full" role="alert">{{ error() }}</p> }
+              @if (success()) { <p class="notice success full" role="status">{{ success() }}</p> }
+
+              <div class="actions full">
+                <button type="submit" [disabled]="form.invalid || saving()">
+                  {{ saving() ? 'Enregistrement…' : 'Changer le mot de passe' }}
+                </button>
+              </div>
+            </form>
+          </article>
+        </div>
       }
     </section>
   `,
   styles: `
-    .profile-page { display: grid; gap: 1.1rem; max-width: 640px; }
-    h1 { margin: 0; }
-    h2 { font-size: 1.05rem; margin: 0 0 .8rem; }
+    .profile-page { display: grid; gap: 1rem; max-width: 1040px; }
+    .page-head h1 { margin: 0; }
+    h2 { font-size: 1.02rem; margin: 0; }
     .muted { color: var(--text-3); margin: .25rem 0 0; }
-    .card { background: var(--surface); border: 1px solid var(--accent-line); border-radius: 14px; padding: 1.2rem; }
-    dl { display: grid; gap: .6rem; margin: 0; }
-    dt { color: var(--text-3); font-size: .8rem; }
-    dd { font-weight: 650; margin: 0; }
-    form { display: grid; gap: .45rem; }
-    label { font-size: .85rem; font-weight: 650; margin-top: .4rem; }
-    input { border: 1px solid var(--accent-line); border-radius: 10px; font: inherit; padding: .6rem .75rem; }
-    small { color: var(--text-3); }
-    small.error { color: var(--danger-text); }
-    button { background: var(--accent); border: 0; border-radius: 10px; color: #fff; cursor: pointer; font: inherit; font-weight: 650; margin-top: .8rem; padding: .7rem 1rem; }
-    button:disabled { cursor: not-allowed; opacity: .55; }
-    .notice { border-radius: 10px; margin: 0; padding: .7rem .9rem; }
-    .notice.warning { background: var(--warning-soft); color: var(--warning-text); }
+    .muted.small { font-size: .8rem; margin-top: .15rem; }
+
+    .notice { border-radius: 12px; margin: 0; padding: .7rem .9rem; }
+    .notice.warning {
+      align-items: center; background: var(--warning-soft); border: 1px solid color-mix(in srgb, var(--warning-text) 25%, transparent);
+      color: var(--warning-text); display: flex; gap: .7rem;
+    }
+    .notice.warning svg { fill: none; flex: none; height: 1.25rem; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; width: 1.25rem; }
     .notice.error { background: var(--danger-soft); color: var(--danger-text); }
     .notice.success { background: var(--success-soft); color: var(--success-text); }
+
+    .layout { align-items: start; display: grid; gap: 1rem; grid-template-columns: minmax(250px, 320px) 1fr; }
+    @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+
+    .card { background: var(--surface); border: 1px solid var(--accent-line); border-radius: 16px; padding: 1.15rem 1.2rem; }
+
+    .account { display: grid; gap: 1rem; }
+    .identity { align-items: center; display: flex; gap: .8rem; min-width: 0; }
+    .avatar {
+      background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #a855f7));
+      border-radius: 14px; color: #fff; display: grid; flex: none; font-weight: 750; height: 3rem; place-items: center; width: 3rem;
+    }
+    .who { display: grid; min-width: 0; }
+    .who strong { font-size: 1rem; }
+    .email { color: var(--text-3); font-size: .84rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    dl { border-top: 1px solid var(--line); display: grid; gap: .8rem; margin: 0; padding-top: .9rem; }
+    dt { color: var(--text-3); font-size: .74rem; font-weight: 650; letter-spacing: .04em; margin-bottom: .3rem; text-transform: uppercase; }
+    dd { margin: 0; }
+    .chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .chip { background: var(--accent-soft, color-mix(in srgb, var(--accent) 12%, transparent)); border-radius: 999px; color: var(--accent); font-size: .8rem; font-weight: 650; padding: .2rem .65rem; }
+    .status { border-radius: 999px; font-size: .8rem; font-weight: 650; padding: .2rem .65rem; }
+    .status-warning { background: var(--warning-soft); color: var(--warning-text); }
+    .status-ok { background: var(--success-soft); color: var(--success-text); }
+
+    .card-head { align-items: center; display: flex; gap: .75rem; margin-bottom: 1rem; }
+    .card-icon { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 12px; color: var(--accent); display: grid; flex: none; height: 2.4rem; place-items: center; width: 2.4rem; }
+    .card-icon svg { fill: none; height: 1.2rem; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; width: 1.2rem; }
+
+    form { display: grid; gap: .75rem .9rem; grid-template-columns: 1fr 1fr; }
+    @media (max-width: 560px) { form { grid-template-columns: 1fr; } }
+    .full { grid-column: 1 / -1; }
+    .field { display: grid; gap: .35rem; }
+    .field label { font-size: .84rem; font-weight: 650; }
+    .secret input { background: var(--surface-2, var(--surface)); border: 1px solid var(--accent-line); border-radius: 10px; box-sizing: border-box; color: var(--text); font: inherit; padding: .6rem .75rem; width: 100%; }
+    .secret input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); outline: none; }
+    .secret input.invalid { border-color: var(--danger-text); }
+
+    .checks-row { align-items: center; display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; }
+    .checks { display: flex; flex-wrap: wrap; gap: .35rem .9rem; list-style: none; margin: 0; padding: 0; }
+    .checks li { align-items: center; color: var(--text-3); display: flex; font-size: .8rem; gap: .3rem; }
+    .checks li.ok { color: var(--success-text); }
+    .checks svg { fill: none; height: .95rem; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.4; width: .95rem; }
+    .show { align-items: center; color: var(--text-2, var(--text-3)); cursor: pointer; display: flex; font-size: .82rem; gap: .35rem; }
+    .show input { accent-color: var(--accent); margin: 0; }
+    small.error { color: var(--danger-text); }
+
+    .actions { display: flex; justify-content: flex-end; }
+    button { background: var(--accent); border: 0; border-radius: 10px; color: #fff; cursor: pointer; font: inherit; font-weight: 650; padding: .65rem 1.3rem; }
+    button:disabled { cursor: not-allowed; opacity: .55; }
   `,
 })
 export class ProfileComponent {
   readonly auth = inject(AuthService);
   private readonly router = inject(Router);
 
+  /** Affiche les mots de passe en clair. */
+  readonly visible = signal(false);
   readonly saving = signal(false);
   readonly error = signal('');
   readonly success = signal('');
@@ -113,6 +232,35 @@ export class ProfileComponent {
     },
     { validators: passwordsMatch },
   );
+
+  private readonly values = toSignal(this.form.valueChanges, { initialValue: this.form.getRawValue() });
+
+  /** Initiales de l'avatar (à partir de l'e-mail : prenom.nom@ → PN). */
+  readonly initials = computed(() => {
+    const parts = this.localParts();
+    const local = (this.auth.user()?.email ?? '?').split('@')[0];
+    return (parts.length > 1 ? parts[0][0] + parts[1][0] : local.slice(0, 2)).toUpperCase();
+  });
+
+  readonly displayName = computed(() =>
+    this.localParts()
+      .map((part) => part[0].toUpperCase() + part.slice(1))
+      .join(' '),
+  );
+
+  /** Règles du nouveau mot de passe, cochées au fil de la saisie. */
+  readonly checks = computed(() => {
+    const { currentPassword = '', newPassword = '', confirmPassword = '' } = this.values();
+    return [
+      { label: '8 caractères minimum', ok: newPassword.length >= 8 },
+      { label: 'Différent de l’actuel', ok: !!newPassword && newPassword !== currentPassword },
+      { label: 'Confirmation identique', ok: !!newPassword && newPassword === confirmPassword },
+    ];
+  });
+
+  private localParts(): string[] {
+    return (this.auth.user()?.email ?? '').split('@')[0].split(/[._-]+/).filter(Boolean);
+  }
 
   submit(): void {
     if (this.form.invalid || this.saving()) {
