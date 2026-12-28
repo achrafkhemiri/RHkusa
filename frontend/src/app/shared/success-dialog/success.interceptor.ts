@@ -7,7 +7,7 @@ import { SuccessDialogService, SuccessKind } from './success-dialog.service';
 /** À poser sur une requête qui ne doit pas afficher la fenêtre de succès. */
 export const SKIP_SUCCESS_DIALOG = new HttpContextToken<boolean>(() => false);
 
-const MUTATIONS = new Set(['POST', 'PUT', 'PATCH']);
+const MUTATIONS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /** Requêtes techniques, sans création ni modification visible par l'utilisateur. */
 const SILENT_PATHS = [/^\/auth\/(login|refresh|logout)$/, /^\/notifications(\/|$)/];
@@ -21,6 +21,7 @@ interface SuccessText {
 export function successTextFor(method: string, url: string): SuccessText {
   const path = url.slice(API_URL.length).split(/[?#]/)[0];
   const last = path.split('/').filter(Boolean).pop() ?? '';
+  if (method === 'DELETE') return deleteTextFor(path, last);
   const byAction: Record<string, SuccessText> = {
     decision: { kind: 'action', title: 'Décision enregistrée' },
     cancel: { kind: 'action', title: 'Annulation enregistrée' },
@@ -50,9 +51,21 @@ export function successTextFor(method: string, url: string): SuccessText {
   );
 }
 
+/** Titre après une suppression. */
+function deleteTextFor(path: string, last: string): SuccessText {
+  const byAction: Record<string, string> = {
+    photo: 'Photo retirée',
+    logo: 'Logo retiré',
+  };
+  if (/^\/configuration\/project-rules\//.test(path)) {
+    return { kind: 'delete', title: 'Configuration rétablie' };
+  }
+  return { kind: 'delete', title: byAction[last] ?? 'Suppression réussie' };
+}
+
 /**
- * Après chaque création ou modification réussie (POST, PUT, PATCH vers l'API), ouvre la
- * fenêtre « Opération réussie ». Les suppressions et les échecs n'ouvrent rien.
+ * Après chaque création, modification ou suppression réussie (POST, PUT, PATCH, DELETE vers
+ * l'API), ouvre la fenêtre « Opération réussie ». Les échecs n'ouvrent rien.
  */
 export const successInterceptor: HttpInterceptorFn = (request, next) => {
   const path = request.url.startsWith(API_URL)

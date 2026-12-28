@@ -38,6 +38,18 @@ describe('SuccessDialogService', () => {
     expect(service.current()).toBeNull();
   });
 
+  it('garde le titre de la modification quand une suppression l’accompagne', () => {
+    service.show({ kind: 'update', title: 'Modification réussie' });
+    service.show({ kind: 'delete', title: 'Photo retirée' });
+    expect(service.current()?.title).toBe('Modification réussie');
+
+    service.close();
+    service.show({ kind: 'delete', title: 'Suppression réussie' });
+    expect(service.current()).toEqual(
+      jasmine.objectContaining({ kind: 'delete', title: 'Suppression réussie' }),
+    );
+  });
+
   it('se ferme tout de suite sur demande', () => {
     service.show();
     service.close();

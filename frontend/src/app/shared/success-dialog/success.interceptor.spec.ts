@@ -39,11 +39,22 @@ describe('successInterceptor', () => {
     expect(dialog.show).toHaveBeenCalledTimes(3);
   });
 
-  it('n’ouvre rien pour une lecture, une suppression, un échec ou une requête technique', () => {
-    http.get(`${API_URL}/employees`).subscribe();
-    backend.expectOne(`${API_URL}/employees`).flush([]);
+  it('ouvre la fenêtre après une suppression réussie, mais pas après un échec', () => {
     http.delete(`${API_URL}/employees/e1`).subscribe();
     backend.expectOne(`${API_URL}/employees/e1`).flush({});
+    http.delete(`${API_URL}/roles/r1`).subscribe({ error: () => undefined });
+    backend
+      .expectOne(`${API_URL}/roles/r1`)
+      .flush({ message: 'x' }, { status: 409, statusText: 'Conflict' });
+    http.delete(`${API_URL}/notifications/n1`).subscribe();
+    backend.expectOne(`${API_URL}/notifications/n1`).flush({});
+
+    expect(dialog.show).toHaveBeenCalledOnceWith({ kind: 'delete', title: 'Suppression réussie' });
+  });
+
+  it('n’ouvre rien pour une lecture, un échec ou une requête technique', () => {
+    http.get(`${API_URL}/employees`).subscribe();
+    backend.expectOne(`${API_URL}/employees`).flush([]);
     http.post(`${API_URL}/employees`, {}).subscribe({ error: () => undefined });
     backend
       .expectOne(`${API_URL}/employees`)
@@ -84,5 +95,16 @@ describe('successInterceptor', () => {
     );
     expect(successTextFor('POST', `${API_URL}/employees/1/photo`).kind).toBe('update');
     expect(successTextFor('POST', `${API_URL}/leaves/requests?x=1`).title).toBe('Création réussie');
+    expect(successTextFor('DELETE', `${API_URL}/employees/1/photo`).title).toBe('Photo retirée');
+    expect(successTextFor('DELETE', `${API_URL}/organization/companies/1/logo`).title).toBe(
+      'Logo retiré',
+    );
+    expect(successTextFor('DELETE', `${API_URL}/configuration/project-rules/c1`).title).toBe(
+      'Configuration rétablie',
+    );
+    expect(successTextFor('DELETE', `${API_URL}/training/courses/1`)).toEqual({
+      kind: 'delete',
+      title: 'Suppression réussie',
+    });
   });
 });
