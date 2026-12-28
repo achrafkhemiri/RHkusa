@@ -77,7 +77,6 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .search-field input:focus { outline: 0; }
 
 .role-context { align-items: center; background: var(--surface-2); border: 1px solid var(--accent-line); border-radius: .8rem; display: flex; gap: .75rem; margin: 1rem 0 1.1rem; padding: .75rem .85rem; }
-.role-avatar { align-items: center; background: var(--accent-soft); border-radius: .65rem; color: var(--accent-text); display: flex; flex: 0 0 auto; font-size: .9rem; font-weight: 750; height: 2.25rem; justify-content: center; width: 2.25rem; }
 .role-context-copy { display: grid; gap: .2rem; min-width: 0; }
 .role-context-copy strong { color: var(--text); font-size: .84rem; }
 .role-context-copy span { color: var(--text-4); font-size: .73rem; }
