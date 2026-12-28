@@ -14,6 +14,7 @@ import {
 import { BuildOptions, formatShortDate, shiftMonth, todayIso } from './calendar-grid';
 import { AudienceTreeComponent } from './audience-tree.component';
 import { LeaveCalendarComponent } from './leave-calendar.component';
+import { FocusTargetDirective } from '../../../shared/focus-target';
 
 interface EventDraft {
   id: string | null;
@@ -34,7 +35,7 @@ interface EventDraft {
  */
 @Component({
   selector: 'app-leave-planning-dialog',
-  imports: [FormsModule, LeaveCalendarComponent, AudienceTreeComponent],
+  imports: [FormsModule, LeaveCalendarComponent, AudienceTreeComponent, FocusTargetDirective],
   templateUrl: './leave-planning-dialog.component.html',
   styleUrls: ['../../../shared/page.scss', './leave-planning-dialog.component.scss'],
 })
@@ -83,14 +84,28 @@ export class LeavePlanningDialogComponent {
   readonly approvedCount = computed(() => this.shown()?.leaves.filter((leave) => leave.status === 'APPROVED').length ?? 0);
   readonly pendingCount = computed(() => this.shown()?.leaves.filter((leave) => leave.status === 'PENDING').length ?? 0);
 
-  open(): void {
+  open(at?: { year: number; month: number }): void {
     const element = this.dialog()?.nativeElement;
     if (!element) return;
     this.error.set('');
     this.success.set('');
-    element.showModal();
+    if (!element.open) element.showModal();
     const now = new Date();
-    this.load(this.data()?.year ?? now.getFullYear(), this.data()?.month ?? now.getMonth() + 1);
+    this.load(
+      at?.year ?? this.data()?.year ?? now.getFullYear(),
+      at?.month ?? this.data()?.month ?? now.getMonth() + 1,
+    );
+  }
+
+  /** Ouvre le calendrier au mois de l'événement (clic sur une notification), qui y est surligné. */
+  openOnEvent(id: string): void {
+    this.api.locateEvent(id).subscribe({
+      next: (located) => this.open(located),
+      error: () => {
+        this.open();
+        this.error.set('Cet événement n’existe plus ou ne vous concerne plus.');
+      },
+    });
   }
 
   close(): void {

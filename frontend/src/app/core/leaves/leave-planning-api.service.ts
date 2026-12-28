@@ -128,6 +128,11 @@ export class LeavePlanningApiService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${API_URL}/leaves`;
 
+  /** Mois où commence un événement visible (ouvrir le calendrier depuis une notification). */
+  locateEvent(id: string): Observable<{ id: string; year: number; month: number }> {
+    return this.http.get<{ id: string; year: number; month: number }>(`${this.baseUrl}/events/${id}/month`);
+  }
+
   planning(year: number, month: number): Observable<PlanningMonth> {
     return this.http.get<PlanningMonth>(`${this.baseUrl}/planning`, { params: { year, month } });
   }

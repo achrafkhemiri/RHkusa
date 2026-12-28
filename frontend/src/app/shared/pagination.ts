@@ -1,4 +1,4 @@
-import { Component, computed, input, linkedSignal, signal, Signal, WritableSignal } from '@angular/core';
+import { Component, computed, input, linkedSignal, signal, Signal, untracked, WritableSignal } from '@angular/core';
 
 /** Nombre de lignes par page proposé à l'utilisateur. */
 export const PAGE_SIZE_OPTIONS = [5, 10, 15] as const;
@@ -18,6 +18,11 @@ export interface Pager<T> {
   /** Numéro de la première et de la dernière ligne affichées. */
   readonly from: Signal<number>;
   readonly to: Signal<number>;
+  /**
+   * Affiche la page qui contient la première ligne correspondante ; faux si la liste ne la
+   * contient pas (notification : aller à l'élément concerné).
+   */
+  reveal(match: (item: T) => boolean): boolean;
 }
 
 /**
@@ -34,7 +39,17 @@ export function pager<T>(source: () => T[], initialSize = DEFAULT_PAGE_SIZE): Pa
   const items = computed(() => source().slice((current() - 1) * size(), current() * size()));
   const from = computed(() => (total() ? (current() - 1) * size() + 1 : 0));
   const to = computed(() => Math.min(current() * size(), total()));
-  return { items, page, current, pageCount, total, size, from, to };
+  const reveal = (match: (item: T) => boolean): boolean => {
+    const index = source().findIndex(match);
+    if (index < 0) return false;
+    untracked(() => {
+      // Lecture d'abord : une liste qui vient de changer ne ramène plus à la page 1 ensuite.
+      page();
+      page.set(Math.floor(index / size()) + 1);
+    });
+    return true;
+  };
+  return { items, page, current, pageCount, total, size, from, to, reveal };
 }
 
 /** Barre de pagination sous un tableau ; masquée quand la liste tient dans la plus petite taille (5 lignes). */

@@ -136,6 +136,26 @@ export class LeavePlanningService {
    * Mois du calendrier : pour les RH, les congés et projets de leur périmètre (organigramme) ;
    * pour un employé, ses congés et ses projets.
    */
+  /**
+   * Mois où commence un événement, pour ouvrir le calendrier dessus (clic sur une
+   * notification). Introuvable s'il n'existe pas ou n'apparaît pas dans le calendrier de
+   * l'utilisateur.
+   */
+  async locateEvent(id: string, user: AuthenticatedUser) {
+    const event = await this.prisma.calendarEvent.findUnique({
+      where: { id },
+      select: { id: true, startDate: true },
+    });
+    if (!event) throw new NotFoundException('Event not found');
+    const year = event.startDate.getUTCFullYear();
+    const month = event.startDate.getUTCMonth() + 1;
+    const view = await this.planning(user, year, month);
+    if (!view.events.some((item) => item.id === id)) {
+      throw new NotFoundException('Event not found');
+    }
+    return { id, year, month };
+  }
+
   async planning(user: AuthenticatedUser, year: number, month: number) {
     const range = this.monthRange(year, month);
     if (user.permissions.includes(LEAVE_READ_ALL)) {

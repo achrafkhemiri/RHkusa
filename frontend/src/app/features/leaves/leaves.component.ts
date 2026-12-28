@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal, untracked, viewChild } from '@angular/core';
 import {
   FormControl,
   FormGroup,
@@ -25,6 +25,7 @@ import { LeaveReviewDialogComponent } from './calendar/leave-review-dialog.compo
 import { LeaveCancelDialogComponent } from './cancel-dialog/leave-cancel-dialog.component';
 
 import { PaginatorComponent, pager } from '../../shared/pagination';
+import { FOCUS_PARAM, FocusTargetDirective, revealFocus } from '../../shared/focus-target';
 
 /** Demande existante renvoyée par le serveur quand la période chevauche (409). */
 interface ConflictingRequest {
@@ -37,7 +38,7 @@ interface ConflictingRequest {
 
 @Component({
   selector: 'app-leaves',
-  imports: [PaginatorComponent, ReactiveFormsModule, LeavePlanningDialogComponent, LeaveReviewDialogComponent, LeaveCancelDialogComponent, LeaveExpiryDialogComponent],
+  imports: [PaginatorComponent, FocusTargetDirective, ReactiveFormsModule, LeavePlanningDialogComponent, LeaveReviewDialogComponent, LeaveCancelDialogComponent, LeaveExpiryDialogComponent],
   template: `
     <section class="leaves-page">
       <header class="page-heading">
@@ -158,7 +159,7 @@ interface ConflictingRequest {
                 </thead>
                 <tbody>
                   @for (request of toApprovePager.items(); track request.id) {
-                    <tr>
+                    <tr [appFocusTarget]="request.id">
                       <td><span class="employee-code">{{ request.employee.employeeNumber || '—' }}</span></td>
                       <td>{{ employeeName(request.employee) }}</td>
                       <td>{{ request.leaveType.name }}</td>
@@ -216,7 +217,7 @@ interface ConflictingRequest {
               </thead>
               <tbody>
                 @for (request of requestsPager.items(); track request.id) {
-                  <tr [id]="'leave-request-' + request.id" [class.is-highlighted]="highlightedRequestId() === request.id">
+                  <tr [id]="'leave-request-' + request.id" [class.is-highlighted]="highlightedRequestId() === request.id" [appFocusTarget]="request.id">
                     @if (isManager()) {
                       <td><span class="employee-code">{{ request.employee.employeeNumber || '—' }}</span></td>
                       <td>{{ employeeName(request.employee) }}</td>
@@ -289,7 +290,8 @@ interface ConflictingRequest {
               </thead>
               <tbody>
                 @for (balance of balancesPager.items(); track balance.id) {
-                  <tr>
+                  <!-- Rappel d'échéance (employé) : ses soldes du type de congé concerné. -->
+                  <tr [appFocusTarget]="seesAllBalances() ? balance.id : [balance.id, balance.leaveTypeId]">
                     @if (seesAllBalances()) {
                       <td><span class="employee-code">{{ balance.employee?.employeeNumber || '—' }}</span></td>
                       <td>{{ employeeName(balance.employee) }}</td>
@@ -760,6 +762,36 @@ export class LeavesComponent implements OnInit {
   private openedFromLink = false;
   private openedExpiry = false;
   private readonly expiryDialog = viewChild(LeaveExpiryDialogComponent);
+  private readonly planningDialog = viewChild(LeavePlanningDialogComponent);
+
+  constructor() {
+    // Clic sur une notification : la demande (ou le solde) concernée, sur la bonne page du
+    // tableau, avec le filtre « Toutes » si le filtre en cours la cache.
+    revealFocus((id) => {
+      const isRequest = (request: LeaveRequest) => request.id === id;
+      if (this.toApprovePager.reveal(isRequest)) return;
+      if (this.requests().some(isRequest)) {
+        if (!this.filteredRequests().some(isRequest)) untracked(() => this.requestFilter.set('ALL'));
+        this.requestsPager.reveal(isRequest);
+        return;
+      }
+      if (!this.seesAllBalances()) {
+        this.balancesPager.reveal((balance) => balance.id === id || balance.leaveTypeId === id);
+      }
+    });
+    // Notification d'un événement : le calendrier s'ouvre au mois de l'événement. Une
+    // alerte « Soldes à échéance » reçue alors que la page est déjà ouverte rouvre la fenêtre
+    // (à l'arrivée sur la page, load() l'ouvre).
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      const focus = params.get(FOCUS_PARAM);
+      if (!focus) return;
+      if (params.has('calendrier')) {
+        setTimeout(() => this.planningDialog()?.openOnEvent(focus));
+      } else if (params.has('echeances') && this.openedExpiry) {
+        setTimeout(() => this.expiryDialog()?.open());
+      }
+    });
+  }
 
   readonly requestForm = new FormGroup({
     leaveTypeId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),

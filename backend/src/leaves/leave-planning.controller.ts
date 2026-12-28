@@ -68,6 +68,16 @@ export class LeavePlanningController {
     return this.planning.listEvents(year, month, user);
   }
 
+  /** Mois d'un événement visible par l'utilisateur (ouvrir le calendrier depuis une notification). */
+  @Get('events/:id/month')
+  @RequirePermissions('leave.read')
+  locateEvent(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.planning.locateEvent(id, user);
+  }
+
   /** Branches, départements, équipes et employés, pour choisir le public d'un événement. */
   @Get('events/audiences')
   @RequirePermissions('leave.event.manage')

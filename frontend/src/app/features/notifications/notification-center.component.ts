@@ -7,6 +7,46 @@ import {
   NotificationsApiService,
 } from '../../core/notifications/notifications-api.service';
 import { NotificationsRealtimeService } from '../../core/notifications/notifications-realtime.service';
+import { FOCUS_PARAM } from '../../shared/focus-target';
+
+/** Page d'une notification et élément à y montrer (?focus=), d'après son type. */
+export function notificationTarget(item: Pick<AppNotification, 'type' | 'entityId'>): {
+  path: string;
+  queryParams: Record<string, string>;
+} {
+  const focus: Record<string, string> = item.entityId ? { [FOCUS_PARAM]: item.entityId } : {};
+  switch (item.type) {
+    // Alerte d'échéance des soldes (RH) : « Soldes à échéance », sur le type de congé.
+    case 'LEAVE_BALANCE_EXPIRING':
+      return { path: '/requests/leaves', queryParams: { echeances: '1', ...focus } };
+    // Rappel à l'employé : ses soldes du type de congé concerné.
+    case 'LEAVE_BALANCE_REMINDER':
+      return { path: '/requests/leaves', queryParams: focus };
+    // Événement du calendrier : le calendrier s'ouvre au mois de l'événement.
+    case 'CALENDAR_EVENT':
+      return { path: '/requests/leaves', queryParams: { calendrier: '1', ...focus } };
+    case 'LEGAL_DEADLINE_DUE':
+      return { path: '/administration/legal', queryParams: focus };
+    // Demande soumise, étape validée, décision : la demande dans « Demandes » / « Mes demandes ».
+    case 'TRAINING_REQUEST_SUBMITTED':
+    case 'TRAINING_REQUEST_DECIDED':
+    case 'TRAINING_REQUEST_UPDATED':
+      return { path: '/training/requests', queryParams: focus };
+    // Inscription à un cours : l'inscription à ce cours.
+    case 'TRAINING_ENROLLED':
+      return { path: '/training/enrollments', queryParams: focus };
+    // Tâche assignée (la tâche) ou ajout à un projet (la carte du projet).
+    case 'PROJECT_MEMBER_ADDED':
+    case 'PROJECT_TASK_ASSIGNED':
+      return { path: '/projects/my-work', queryParams: focus };
+    case 'CERTIFICATE_REQUEST_SUBMITTED':
+    case 'CERTIFICATE_REQUEST_DECIDED':
+      return { path: '/requests/certificates', queryParams: focus };
+    // Demandes de congé : soumise, décidée, annulée.
+    default:
+      return { path: '/requests/leaves', queryParams: focus };
+  }
+}
 
 @Component({
   selector: 'app-notification-center',
@@ -304,35 +344,8 @@ export class NotificationCenterComponent implements OnInit {
 
   openNotification(item: AppNotification): void {
     this.open.set(false);
-    void this.router.navigateByUrl(this.targetUrl(item.type));
-  }
-
-  /** Page a notification leads to, from its type. */
-  private targetUrl(type: string): string {
-    // Alerte d'échéance des soldes : ouvre directement « Soldes à échéance » (RH).
-    if (type === 'LEAVE_BALANCE_EXPIRING') {
-      return '/requests/leaves?echeances=1';
-    }
-    if (type === 'LEGAL_DEADLINE_DUE') {
-      return '/administration/legal';
-    }
-    if (type === 'TRAINING_REQUEST_SUBMITTED') {
-      return '/training/requests';
-    }
-    // Décision ou étape validée : « Mes demandes » montre le statut et le motif (accès inclus).
-    if (type === 'TRAINING_REQUEST_DECIDED' || type === 'TRAINING_REQUEST_UPDATED') {
-      return '/training/requests';
-    }
-    if (type === 'TRAINING_ENROLLED') {
-      return '/training/enrollments';
-    }
-    if (type === 'PROJECT_MEMBER_ADDED' || type === 'PROJECT_TASK_ASSIGNED') {
-      return '/projects/my-work';
-    }
-    if (type === 'CERTIFICATE_REQUEST_SUBMITTED' || type === 'CERTIFICATE_REQUEST_DECIDED') {
-      return '/requests/certificates';
-    }
-    return '/requests/leaves';
+    const target = notificationTarget(item);
+    void this.router.navigate([target.path], { queryParams: target.queryParams });
   }
 
   private markAllRead(): void {

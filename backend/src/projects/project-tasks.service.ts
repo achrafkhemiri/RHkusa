@@ -121,7 +121,7 @@ export class ProjectTasksService {
         },
         include: taskInclude,
       });
-      await this.notifyAssignee(tx, project, task.title, assigneeId, user);
+      await this.notifyAssignee(tx, project, task, assigneeId, user);
       return this.present(task, true, null);
     });
   }
@@ -155,7 +155,7 @@ export class ProjectTasksService {
         include: taskInclude,
       });
       if (assigneeId && assigneeId !== existing.assigneeEmployeeId) {
-        await this.notifyAssignee(tx, project, task.title, assigneeId, user);
+        await this.notifyAssignee(tx, project, task, assigneeId, user);
       }
       return this.present(task, true, null);
     });
@@ -433,7 +433,7 @@ export class ProjectTasksService {
   private async notifyAssignee(
     tx: Prisma.TransactionClient,
     project: ProjectAccess,
-    title: string,
+    task: { id: string; title: string },
     assigneeId: string | null,
     actor: AuthenticatedUser,
   ) {
@@ -447,8 +447,9 @@ export class ProjectTasksService {
     await this.notifications.notifyUser(tx, member.employee.userId, {
       type: NotificationType.PROJECT_TASK_ASSIGNED,
       title: 'Nouvelle tâche',
-      message: `Projet « ${project.name} »${company} : la tâche « ${title} » vous a été assignée.`,
-      entityId: project.id,
+      message: `Projet « ${project.name} »${company} : la tâche « ${task.title} » vous a été assignée.`,
+      // La tâche elle-même : un clic sur la notification la montre dans « Mes tâches ».
+      entityId: task.id,
     });
   }
 

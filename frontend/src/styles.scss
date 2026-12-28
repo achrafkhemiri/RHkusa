@@ -480,3 +480,61 @@ html input.auto-code.auto-code:focus {
   font-size: 0.72em;
   font-weight: 500;
 }
+
+/*
+ * Élément ouvert depuis une notification : surbrillance pendant 2 s (la classe est retirée
+ * par FocusTargetService). Les animations l'emportent sur les styles des composants ; le
+ * style fixe reste visible quand les animations sont réduites.
+ */
+.focus-highlight:not(tr) {
+  animation: focus-pulse 1s ease-in-out 2;
+  background-color: var(--accent-soft) !important;
+  border-radius: var(--radius-md, 12px);
+  box-shadow: 0 0 0 2px var(--accent);
+  outline: none;
+}
+
+tr.focus-highlight > td,
+tr.focus-highlight > th {
+  animation: focus-cell-pulse 1s ease-in-out 2;
+  background-color: var(--accent-soft);
+  box-shadow:
+    inset 0 2px 0 var(--accent),
+    inset 0 -2px 0 var(--accent);
+}
+
+tr.focus-highlight > :first-child {
+  box-shadow:
+    inset 2px 0 0 var(--accent),
+    inset 0 2px 0 var(--accent),
+    inset 0 -2px 0 var(--accent);
+}
+
+tr.focus-highlight > :last-child {
+  box-shadow:
+    inset -2px 0 0 var(--accent),
+    inset 0 2px 0 var(--accent),
+    inset 0 -2px 0 var(--accent);
+}
+
+@keyframes focus-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px var(--accent),
+      0 0 0 7px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+}
+
+@keyframes focus-cell-pulse {
+  0%,
+  100% {
+    background-color: var(--accent-soft);
+  }
+  50% {
+    background-color: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  }
+}

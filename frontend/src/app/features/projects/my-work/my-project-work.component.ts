@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, OnInit, signal, viewChild } from '@angular/core';
+import { Component, computed, inject, OnInit, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { apiErrorMessage } from '../../../core/http-error';
 import {
@@ -18,10 +18,11 @@ type TaskFilter = 'OPEN' | ProjectTaskStatus | 'ALL';
 
 /** Compte employé : les projets dont il est membre et les tâches qui lui sont assignées. */
 import { PaginatorComponent, pager } from '../../../shared/pagination';
+import { FocusTargetDirective, revealFocus } from '../../../shared/focus-target';
 
 @Component({
   selector: 'app-my-project-work',
-  imports: [PaginatorComponent, DatePipe, FormsModule, ProjectTasksDialogComponent],
+  imports: [PaginatorComponent, FocusTargetDirective, DatePipe, FormsModule, ProjectTasksDialogComponent],
   styleUrls: ['../../../shared/page.scss', './my-project-work.component.scss'],
   template: `
     <section class="page-heading">
@@ -73,7 +74,7 @@ import { PaginatorComponent, pager } from '../../../shared/pagination';
                 </thead>
                 <tbody>
                   @for (task of tasksPager.items(); track task.id) {
-                    <tr [class.is-overdue]="isOverdue(task)">
+                    <tr [class.is-overdue]="isOverdue(task)" [appFocusTarget]="task.id">
                       <td>
                         <strong>{{ task.title }}</strong>
                         @if (task.description) { <small>{{ task.description }}</small> }
@@ -103,7 +104,7 @@ import { PaginatorComponent, pager } from '../../../shared/pagination';
           <header class="block-heading"><h2>Mes projets</h2></header>
           <div class="project-grid">
             @for (project of data.projects; track project.id) {
-              <article class="project-card">
+              <article class="project-card" [appFocusTarget]="project.id">
                 <div class="project-top">
                   <div>
                     <h3>{{ project.name }}</h3>
@@ -162,6 +163,17 @@ export class MyProjectWorkComponent implements OnInit {
   });
 
   readonly overdueCount = computed(() => (this.work()?.tasks ?? []).filter((task) => this.isOverdue(task)).length);
+
+  constructor() {
+    // Clic sur une notification : la tâche assignée (filtre « Toutes » si besoin, bonne page),
+    // ou la carte du projet pour un ajout à un projet.
+    revealFocus((id) => {
+      const isTask = (task: ProjectTask) => task.id === id;
+      if (!(this.work()?.tasks ?? []).some(isTask)) return;
+      if (!this.filteredTasks().some(isTask)) untracked(() => this.filter.set('ALL'));
+      this.tasksPager.reveal(isTask);
+    });
+  }
 
   ngOnInit(): void {
     this.load();

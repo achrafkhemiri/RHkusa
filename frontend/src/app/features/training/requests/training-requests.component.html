@@ -143,7 +143,7 @@
         </thead>
         <tbody>
           @for (request of requestsPager.items(); track request.id) {
-            <tr>
+            <tr [appFocusTarget]="request.id">
               @if (scope() === 'pending') {
                 <td><strong>{{ personName(request.requester) }}</strong><small class="muted">{{ request.requester.email }}</small></td>
               }

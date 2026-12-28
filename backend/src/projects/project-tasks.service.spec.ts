@@ -89,7 +89,8 @@ describe('ProjectTasksService', () => {
       dev.id,
       expect.objectContaining({
         type: NotificationType.PROJECT_TASK_ASSIGNED,
-        entityId: 'project-id',
+        // La notification désigne la tâche, pour l'ouvrir directement.
+        entityId: 'task-id',
       }),
     );
   });

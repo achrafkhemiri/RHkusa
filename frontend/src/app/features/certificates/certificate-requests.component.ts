@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
-import { Component, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, OnInit, computed, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { catchError, forkJoin, map, of } from 'rxjs';
@@ -27,10 +27,11 @@ const STATUS_LABELS: Record<CertificateRequestStatus, string> = {
  * Les RH gardent en dessous la gestion des modèles et la génération directe.
  */
 import { PaginatorComponent, pager } from '../../shared/pagination';
+import { FocusTargetDirective, revealFocus } from '../../shared/focus-target';
 
 @Component({
   selector: 'app-certificate-requests',
-  imports: [PaginatorComponent, DatePipe, FormsModule, CertificatesComponent],
+  imports: [PaginatorComponent, FocusTargetDirective, DatePipe, FormsModule, CertificatesComponent],
   styleUrls: ['../../shared/page.scss'],
   styles: `
     .request-block { margin-bottom: 1.4rem; }
@@ -117,7 +118,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
               <thead><tr><th>Employé</th><th>Type</th><th>Motif</th><th>Demandée le</th><th>Action</th></tr></thead>
               <tbody>
                 @for (request of toApprovePager.items(); track request.id) {
-                  <tr>
+                  <tr [appFocusTarget]="request.id">
                     <td>{{ employeeName(request) }}</td>
                     <td>{{ request.template.name }}</td>
                     <td>{{ request.reason || '—' }}</td>
@@ -152,7 +153,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
               <thead><tr><th>Employé</th><th>Type</th><th>Motif</th><th>Demandée le</th><th>Statut</th><th>Action</th></tr></thead>
               <tbody>
                 @for (request of allRequestsPager.items(); track request.id) {
-                  <tr>
+                  <tr [appFocusTarget]="request.id">
                     <td>{{ employeeName(request) }}<small>{{ request.employee.employeeNumber }}</small></td>
                     <td>{{ request.template.name }}</td>
                     <td>{{ request.reason || '—' }}</td>
@@ -192,7 +193,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
               <thead><tr><th>Type</th><th>Motif</th><th>Demandée le</th><th>Statut</th><th>Action</th></tr></thead>
               <tbody>
                 @for (request of minePager.items(); track request.id) {
-                  <tr>
+                  <tr [appFocusTarget]="request.id">
                     <td>{{ request.template.name }}</td>
                     <td>{{ request.reason || '—' }}</td>
                     <td>{{ request.createdAt | date: 'dd/MM/yyyy' }}</td>
@@ -350,6 +351,21 @@ export class CertificateRequestsComponent implements OnInit {
     return 'Ex. dossier de visa, demande de prêt, inscription…';
   });
   private openedFromLink = false;
+
+  constructor() {
+    // Clic sur une notification : la demande concernée, sur la bonne page du tableau, avec
+    // le filtre « Toutes » si le filtre en cours la cache.
+    revealFocus((id) => {
+      const isRequest = (request: CertificateRequest) => request.id === id;
+      if (this.toApprovePager.reveal(isRequest)) return;
+      if (this.all().some(isRequest)) {
+        if (!this.filteredAll().some(isRequest)) untracked(() => this.statusFilter.set('ALL'));
+        this.allRequestsPager.reveal(isRequest);
+        return;
+      }
+      this.minePager.reveal(isRequest);
+    });
+  }
 
   ngOnInit(): void {
     this.load();

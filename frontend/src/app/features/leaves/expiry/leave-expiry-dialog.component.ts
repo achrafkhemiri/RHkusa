@@ -1,8 +1,9 @@
-import { Component, computed, ElementRef, inject, input, signal, viewChild } from '@angular/core';
+import { Component, computed, ElementRef, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { apiErrorMessage } from '../../../core/http-error';
 import { ExpiryOverview, ExpiryType, LeavesApiService } from '../../../core/leaves/leaves-api.service';
 import { formatDays } from '../leave-type-settings/leave-accrual-format';
+import { FocusTargetDirective, revealFocus } from '../../../shared/focus-target';
 
 /**
  * Soldes à échéance (RH) : pour chaque type de congé avec une date limite, les employés qui
@@ -10,13 +11,21 @@ import { formatDays } from '../leave-type-settings/leave-accrual-format';
  */
 @Component({
   selector: 'app-leave-expiry-dialog',
-  imports: [FormsModule],
+  imports: [FormsModule, FocusTargetDirective],
   templateUrl: './leave-expiry-dialog.component.html',
   styleUrls: ['../../../shared/page.scss', './leave-expiry-dialog.component.scss'],
 })
 export class LeaveExpiryDialogComponent {
   private readonly api = inject(LeavesApiService);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
+
+  constructor() {
+    // Alerte « Soldes à échéance » : sélectionne le type de congé concerné.
+    revealFocus((id) => {
+      const type = (this.overview()?.types ?? []).find((item) => item.id === id);
+      if (type && !this.isActive(type)) untracked(() => this.choose(type));
+    });
+  }
 
   readonly overview = signal<ExpiryOverview | null>(null);
   readonly loading = signal(false);

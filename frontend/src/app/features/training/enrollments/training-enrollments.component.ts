@@ -1,4 +1,4 @@
-import { Component, computed, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
+import { Component, computed, ElementRef, inject, OnInit, signal, untracked, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
@@ -16,10 +16,11 @@ import { YoutubePlayerComponent } from '../youtube-player/youtube-player.compone
 
 /** « Inscriptions »: my courses (with the video player), and for HR every enrollment. */
 import { PaginatorComponent, pager } from '../../../shared/pagination';
+import { FocusTargetDirective, revealFocus } from '../../../shared/focus-target';
 
 @Component({
   selector: 'app-training-enrollments',
-  imports: [PaginatorComponent, DatePipe, RouterLink, YoutubePlayerComponent],
+  imports: [PaginatorComponent, FocusTargetDirective, DatePipe, RouterLink, YoutubePlayerComponent],
   templateUrl: './training-enrollments.component.html',
   styleUrls: ['../../../shared/page.scss', '../training.scss', './training-enrollments.component.scss'],
 })
@@ -80,6 +81,39 @@ export class TrainingEnrollmentsComponent implements OnInit {
           `${personName(item.user)} ${item.user.email}`.toLowerCase().includes(term)),
     );
   });
+
+  /** Notification déjà cherchée dans « Toutes les inscriptions » (sinon : « Mes inscriptions »). */
+  private focusSearchedAll = '';
+
+  constructor() {
+    // Clic sur une notification d'inscription (identifiant du cours ou de l'inscription) :
+    // filtres retirés si besoin, bonne page du tableau, sinon « Mes inscriptions ».
+    revealFocus((id) => {
+      if (this.loading()) return;
+      const matches = (item: Enrollment) => this.focusIds(item).includes(id);
+      if (this.enrollments().some(matches)) {
+        if (!this.filtered().some(matches)) {
+          untracked(() => {
+            this.search.set('');
+            this.statusFilter.set('');
+            this.progressFilter.set('all');
+          });
+        }
+        this.enrollmentsPager.reveal(matches);
+        return;
+      }
+      if (this.scope() === 'all' && this.focusSearchedAll !== id) {
+        this.focusSearchedAll = id;
+        untracked(() => this.setScope('mine'));
+      }
+    });
+  }
+
+  /** Identifiants qui désignent cette inscription : elle-même, ou son cours pour mes inscriptions. */
+  focusIds(enrollment: Enrollment): string[] {
+    const mine = this.scope() === 'mine' || enrollment.user.id === this.auth.user()?.id;
+    return mine ? [enrollment.id, enrollment.course.id] : [enrollment.id];
+  }
 
   ngOnInit(): void {
     this.load();

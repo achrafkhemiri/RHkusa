@@ -7,7 +7,7 @@ import {
   NotificationsApiService,
 } from '../../core/notifications/notifications-api.service';
 import { NotificationsRealtimeService } from '../../core/notifications/notifications-realtime.service';
-import { NotificationCenterComponent } from './notification-center.component';
+import { NotificationCenterComponent, notificationTarget } from './notification-center.component';
 
 describe('NotificationCenterComponent', () => {
   const created = new Subject<AppNotification>();
@@ -73,5 +73,28 @@ describe('NotificationCenterComponent', () => {
     changed.next();
     await wait(350);
     expect(fixture.componentInstance.unreadCount()).toBe(0);
+  });
+});
+
+describe('notificationTarget', () => {
+  it('mène à l’élément concerné de chaque notification', () => {
+    const target = (type: string) => notificationTarget({ type, entityId: 'x1' });
+    expect(target('LEAVE_REQUEST_SUBMITTED')).toEqual({
+      path: '/requests/leaves',
+      queryParams: { focus: 'x1' },
+    });
+    expect(target('LEAVE_BALANCE_EXPIRING')).toEqual({
+      path: '/requests/leaves',
+      queryParams: { echeances: '1', focus: 'x1' },
+    });
+    expect(target('CALENDAR_EVENT').queryParams).toEqual({ calendrier: '1', focus: 'x1' });
+    expect(target('CERTIFICATE_REQUEST_DECIDED').path).toBe('/requests/certificates');
+    expect(target('TRAINING_REQUEST_UPDATED').path).toBe('/training/requests');
+    expect(target('TRAINING_ENROLLED').path).toBe('/training/enrollments');
+    expect(target('PROJECT_TASK_ASSIGNED').path).toBe('/projects/my-work');
+    expect(target('LEGAL_DEADLINE_DUE').path).toBe('/administration/legal');
+    expect(
+      notificationTarget({ type: 'LEAVE_REQUEST_DECIDED', entityId: null }).queryParams,
+    ).toEqual({});
   });
 });

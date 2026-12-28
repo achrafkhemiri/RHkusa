@@ -69,7 +69,7 @@
         </thead>
         <tbody>
           @for (enrollment of enrollmentsPager.items(); track enrollment.id) {
-            <tr>
+            <tr [appFocusTarget]="focusIds(enrollment)">
               <td><strong>{{ personName(enrollment.user) }}</strong><small class="muted">{{ enrollment.user.email }}</small></td>
               <td>{{ enrollment.course.title }}<small class="muted">{{ typeLabels[enrollment.course.courseType] }}{{ enrollment.course.isArchived ? ' · archivé' : '' }}</small></td>
               <td>{{ sourceLabels[enrollment.source] }}</td>
@@ -101,7 +101,7 @@
 } @else {
   <section class="my-list">
     @for (enrollment of filtered(); track enrollment.id) {
-      <article class="content-card my-course">
+      <article class="content-card my-course" [appFocusTarget]="focusIds(enrollment)">
         <div class="my-thumb" [class.video]="isVideo(enrollment)">
           @if (enrollment.course.youtubeVideoId) {
             <img [src]="'https://img.youtube.com/vi/' + enrollment.course.youtubeVideoId + '/mqdefault.jpg'" alt="" loading="lazy" />

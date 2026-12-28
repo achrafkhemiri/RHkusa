@@ -305,6 +305,39 @@ describe('LeavePlanningService', () => {
     expect(result.events[0].audienceLabel).toBe('Tout le personnel');
   });
 
+  it('locates the month of an event only when the user can see it', async () => {
+    prismaMock.employee.findUnique.mockResolvedValue({
+      id: 'e1',
+      teamId: 't1',
+      departmentId: 'd1',
+      branchId: null,
+    });
+    prismaMock.calendarEvent.findMany.mockResolvedValue([
+      { ...event(CalendarAudience.TEAM, ['t1']), id: 'mine' },
+      { ...event(CalendarAudience.TEAM, ['t2']), id: 'other' },
+    ]);
+    prismaMock.calendarEvent.findUnique.mockImplementation(
+      ({ where }: { where: { id: string } }) =>
+        Promise.resolve(
+          where.id === 'missing'
+            ? null
+            : { id: where.id, startDate: new Date('2027-01-14T00:00:00.000Z') },
+        ),
+    );
+
+    await expect(service.locateEvent('mine', employee)).resolves.toEqual({
+      id: 'mine',
+      year: 2027,
+      month: 1,
+    });
+    await expect(service.locateEvent('other', employee)).rejects.toThrow(
+      'Event not found',
+    );
+    await expect(service.locateEvent('missing', employee)).rejects.toThrow(
+      'Event not found',
+    );
+  });
+
   it('requires recipients for a targeted event and notifies them on creation', async () => {
     const dto = {
       title: 'Réunion équipe',

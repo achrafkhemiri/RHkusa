@@ -54,7 +54,7 @@
         <h3>Événements du mois</h3>
         <ul>
           @for (event of data()!.events; track event.id) {
-            <li>
+            <li [appFocusTarget]="event.id">
               <span class="event-type" [class]="'event-type type-' + event.type">{{ eventLabels[event.type] }}</span>
               <div class="event-text">
                 <strong>{{ event.title }}</strong>

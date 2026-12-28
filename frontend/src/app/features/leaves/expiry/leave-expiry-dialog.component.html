@@ -33,7 +33,7 @@
       }
 
       @if (active(); as type) {
-        <section [class]="'summary status-' + type.status">
+        <section [class]="'summary status-' + type.status" [appFocusTarget]="type.id">
           <div class="summary-main">
             <span class="status-pill">{{ statusLabel(type) }}</span>
             <h3>{{ type.name }}{{ type.companyName ? ' (' + type.companyName + ')' : '' }} — à prendre avant le {{ date(type.deadline) }}</h3>

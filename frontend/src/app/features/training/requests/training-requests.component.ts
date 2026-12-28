@@ -1,4 +1,4 @@
-import { Component, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, inject, OnInit, signal, untracked, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -26,11 +26,12 @@ type RequestsView = 'pending' | 'mine' | 'team';
  * puis « À valider » et « Mon équipe » pour un chef d'équipe ou un manager de département).
  */
 import { PaginatorComponent, pager } from '../../../shared/pagination';
+import { FocusTargetDirective, revealFocus } from '../../../shared/focus-target';
 import { RequestDetailsDialogComponent } from '../request-details/request-details-dialog.component';
 
 @Component({
   selector: 'app-training-requests',
-  imports: [PaginatorComponent, DatePipe, FormsModule, RequestDetailsDialogComponent],
+  imports: [PaginatorComponent, FocusTargetDirective, DatePipe, FormsModule, RequestDetailsDialogComponent],
   templateUrl: './training-requests.component.html',
   styleUrls: ['../../../shared/page.scss', '../training.scss', './training-requests.component.scss'],
 })
@@ -79,6 +80,27 @@ export class TrainingRequestsComponent implements OnInit {
       amount: null as number | null,
       justification: '',
     };
+  }
+
+  /** Onglets déjà parcourus pour trouver la demande d'une notification. */
+  private focusSearch = { id: '', tried: new Set<RequestsView>() };
+
+  constructor() {
+    // Clic sur une notification : la demande, sur la bonne page ; si l'onglet affiché ne la
+    // contient pas, l'autre onglet (« À traiter » / « Mes demandes ») est essayé.
+    revealFocus((id) => {
+      if (this.loading() || this.scope() === 'team') return;
+      if (this.requestsPager.reveal((request) => request.id === id)) return;
+      const pendingAvailable = this.showPendingTab();
+      untracked(() => {
+        if (this.focusSearch.id !== id) this.focusSearch = { id, tried: new Set() };
+        this.focusSearch.tried.add(this.scope());
+        const next = (['pending', 'mine'] as const).find(
+          (scope) => !this.focusSearch.tried.has(scope) && (scope === 'mine' || pendingAvailable),
+        );
+        if (next) this.setScope(next);
+      });
+    });
   }
 
   /** Demande affichée dans la fenêtre de détail. */

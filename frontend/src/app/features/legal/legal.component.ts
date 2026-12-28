@@ -12,11 +12,12 @@ import {
 } from '../../core/legal/legal-api.service';
 
 import { PaginatorComponent, pager } from '../../shared/pagination';
+import { FocusTargetDirective, revealFocus } from '../../shared/focus-target';
 import { previewCode } from '../../shared/sequential-code';
 
 @Component({
   selector: 'app-legal',
-  imports: [PaginatorComponent, ReactiveFormsModule],
+  imports: [PaginatorComponent, FocusTargetDirective, ReactiveFormsModule],
   template: `
     <section class="page-heading">
       <div>
@@ -117,7 +118,7 @@ import { previewCode } from '../../shared/sequential-code';
               </thead>
               <tbody>
                 @for (deadline of deadlinesPager.items(); track deadline.id) {
-                  <tr>
+                  <tr [appFocusTarget]="deadline.id">
                     <td>
                       <strong>{{ deadline.title }}</strong>
                       @if (deadline.description) {
@@ -631,6 +632,11 @@ export class LegalComponent implements OnInit {
     }),
     dueDate: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
   });
+
+  constructor() {
+    // Clic sur une alerte d'échéance : l'échéance, sur la bonne page du tableau.
+    revealFocus((id) => this.deadlinesPager.reveal((deadline) => deadline.id === id));
+  }
 
   ngOnInit(): void {
     this.load();
