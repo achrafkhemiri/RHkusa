@@ -9,9 +9,13 @@ import {
   DayOverride,
   Session,
   WEEK_DAYS,
+  WORK_REGIMES,
   WeekDay,
+  WorkRegime,
   WorkSchedule,
   WorkSchedulePayload,
+  formatWeeklyHours,
+  weeklyMinutes,
 } from '../../../core/configuration/configuration-api.service';
 
 interface ScheduleForm {
@@ -19,6 +23,8 @@ interface ScheduleForm {
   /** '' = horaire général (toutes les entreprises). */
   companyId: string;
   isStandard: boolean;
+  /** '' = régime non précisé. */
+  regime: WorkRegime | '';
   startDate: string;
   endDate: string;
   workingDays: WeekDay[];
@@ -44,6 +50,7 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
     name: isStandard ? 'Horaire standard' : '',
     companyId,
     isStandard,
+    regime: isStandard ? 'REGIME_40H' : '',
     startDate: '',
     endDate: '',
     workingDays: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
@@ -63,6 +70,21 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
   selector: 'app-work-schedules',
   imports: [DatePipe, FormsModule],
   styleUrls: ['../../../shared/page.scss', '../configuration.scss'],
+  styles: `
+    .regime-hint { color: var(--text-3); font-size: 0.78rem; line-height: 1.4; }
+    .weekly-total {
+      align-items: center;
+      background: var(--surface-2, #f6f7fb);
+      border: 1px solid var(--border, #e5e7ef);
+      border-radius: 0.6rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 0;
+      padding: 0.55rem 0.75rem;
+    }
+    .weekly-total.is-over { border-color: var(--warning-text, #b45309); }
+  `,
   template: `
     <section class="page-heading">
       <div>
@@ -128,6 +150,8 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
               <span class="chip" [class.chip-green]="schedule.isActive" [class.chip-grey]="!schedule.isActive">{{ schedule.isActive ? 'Actif' : 'Inactif' }}</span>
             </div>
             <dl>
+              <div><dt>Régime horaire</dt><dd>{{ regimeLabel(schedule.regime) }}</dd></div>
+              <div><dt>Durée hebdomadaire</dt><dd>{{ weeklyLabel(schedule) }}</dd></div>
               <div><dt>Jours travaillés</dt><dd>{{ daysLabel(schedule.workingDays) }}</dd></div>
               <div><dt>Jours de repos</dt><dd>{{ restDaysLabel(schedule.workingDays) }}</dd></div>
               <div><dt>Horaires</dt><dd>{{ sessionLabel(schedule) }}</dd></div>
@@ -189,6 +213,22 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
               </select>
             </label>
           }
+          <label class="field span-2">
+            <span>Régime horaire</span>
+            <select name="regime" [ngModel]="form.regime" (ngModelChange)="applyRegime($event)">
+              <option value="">Non précisé</option>
+              @for (regime of regimes; track regime.value) {
+                <option [value]="regime.value">{{ regime.label }}</option>
+              }
+            </select>
+            <small class="regime-hint">
+              @if (selectedRegime(); as regime) {
+                {{ regime.hint }}@if (regime.preset) { Choisir ce régime préremplit les jours et les heures, que vous pouvez ajuster. }
+              } @else {
+                Le régime sert de repère : la durée hebdomadaire est contrôlée par rapport à son plafond.
+              }
+            </small>
+          </label>
           @if (!form.isStandard) {
             <label class="field">
               <span>Du *</span>
@@ -237,6 +277,15 @@ function emptyForm(isStandard: boolean, companyId = ''): ScheduleForm {
               <input type="time" name="afternoonEndTime" [(ngModel)]="form.afternoonEndTime" />
             </label>
           }
+
+          <p class="weekly-total span-2" [class.is-over]="!!regimeProblem()" role="status">
+            Durée hebdomadaire : <strong>{{ formWeeklyLabel() }}</strong>
+            @if (regimeProblem(); as problem) {
+              <span class="chip chip-amber">{{ problem }}</span>
+            } @else if (selectedRegime()?.maxHours) {
+              <span class="chip chip-green">Conforme au régime</span>
+            }
+          </p>
 
           <p class="form-section span-2">Horaires particuliers par jour</p>
           <div class="span-2 team-list">
@@ -289,6 +338,7 @@ export class WorkSchedulesComponent implements OnInit {
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('scheduleDialog');
 
   readonly weekDays = WEEK_DAYS;
+  readonly regimes = WORK_REGIMES;
   readonly schedules = signal<WorkSchedule[]>([]);
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -363,7 +413,47 @@ export class WorkSchedulesComponent implements OnInit {
       : morning;
   }
 
+  regimeLabel(regime?: WorkRegime | null): string {
+    return this.regimes.find((item) => item.value === regime)?.label ?? 'Non précisé';
+  }
+
+  weeklyLabel(schedule: WorkSchedule): string {
+    return formatWeeklyHours(weeklyMinutes(schedule));
+  }
+
   // ── Fenêtre ──
+
+  selectedRegime() {
+    return this.regimes.find((item) => item.value === this.form.regime) ?? null;
+  }
+
+  formWeeklyLabel(): string {
+    return formatWeeklyHours(weeklyMinutes(this.form));
+  }
+
+  /** Dépassement du plafond du régime choisi (même règle que le serveur), sinon ''. */
+  regimeProblem(): string {
+    const regime = this.selectedRegime();
+    if (!regime?.maxHours) return '';
+    const total = weeklyMinutes(this.form);
+    const max = regime.maxHours * 60;
+    if (regime.value === 'PART_TIME') return total >= max ? `Doit rester sous ${regime.maxHours} h` : '';
+    return total > max ? `Dépasse ${regime.maxHours} h` : '';
+  }
+
+  /** Choix du régime : préremplit jours et heures (les horaires particuliers sont retirés). */
+  applyRegime(value: WorkRegime | ''): void {
+    this.form.regime = value;
+    const preset = this.regimes.find((item) => item.value === value)?.preset;
+    if (!preset) return;
+    this.form.workingDays = [...preset.workingDays];
+    this.form.startTime = preset.startTime;
+    this.form.endTime = preset.endTime;
+    this.form.hasDoubleSession = preset.hasDoubleSession;
+    this.form.afternoonStartTime = preset.afternoonStartTime ?? '13:00';
+    this.form.afternoonEndTime = preset.afternoonEndTime ?? '17:00';
+    this.form.dayOverrides = [];
+  }
 
   /** Jours travaillés encore libres pour un horaire particulier. */
   overrideDays() {
@@ -401,6 +491,7 @@ export class WorkSchedulesComponent implements OnInit {
       name: schedule.name,
       companyId: schedule.companyId ?? '',
       isStandard: schedule.isStandard,
+      regime: schedule.regime ?? '',
       startDate: schedule.startDate?.slice(0, 10) ?? '',
       endDate: schedule.endDate?.slice(0, 10) ?? '',
       workingDays: [...schedule.workingDays],
@@ -476,6 +567,10 @@ export class WorkSchedulesComponent implements OnInit {
     ) {
       return fail('La séance du matin doit finir avant celle de l’après-midi, qui doit commencer avant de finir.');
     }
+    const problem = this.regimeProblem();
+    if (problem) {
+      return fail(`${this.selectedRegime()?.label} : la durée hebdomadaire (${this.formWeeklyLabel()}) ${problem.toLowerCase()}. Ajustez les jours ou les heures, ou choisissez un autre régime.`);
+    }
     const days = form.dayOverrides.map((item) => item.day);
     if (new Set(days).size !== days.length) return fail('Un jour a deux horaires particuliers.');
     if (form.dayOverrides.some((item) => !item.startTime || !item.endTime || item.startTime >= item.endTime)) {
@@ -492,6 +587,7 @@ export class WorkSchedulesComponent implements OnInit {
       name: form.name.trim(),
       companyId: form.companyId || null,
       isStandard: form.isStandard,
+      regime: form.regime || null,
       startDate: form.isStandard ? null : form.startDate,
       endDate: form.isStandard ? null : form.endDate,
       workingDays: form.workingDays,

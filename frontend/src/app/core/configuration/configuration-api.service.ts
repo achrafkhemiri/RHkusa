@@ -82,8 +82,104 @@ export interface DayOverride extends Session {
   day: WeekDay;
 }
 
+/** Régime horaire (Code du travail tunisien). */
+export type WorkRegime = 'REGIME_48H' | 'REGIME_40H' | 'PART_TIME' | 'CUSTOM';
+
+export interface WorkRegimeOption {
+  value: WorkRegime;
+  label: string;
+  hint: string;
+  /** Durée hebdomadaire maximale (heures) ; null = libre. Temps partiel : strictement en dessous. */
+  maxHours: number | null;
+  /** Préréglage appliqué quand on choisit ce régime. */
+  preset?: Pick<Session, 'startTime' | 'endTime' | 'hasDoubleSession' | 'afternoonStartTime' | 'afternoonEndTime'> & {
+    workingDays: WeekDay[];
+  };
+}
+
+export const WORK_REGIMES: WorkRegimeOption[] = [
+  {
+    value: 'REGIME_48H',
+    label: 'Régime 48 h — 6 jours',
+    hint: 'Régime général : 48 h au plus par semaine, du lundi au samedi.',
+    maxHours: 48,
+    preset: {
+      workingDays: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'],
+      startTime: '08:00',
+      endTime: '12:00',
+      hasDoubleSession: true,
+      afternoonStartTime: '14:00',
+      afternoonEndTime: '18:00',
+    },
+  },
+  {
+    value: 'REGIME_40H',
+    label: 'Régime 40 h — 5 jours',
+    hint: '40 h au plus par semaine, du lundi au vendredi (samedi et dimanche de repos).',
+    maxHours: 40,
+    preset: {
+      workingDays: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
+      startTime: '08:00',
+      endTime: '12:00',
+      hasDoubleSession: true,
+      afternoonStartTime: '13:00',
+      afternoonEndTime: '17:00',
+    },
+  },
+  {
+    value: 'PART_TIME',
+    label: 'Temps partiel',
+    hint: 'Durée inférieure à la durée normale (moins de 40 h par semaine).',
+    maxHours: 40,
+    preset: {
+      workingDays: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
+      startTime: '08:00',
+      endTime: '12:00',
+      hasDoubleSession: false,
+      afternoonStartTime: null,
+      afternoonEndTime: null,
+    },
+  },
+  {
+    value: 'CUSTOM',
+    label: 'Personnalisé',
+    hint: 'Jours et heures libres, sans plafond contrôlé.',
+    maxHours: null,
+  },
+];
+
+const toMinutes = (time?: string | null) => {
+  if (!time) return 0;
+  const [hours, minutes] = time.split(':').map(Number);
+  return hours * 60 + minutes;
+};
+
+/** Minutes travaillées dans une journée (une ou deux séances). */
+export function sessionMinutes(session: Session): number {
+  let total = toMinutes(session.endTime) - toMinutes(session.startTime);
+  if (session.hasDoubleSession) total += toMinutes(session.afternoonEndTime) - toMinutes(session.afternoonStartTime);
+  return Math.max(0, total);
+}
+
+/** Minutes travaillées sur la semaine (horaire du jour particulier, sinon horaire général). */
+export function weeklyMinutes(schedule: Session & { workingDays: string[]; dayOverrides?: DayOverride[] }): number {
+  return schedule.workingDays.reduce((total, day) => {
+    const override = schedule.dayOverrides?.find((item) => item.day === day);
+    return total + sessionMinutes(override ?? schedule);
+  }, 0);
+}
+
+/** « 47 h 30 » */
+export function formatWeeklyHours(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / 60);
+  const rest = totalMinutes % 60;
+  return rest ? `${hours} h ${String(rest).padStart(2, '0')}` : `${hours} h`;
+}
+
 export interface WorkSchedulePayload extends Session {
   name: string;
+  /** Régime horaire ; null = non précisé. */
+  regime?: WorkRegime | null;
   /** Entreprise concernée ; null = horaire général (toutes les entreprises). */
   companyId?: string | null;
   isStandard: boolean;

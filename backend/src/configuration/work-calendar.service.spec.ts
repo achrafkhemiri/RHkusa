@@ -91,4 +91,57 @@ describe('WorkCalendarService — plan d’horaire', () => {
       }) as object,
     });
   });
+
+  it('enregistre le régime 40 h quand la semaine fait 40 h', async () => {
+    await service.createSchedule(
+      schedule({
+        regime: 'REGIME_40H',
+        startTime: '08:00',
+        endTime: '12:00',
+        hasDoubleSession: true,
+        afternoonStartTime: '13:00',
+        afternoonEndTime: '17:00',
+      }),
+    );
+    expect(tx.workSchedule.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ regime: 'REGIME_40H' }) as object,
+    });
+  });
+
+  it('refuse une semaine qui dépasse le plafond du régime', async () => {
+    // 6 jours × 8 h = 48 h : trop pour le régime 40 h.
+    await expect(
+      service.createSchedule(
+        schedule({
+          regime: 'REGIME_40H',
+          workingDays: [
+            'MONDAY',
+            'TUESDAY',
+            'WEDNESDAY',
+            'THURSDAY',
+            'FRIDAY',
+            'SATURDAY',
+          ],
+          startTime: '08:00',
+          endTime: '12:00',
+          hasDoubleSession: true,
+          afternoonStartTime: '14:00',
+          afternoonEndTime: '18:00',
+        }),
+      ),
+    ).rejects.toThrow('dépasse 40 h');
+    expect(tx.workSchedule.create).not.toHaveBeenCalled();
+  });
+
+  it('refuse un temps partiel à 40 h ou plus', async () => {
+    await expect(
+      service.createSchedule(
+        schedule({
+          regime: 'PART_TIME',
+          startTime: '08:00',
+          endTime: '16:00',
+        }),
+      ),
+    ).rejects.toThrow('inférieure à 40 h');
+  });
 });

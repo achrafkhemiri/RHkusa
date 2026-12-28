@@ -1310,6 +1310,8 @@ model WorkSchedule {
   // Entreprise concernée (ses jours de repos) ; vide = horaire général, pour toutes les entreprises
   companyId          String?
   isStandard         Boolean                   @default(false)
+  // Régime horaire : REGIME_48H, REGIME_40H, PART_TIME, CUSTOM (vide = non précisé)
+  regime             String?
   // Obligatoires pour un horaire spécial, vides pour l'horaire standard
   startDate          DateTime?
   endDate            DateTime?

@@ -5,6 +5,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import {
+  formatHours,
+  REGIME_LABELS,
+  REGIME_MAX_WEEKLY_HOURS,
+  weeklyMinutes,
+  type WorkRegime,
+} from './work-regimes';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateHolidayDto,
@@ -286,12 +293,27 @@ export class WorkCalendarService {
       seen.add(override.day);
       this.assertSession(override, `L’horaire du ${label}`);
     }
+    const regime = (dto.regime ?? null) as WorkRegime | null;
+    const maxHours = regime ? REGIME_MAX_WEEKLY_HOURS[regime] : null;
+    if (maxHours !== null) {
+      const total = weeklyMinutes(dto);
+      const exceeds =
+        regime === 'PART_TIME' ? total >= maxHours * 60 : total > maxHours * 60;
+      if (exceeds) {
+        throw new BadRequestException(
+          regime === 'PART_TIME'
+            ? `Temps partiel : la durée hebdomadaire (${formatHours(total)}) doit rester inférieure à ${maxHours} h.`
+            : `${REGIME_LABELS[regime!]} : la durée hebdomadaire (${formatHours(total)}) dépasse ${maxHours} h.`,
+        );
+      }
+    }
     const order = (day: string) =>
       (WEEK_DAYS.indexOf(day as (typeof WEEK_DAYS)[number]) + 6) % 7;
     return {
       name: dto.name,
       companyId: dto.companyId || null,
       isStandard: dto.isStandard,
+      regime,
       startDate,
       endDate,
       workingDays: [...dto.workingDays].sort((a, b) => order(a) - order(b)),

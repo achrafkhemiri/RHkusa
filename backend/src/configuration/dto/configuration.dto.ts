@@ -19,6 +19,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { WEEK_DAYS } from '../working-calendar';
+import { WORK_REGIMES } from '../work-regimes';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -153,6 +154,12 @@ export class WorkScheduleDto extends SessionDto {
 
   @IsBoolean()
   isStandard!: boolean;
+
+  /** Régime horaire (48 h, 40 h, temps partiel, personnalisé) ; null = non précisé. */
+  @IsOptional()
+  @ValidateIf((_dto, value) => value !== null)
+  @IsIn(WORK_REGIMES)
+  regime?: string | null;
 
   @ValidateIf((dto: WorkScheduleDto) => !dto.isStandard)
   @Matches(DATE_ONLY, { message: 'Date attendue au format AAAA-MM-JJ' })
