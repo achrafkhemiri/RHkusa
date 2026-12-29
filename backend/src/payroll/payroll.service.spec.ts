@@ -30,14 +30,27 @@ describe('PayrollService', () => {
     },
     payrollItem: {
       create: jest.fn(),
+      createMany: jest.fn(),
       findFirst: jest.fn(),
       delete: jest.fn(),
+    },
+    absenceRequest: {
+      findMany: jest.fn(),
+    },
+    workSchedule: {
+      findMany: jest.fn(),
+    },
+    publicHoliday: {
+      findMany: jest.fn(),
     },
     $transaction: jest.fn(),
   };
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    prismaMock.absenceRequest.findMany.mockResolvedValue([]);
+    prismaMock.workSchedule.findMany.mockResolvedValue([]);
+    prismaMock.publicHoliday.findMany.mockResolvedValue([]);
     prismaMock.$transaction.mockImplementation(
       (callback: (transaction: typeof prismaMock) => Promise<unknown>) =>
         callback(prismaMock),
@@ -155,6 +168,62 @@ describe('PayrollService', () => {
       },
     ]);
     expect(prismaMock.payrollPeriod.updateMany).toHaveBeenCalled();
+  });
+
+  it('retient sur la paie les absences approuvées avec retenue (taux horaire du mois)', async () => {
+    prismaMock.payrollPeriod.findUnique.mockResolvedValue({
+      id: 'period-id',
+      startDate: new Date('2027-01-01T00:00:00.000Z'),
+      endDate: new Date('2027-01-31T23:59:59.999Z'),
+      status: 'OPEN',
+    });
+    prismaMock.payrollEntry.count.mockResolvedValue(0);
+    prismaMock.employee.findMany.mockResolvedValue([
+      { id: 'employee-id', employeeNumber: 'EMP-001', hiredAt: null },
+    ]);
+    prismaMock.salarySetting.findMany.mockResolvedValue([
+      { employeeId: 'employee-id', monthlyGrossSalaryMillimes: 2080000 },
+    ]);
+    prismaMock.absenceRequest.findMany.mockResolvedValue([
+      {
+        employeeId: 'employee-id',
+        date: new Date('2027-01-12T00:00:00.000Z'),
+        durationMinutes: 120,
+        reviewerId: 'hr-user',
+        employee: { companyId: null, workScheduleId: null },
+      },
+    ]);
+    prismaMock.payrollEntry.createMany.mockResolvedValue({ count: 1 });
+    prismaMock.payrollEntry.findMany.mockResolvedValue([
+      { id: 'entry-id', employeeId: 'employee-id' },
+    ]);
+    prismaMock.payrollPeriod.updateMany.mockResolvedValue({ count: 1 });
+    jest
+      .spyOn(service, 'getPeriod')
+      .mockResolvedValue({} as Awaited<ReturnType<typeof service.getPeriod>>);
+
+    await service.calculatePeriod('period-id');
+
+    // Sans horaire : 48 h × 52 / 12 = 208 h par mois ; 2 h de 2 080 TND = 20 TND.
+    expect(prismaMock.payrollEntry.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          deductionsMillimes: 20000,
+          netSalaryMillimes: 2060000,
+        }),
+      ],
+    });
+    expect(prismaMock.payrollItem.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          entryId: 'entry-id',
+          type: 'DEDUCTION',
+          label: 'Absence du 12/01/2027 (2 h)',
+          amountMillimes: 20000,
+          createdById: 'hr-user',
+        },
+      ],
+    });
   });
 
   it('does not partially calculate a period when an active employee lacks a salary', async () => {

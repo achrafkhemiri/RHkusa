@@ -31,6 +31,15 @@ export const routes: Routes = [
           (module) => module.CertificateRequestsComponent,
         ),
     },
+    {
+      label: "Demandes d'absence",
+      path: 'absences',
+      permission: 'leave.read',
+      loadComponent: () =>
+        import('./features/absences/absence-requests.component').then(
+          (module) => module.AbsenceRequestsComponent,
+        ),
+    },
   ]),
   sectionRoute('administration', [
     {

@@ -57,6 +57,8 @@ export const WORKFLOW_MANAGE_PERMISSIONS: Record<WorkflowRequestType, string> =
     LEAVE: 'leave.manage',
     CERTIFICATE: 'certificate.manage',
     TRAINING: 'training.manage',
+    // Absences de quelques heures : validées comme les congés.
+    ABSENCE: 'leave.manage',
   };
 
 export interface WorkflowChain {

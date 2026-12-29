@@ -27,7 +27,7 @@ import {
 } from './working-calendar';
 
 /** Entreprise d'un employé : la sienne, sinon celle de sa branche, son département ou son équipe. */
-function employeeCompany(employee: {
+export function employeeCompany(employee: {
   companyId: string | null;
   branch?: { companyId: string } | null;
   department?: { companyId: string } | null;

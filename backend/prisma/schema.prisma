@@ -92,6 +92,8 @@ enum NotificationType {
   LEAVE_BALANCE_EXPIRING
   LEAVE_BALANCE_REMINDER
   TRAINING_REQUIRED
+  ABSENCE_REQUEST_SUBMITTED
+  ABSENCE_REQUEST_DECIDED
 }
 
 // Suivi d'une formation hors catalogue après son approbation
@@ -188,6 +190,7 @@ model User {
   refreshTokens               RefreshToken[]
   reviewedLeaveRequests       LeaveRequest[]       @relation("LeaveRequestReviewer")
   reviewedCertificateRequests CertificateRequest[] @relation("CertificateRequestReviewer")
+  reviewedAbsenceRequests     AbsenceRequest[]     @relation("AbsenceRequestReviewer")
   notifications               Notification[]
   uploadedDocuments           EmployeeDocument[]   @relation("EmployeeDocumentUploader")
   employeeHistoryEvents       EmployeeHistory[]    @relation("EmployeeHistoryActor")
@@ -353,6 +356,7 @@ model Employee {
   qualificationLinks  EmployeeQualification[]
   leaveRequests       LeaveRequest[]
   certificateRequests CertificateRequest[]
+  absenceRequests     AbsenceRequest[]
   leaveBalances       LeaveBalance[]
   contracts           EmploymentContract[]
   documents           EmployeeDocument[]
@@ -776,6 +780,40 @@ model CertificateRequest {
   @@index([status, createdAt])
 }
 
+enum AbsenceRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// Absence de courte durée (une heure, deux heures, une demi-journée…) dans une journée de travail.
+/// Suit le circuit ABSENCE (Configuration › Workflows) ; à l'accord final, le valideur choisit
+/// si l'absence est retenue sur le salaire (prise en compte au calcul de la paie).
+model AbsenceRequest {
+  id              String               @id @default(uuid()) @map("_id")
+  employeeId      String
+  // Jour de l'absence (minuit UTC) et créneau « HH:mm »
+  date            DateTime
+  startTime       String
+  endTime         String
+  // Temps de travail réellement manqué (pause déjeuner exclue)
+  durationMinutes Int
+  reason          String
+  status          AbsenceRequestStatus @default(PENDING)
+  approvalSteps   ApprovalStep[]
+  currentStep     Int                  @default(0)
+  reviewerId      String?
+  reviewerNote    String?
+  reviewedAt      DateTime?
+  // Choix de l'entreprise à l'accord : retenue sur salaire (vrai) ou absence payée (faux)
+  salaryDeduction Boolean?
+  employee        Employee             @relation(fields: [employeeId], references: [id])
+  reviewer        User?                @relation("AbsenceRequestReviewer", fields: [reviewerId], references: [id])
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+}
+
 model SalarySetting {
   id                         String   @id @default(uuid()) @map("_id")
   employeeId                 String
@@ -1068,18 +1106,18 @@ model ProjectMember {
 /// Règles de composition des projets (Configuration › Projets). companyId absent = règle générale ;
 /// une entreprise peut avoir la sienne (grande entreprise, start-up…).
 model ProjectRules {
-  id                 String   @id @default(uuid()) @map("_id")
+  id                 String              @id @default(uuid()) @map("_id")
   companyId          String?
-  maxScrumMasters    Int      @default(1)
-  maxProductOwners   Int      @default(1)
-  allowMultipleRoles Boolean  @default(false)
+  maxScrumMasters    Int                 @default(1)
+  maxProductOwners   Int                 @default(1)
+  allowMultipleRoles Boolean             @default(false)
   // Rôles qui créent et assignent les tâches par défaut : SCRUM_MASTER, PRODUCT_OWNER, MEMBER (tous les membres).
   // Vide = Scrum Master et Product Owner.
   taskAssignerRoles  String[]
   // Types de projets proposés à la création (vide = types par défaut)
   projectTypes       ProjectTypeConfig[]
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
   @@index([companyId])
 }
@@ -1436,6 +1474,7 @@ enum WorkflowRequestType {
   LEAVE
   TRAINING
   CERTIFICATE
+  ABSENCE
 }
 
 // Nature d'une étape : responsable désigné du demandeur (chef d'équipe, chef de département = MANAGER,

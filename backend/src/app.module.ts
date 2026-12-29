@@ -17,6 +17,7 @@ import { ProjectsModule } from './projects/projects.module';
 import { TrainingModule } from './training/training.module';
 import { ConfigurationModule } from './configuration/configuration.module';
 import { WorkflowsModule } from './workflows/workflows.module';
+import { AbsencesModule } from './absences/absences.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { WorkflowsModule } from './workflows/workflows.module';
     TrainingModule,
     ConfigurationModule,
     WorkflowsModule,
+    AbsencesModule,
   ],
   controllers: [AppController],
   providers: [AppService],
