@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { AuthService } from './core/auth/auth.service';
+import { AccountIdentityService } from './core/auth/account-identity.service';
 import { ThemeService } from './core/theme/theme.service';
 import { NotificationCenterComponent } from './features/notifications/notification-center.component';
 import { ConfirmDialogComponent } from './shared/confirm-dialog/confirm-dialog.component';
@@ -134,6 +135,8 @@ const NAVIGATION: NavGroup[] = [
 export class App {
   private readonly router = inject(Router);
   readonly auth = inject(AuthService);
+  /** Nom, photo, entreprise et logo de l'utilisateur connecté. */
+  readonly account = inject(AccountIdentityService);
   readonly theme = inject(ThemeService);
   readonly icons = ICONS;
   readonly logoutError = signal('');
@@ -175,17 +178,25 @@ export class App {
   /** En-tête de la barre latérale selon le profil : super administrateur, RH ou employé. */
   readonly brand = computed(() => {
     const roles = this.auth.user()?.roles ?? [];
-    if (roles.includes('ADMIN')) {
-      return { mark: 'SA', title: 'Super Admin', subtitle: 'Espace administration' };
-    }
-    if (roles.includes('HR_MANAGER')) {
-      return { mark: 'RH', title: 'Gestion RH', subtitle: 'Espace RH' };
-    }
-    return { mark: 'ME', title: 'Mon espace', subtitle: 'Espace employé' };
+    const space = roles.includes('ADMIN')
+      ? { mark: 'SA', title: 'Super Admin', subtitle: 'Espace administration' }
+      : roles.includes('HR_MANAGER')
+        ? { mark: 'RH', title: 'Gestion RH', subtitle: 'Espace RH' }
+        : { mark: 'ME', title: 'Mon espace', subtitle: 'Espace employé' };
+    // Employé rattaché à une entreprise : son nom (et son logo) à la place du titre de l'espace.
+    const company = this.account.identity()?.company;
+    return company ? { ...space, mark: this.initialsOf(company.name), title: company.name } : space;
   });
+
+  private initialsOf(name: string): string {
+    const words = name.trim().split(/\s+/).filter(Boolean);
+    return (words.length > 1 ? words[0][0] + words[1][0] : name.trim().slice(0, 2)).toUpperCase();
+  }
 
   /** Initiales affichées dans l'avatar (à partir de l'e-mail : prenom.nom@ → PN). */
   readonly initials = computed(() => {
+    const employee = this.account.identity()?.employee;
+    if (employee) return (employee.firstName.charAt(0) + employee.lastName.charAt(0)).toUpperCase();
     const local = (this.auth.user()?.email ?? '?').split('@')[0];
     const parts = local.split(/[._-]+/).filter(Boolean);
     const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : local.slice(0, 2);
@@ -193,6 +204,8 @@ export class App {
   });
 
   readonly displayName = computed(() => {
+    const employee = this.account.identity()?.employee;
+    if (employee) return `${employee.firstName} ${employee.lastName}`;
     const local = (this.auth.user()?.email ?? '').split('@')[0];
     return local
       .split(/[._-]+/)

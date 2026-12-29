@@ -13,7 +13,11 @@
       </button>
 
       <a class="brand" routerLink="/">
-        <span class="brand-mark">{{ brand().mark }}</span>
+        @if (account.logoUrl(); as logo) {
+          <span class="brand-mark has-logo"><img [src]="logo" [alt]="'Logo ' + brand().title" /></span>
+        } @else {
+          <span class="brand-mark">{{ brand().mark }}</span>
+        }
         <span class="brand-text">{{ brand().title }}<small>{{ brand().subtitle }}</small></span>
       </a>
 
@@ -105,7 +109,11 @@
           <span class="topbar-divider" aria-hidden="true"></span>
 
           <a class="profile-link" routerLink="/profile" routerLinkActive="active" title="Mon profil">
-            <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+            @if (account.photoUrl(); as photo) {
+              <img class="avatar has-photo" [src]="photo" alt="" aria-hidden="true" />
+            } @else {
+              <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+            }
             <span class="profile-text">
               <strong>{{ displayName() || user.email }}</strong>
               <span class="topbar-position">{{ user.roleNames?.length ? user.roleNames?.join(', ') : user.email }}</span>
