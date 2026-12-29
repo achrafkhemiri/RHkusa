@@ -158,6 +158,8 @@ enum ProjectRole {
   PRODUCT_OWNER
   DEVELOPER
   TESTER
+  // Cadre défini par le type de projet (Configuration › Projets) : voir ProjectMember.frameKey
+  FRAME
 }
 
 enum ProjectTaskStatus {
@@ -986,6 +988,13 @@ model Project {
   // Rôles qui créent et assignent les tâches de ce projet (défaut : règle de l'entreprise).
   // Vide = Scrum Master et Product Owner.
   taskAssignerRoles   String[]
+  // Type de projet choisi (clé dans la règle de l'entreprise) et son nom au moment de l'enregistrement
+  projectTypeKey      String?
+  projectTypeName     String?
+  // Objectif du projet (texte, KPI ou livrable selon le type)
+  objective           String?
+  // Cadres qui peuvent modifier le projet (copie de la configuration du type) ; vide = SM et PO
+  editorFrameKeys     String[]
   isArchived          Boolean         @default(false)
   archivedReason      String?
   archivedAt          DateTime?
@@ -1039,6 +1048,9 @@ model ProjectMember {
   role            ProjectRole
   // Spécialité tenue dans ce projet (issue des qualifications) : précise le rôle d'un membre de l'équipe.
   qualificationId String?
+  // Cadre du type de projet tenu par ce membre (ex. Chef de projet) et son libellé à l'enregistrement
+  frameKey        String?
+  frameLabel      String?
   project         Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
   employee        Employee       @relation(fields: [employeeId], references: [id])
   qualification   Qualification? @relation(fields: [qualificationId], references: [id])
@@ -1061,10 +1073,41 @@ model ProjectRules {
   // Rôles qui créent et assignent les tâches par défaut : SCRUM_MASTER, PRODUCT_OWNER, MEMBER (tous les membres).
   // Vide = Scrum Master et Product Owner.
   taskAssignerRoles  String[]
+  // Types de projets proposés à la création (vide = types par défaut)
+  projectTypes       ProjectTypeConfig[]
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
   @@index([companyId])
+}
+
+/// Type de projet (Agile / Scrum, Cycle en V, Audit…) : cadres attendus, objectif, qui assigne les tâches.
+type ProjectTypeConfig {
+  key                String
+  name               String
+  description        String?
+  isActive           Boolean              @default(true)
+  frames             ProjectFrameConfig[]
+  // HIDDEN | OPTIONAL | REQUIRED
+  objectiveMode      String               @default("OPTIONAL")
+  objectiveLabel     String?
+  // TEXT | KPI | DELIVERABLE
+  objectiveKind      String               @default("TEXT")
+  objectiveTemplates String[]
+  // Clés de cadres, ou MEMBER (tous les membres)
+  taskAssignerRoles  String[]
+}
+
+/// Dénomination d'un cadre de projet (Chef de projet, Sponsor, Scrum Master…) et ses bornes.
+type ProjectFrameConfig {
+  key            String
+  label          String
+  // min >= 1 : cadre obligatoire
+  min            Int     @default(0)
+  // Absent = illimité (1..N)
+  max            Int?
+  // Peut modifier le projet (comme le Scrum Master et le Product Owner jusqu'ici)
+  canEditProject Boolean @default(false)
 }
 
 // ── Formation (reprise de kusa-erp) ──

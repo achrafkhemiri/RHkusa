@@ -4,7 +4,7 @@ import { Observable } from 'rxjs';
 import { API_URL } from '../api';
 
 export type ProjectStatus = 'SCHEDULED' | 'ACTIVE' | 'CLOSED';
-export type ProjectRole = 'SCRUM_MASTER' | 'PRODUCT_OWNER' | 'DEVELOPER' | 'TESTER';
+export type ProjectRole = 'SCRUM_MASTER' | 'PRODUCT_OWNER' | 'DEVELOPER' | 'TESTER' | 'FRAME';
 
 export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   SCHEDULED: 'Planifié',
@@ -17,6 +17,7 @@ export const PROJECT_ROLE_LABELS: Record<ProjectRole, string> = {
   PRODUCT_OWNER: 'Product Owner',
   DEVELOPER: 'Développeur',
   TESTER: 'Testeur',
+  FRAME: 'Cadre',
 };
 
 export interface ProjectEmployee {
@@ -41,6 +42,9 @@ export interface ProjectCandidate extends ProjectEmployee {
 export interface ProjectMember {
   id: string;
   role: ProjectRole;
+  /** Cadre du type de projet tenu par ce membre (ex. PROJECT_MANAGER) et son libellé. */
+  frameKey?: string | null;
+  frameLabel?: string | null;
   /** Spécialité tenue dans le projet (prioritaire sur le rôle pour l'affichage). */
   qualification?: { id: string; label: string } | null;
   employee: ProjectEmployee & { userId?: string | null };
@@ -64,6 +68,10 @@ export interface Project {
   members: ProjectMember[];
   /** Rôles qui créent et assignent les tâches de ce projet. */
   taskAssignerRoles?: TaskAssignerRole[];
+  /** Type de projet (Configuration › Projets) et son nom à l'enregistrement. */
+  projectTypeKey?: string | null;
+  projectTypeName?: string | null;
+  objective?: string | null;
   isDelayed: boolean;
   /** Share of the planned period elapsed, 0–100. */
   progress: number;
@@ -94,9 +102,18 @@ export interface ProjectSpecialty {
   role?: { id: string; name: string } | null;
 }
 
-/** Libellé du rôle d'un membre : sa spécialité dans le projet, sinon son rôle Scrum. */
-export function memberRoleLabel(member: { role: ProjectRole; qualification?: { label: string } | null }): string {
-  return member.qualification?.label ?? PROJECT_ROLE_LABELS[member.role];
+/** Libellé du rôle d'un membre : son cadre, sinon sa spécialité dans le projet, sinon son rôle. */
+export function memberRoleLabel(member: {
+  role: ProjectRole;
+  frameLabel?: string | null;
+  qualification?: { label: string } | null;
+}): string {
+  return member.frameLabel ?? member.qualification?.label ?? PROJECT_ROLE_LABELS[member.role];
+}
+
+/** Clé de cadre d'un membre : son cadre, sinon son ancien rôle (SCRUM_MASTER, DEVELOPER…). */
+export function memberKey(member: { role: ProjectRole; frameKey?: string | null }): string {
+  return member.frameKey ?? member.role;
 }
 
 export type ProjectTaskStatus = 'TODO' | 'IN_PROGRESS' | 'DONE';
@@ -133,7 +150,7 @@ export interface ProjectTask {
 export interface ProjectTaskBoard {
   project: { id: string; name: string };
   canEdit: boolean;
-  members: { employeeId: string; name: string; role: ProjectRole; roles?: ProjectRole[]; roleLabels?: string[] }[];
+  members: { employeeId: string; name: string; role: string; roles?: string[]; roleLabels?: string[] }[];
   tasks: ProjectTask[];
 }
 
@@ -155,8 +172,8 @@ export interface MyProject {
   startDate: string;
   endDate: string;
   company?: { id: string; name: string } | null;
-  role: ProjectRole;
-  roles?: ProjectRole[];
+  role: string;
+  roles?: string[];
   roleLabels?: string[];
   canEditTasks: boolean;
   taskCount: number;
@@ -170,32 +187,73 @@ export interface MyProjectWork {
   tasks: ProjectTask[];
 }
 
-/** Règles de composition des projets d'une entreprise (Configuration › Projets). */
-export interface ProjectRules {
-  maxScrumMasters: number;
-  maxProductOwners: number;
-  allowMultipleRoles: boolean;
-  /** Qui crée et assigne les tâches par défaut. */
+/** Champ « Objectif » d'un type de projet. */
+export type ObjectiveMode = 'HIDDEN' | 'OPTIONAL' | 'REQUIRED';
+export type ObjectiveKind = 'TEXT' | 'KPI' | 'DELIVERABLE';
+
+export const OBJECTIVE_MODE_LABELS: Record<ObjectiveMode, string> = {
+  HIDDEN: 'Masqué',
+  OPTIONAL: 'Facultatif',
+  REQUIRED: 'Obligatoire',
+};
+
+export const OBJECTIVE_KIND_LABELS: Record<ObjectiveKind, string> = {
+  TEXT: 'Texte libre',
+  KPI: 'KPI / résultat clé',
+  DELIVERABLE: 'Livrable',
+};
+
+/** Dénomination d'un cadre de projet et ses bornes (min >= 1 : obligatoire ; max null : illimité). */
+export interface ProjectFrame {
+  key: string;
+  label: string;
+  min: number;
+  max: number | null;
+  canEditProject: boolean;
+}
+
+/** Type de projet : cadres attendus, objectif, qui assigne les tâches par défaut. */
+export interface ProjectType {
+  key: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  frames: ProjectFrame[];
+  objectiveMode: ObjectiveMode;
+  objectiveLabel: string | null;
+  objectiveKind: ObjectiveKind;
+  objectiveTemplates: string[];
   taskAssignerRoles: TaskAssignerRole[];
 }
 
-/** Qui crée et assigne les tâches d'un projet : un rôle, ou MEMBER pour tous les membres. */
-export type TaskAssignerRole = 'SCRUM_MASTER' | 'PRODUCT_OWNER' | 'MEMBER';
+/** Règles de composition des projets d'une entreprise (Configuration › Projets). */
+export interface ProjectRules {
+  allowMultipleRoles: boolean;
+  projectTypes: ProjectType[];
+}
 
-export const TASK_ASSIGNER_OPTIONS: { value: TaskAssignerRole; label: string; hint: string }[] = [
-  { value: 'SCRUM_MASTER', label: 'Scrum Master', hint: 'organise le sprint' },
-  { value: 'PRODUCT_OWNER', label: 'Product Owner', hint: 'porte le besoin' },
-  { value: 'MEMBER', label: 'Tous les membres', hint: 'chacun peut créer et assigner' },
-];
-
+/** Qui crée et assigne les tâches : des clés de cadres, ou MEMBER pour tous les membres. */
+export type TaskAssignerRole = string;
+export const ALL_MEMBERS = 'MEMBER';
+/** Projets d'avant les types de projets. */
 export const DEFAULT_TASK_ASSIGNERS: TaskAssignerRole[] = ['SCRUM_MASTER', 'PRODUCT_OWNER'];
+const LEGACY_FRAME_LABELS: Record<string, string> = {
+  SCRUM_MASTER: 'Scrum Master',
+  PRODUCT_OWNER: 'Product Owner',
+};
 
-/** Libellé lisible, ex. « Scrum Master et Product Owner ». */
-export function taskAssignersLabel(roles: TaskAssignerRole[] | undefined): string {
+/** Bornes lisibles d'un cadre : « 1 », « 0..1 », « 1..N ». */
+export function frameBounds(frame: Pick<ProjectFrame, 'min' | 'max'>): string {
+  if (frame.max === frame.min) return String(frame.min);
+  return `${frame.min}..${frame.max ?? 'N'}`;
+}
+
+/** Libellé lisible, ex. « Chef de projet et Sponsor » ou « tous les membres ». */
+export function taskAssignersLabel(roles: TaskAssignerRole[] | undefined, frames: ProjectFrame[] = []): string {
   const list = roles?.length ? roles : DEFAULT_TASK_ASSIGNERS;
-  if (list.includes('MEMBER')) return 'tous les membres';
+  if (list.includes(ALL_MEMBERS)) return 'tous les membres';
   return list
-    .map((role) => TASK_ASSIGNER_OPTIONS.find((option) => option.value === role)?.label ?? role)
+    .map((role) => frames.find((frame) => frame.key === role)?.label ?? LEGACY_FRAME_LABELS[role] ?? role)
     .join(' et ');
 }
 
@@ -227,8 +285,10 @@ export interface ProjectPayload {
   branchId?: string | null;
   departmentId?: string | null;
   teamId?: string | null;
-  members: { employeeId: string; role: ProjectRole; qualificationId?: string | null }[];
+  members: { employeeId: string; role: ProjectRole; frameKey?: string | null; qualificationId?: string | null }[];
   taskAssignerRoles?: TaskAssignerRole[];
+  projectTypeKey: string;
+  objective?: string | null;
 }
 
 @Injectable({ providedIn: 'root' })

@@ -1,7 +1,6 @@
 import { ProjectRole, ProjectStatus } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
-  IsIn,
   ArrayUnique,
   ArrayMaxSize,
   IsArray,
@@ -19,7 +18,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { TASK_ASSIGNER_ROLES } from '../task-assigners';
+import { KEY_PATTERN } from '../project-types';
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -34,6 +33,11 @@ export class ProjectMemberDto {
   @IsOptional()
   @IsUUID('4')
   qualificationId?: string | null;
+
+  /** Cadre du type de projet tenu par ce membre (ex. PROJECT_MANAGER). */
+  @IsOptional()
+  @Matches(KEY_PATTERN)
+  frameKey?: string | null;
 }
 
 export class CreateProjectDto {
@@ -88,12 +92,23 @@ export class CreateProjectDto {
   @Type(() => ProjectMemberDto)
   members?: ProjectMemberDto[];
 
-  /** Rôles qui créent et assignent les tâches (défaut : règle de l'entreprise). */
+  /** Cadres qui créent et assignent les tâches, ou MEMBER (défaut : le type de projet). */
   @IsOptional()
   @IsArray()
   @ArrayUnique()
-  @IsIn(TASK_ASSIGNER_ROLES, { each: true })
+  @Matches(KEY_PATTERN, { each: true })
   taskAssignerRoles?: string[];
+
+  /** Type de projet (Configuration › Projets). */
+  @IsOptional()
+  @Matches(KEY_PATTERN)
+  projectTypeKey?: string;
+
+  /** Objectif du projet (selon le type : texte, KPI ou livrable). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  objective?: string | null;
 }
 
 /** Every field optional; `null` clears branch, department, team or description. */
@@ -152,12 +167,23 @@ export class UpdateProjectDto {
   @Type(() => ProjectMemberDto)
   members?: ProjectMemberDto[];
 
-  /** Rôles qui créent et assignent les tâches (défaut : règle de l'entreprise). */
+  /** Cadres qui créent et assignent les tâches, ou MEMBER (défaut : le type de projet). */
   @IsOptional()
   @IsArray()
   @ArrayUnique()
-  @IsIn(TASK_ASSIGNER_ROLES, { each: true })
+  @Matches(KEY_PATTERN, { each: true })
   taskAssignerRoles?: string[];
+
+  /** Type de projet (Configuration › Projets). */
+  @IsOptional()
+  @Matches(KEY_PATTERN)
+  projectTypeKey?: string;
+
+  /** Objectif du projet (selon le type : texte, KPI ou livrable). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  objective?: string | null;
 }
 
 export class ArchiveProjectDto {

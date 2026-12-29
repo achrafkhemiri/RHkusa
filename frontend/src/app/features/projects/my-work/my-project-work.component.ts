@@ -5,6 +5,7 @@ import { apiErrorMessage } from '../../../core/http-error';
 import {
   MyProjectWork,
   PROJECT_ROLE_LABELS,
+  ProjectRole,
   PROJECT_STATUS_LABELS,
   ProjectsApiService,
   ProjectTask,
@@ -193,7 +194,7 @@ export class MyProjectWorkComponent implements OnInit {
   }
 
   rolesOf(project: MyProjectWork['projects'][number]): string {
-    return (project.roleLabels ?? (project.roles ?? [project.role]).map((role) => this.roleLabels[role])).join(' + ');
+    return (project.roleLabels ?? (project.roles ?? [project.role]).map((role) => this.roleLabels[role as ProjectRole] ?? role)).join(' + ');
   }
 
   countBy(status: ProjectTaskStatus): number {

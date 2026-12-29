@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { apiErrorMessage } from '../../../core/http-error';
 import {
   PROJECT_ROLE_LABELS,
+  ProjectRole,
   ProjectsApiService,
   ProjectTask,
   ProjectTaskBoard,
@@ -204,7 +205,7 @@ export class ProjectTasksDialogComponent {
   }
 
   rolesOf(member: ProjectTaskBoard['members'][number]): string {
-    return (member.roleLabels ?? (member.roles ?? [member.role]).map((role) => this.roleLabels[role])).join(' + ');
+    return (member.roleLabels ?? (member.roles ?? [member.role]).map((role) => this.roleLabels[role as ProjectRole] ?? role)).join(' + ');
   }
 
   tasksBy(status: ProjectTaskStatus): ProjectTask[] {

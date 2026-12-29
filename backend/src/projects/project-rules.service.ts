@@ -2,33 +2,41 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectRulesDto } from './dto/project-rules.dto';
 import {
-  DEFAULT_TASK_ASSIGNERS,
-  TaskAssignerRole,
-  taskAssigners,
-} from './task-assigners';
+  ProjectType,
+  ProjectTypeInput,
+  cleanProjectTypes,
+  defaultProjectTypes,
+  normalizeType,
+} from './project-types';
 
 export * from './task-assigners';
+export * from './project-types';
 
 export interface ProjectRuleValues {
-  maxScrumMasters: number;
-  maxProductOwners: number;
   allowMultipleRoles: boolean;
-  taskAssignerRoles: TaskAssignerRole[];
+  projectTypes: ProjectType[];
 }
 
-/** Règle par défaut, comme avant le paramétrage : un SM, un PO, un rôle par personne. */
+/** Règle par défaut : un rôle par personne, types de projets par défaut. */
 export const DEFAULT_PROJECT_RULES: ProjectRuleValues = {
-  maxScrumMasters: 1,
-  maxProductOwners: 1,
   allowMultipleRoles: false,
-  taskAssignerRoles: DEFAULT_TASK_ASSIGNERS,
+  projectTypes: defaultProjectTypes(),
 };
 
 const GENERAL = { OR: [{ companyId: null }, { companyId: { isSet: false } }] };
 
+type StoredRules = {
+  allowMultipleRoles: boolean;
+  maxScrumMasters: number;
+  maxProductOwners: number;
+  taskAssignerRoles?: string[] | null;
+  projectTypes?: ProjectTypeInput[] | null;
+};
+
 /**
  * Règles de composition des projets : une règle générale, et une règle propre à une
  * entreprise si elle en a une (elle remplace alors la générale pour ses projets).
+ * Chaque règle définit ses types de projets (cadres attendus, objectif, qui assigne les tâches).
  */
 @Injectable()
 export class ProjectRulesService {
@@ -76,11 +84,10 @@ export class ProjectRulesService {
   }
 
   async save(dto: ProjectRulesDto) {
+    const projectTypes = cleanProjectTypes(dto.projectTypes);
     const data = {
-      maxScrumMasters: dto.maxScrumMasters,
-      maxProductOwners: dto.maxProductOwners,
       allowMultipleRoles: dto.allowMultipleRoles,
-      taskAssignerRoles: taskAssigners(dto.taskAssignerRoles),
+      projectTypes,
     };
     if (dto.companyId) {
       const company = await this.prisma.company.findUnique({
@@ -109,16 +116,25 @@ export class ProjectRulesService {
     return this.forCompany(companyId);
   }
 
-  private values(
-    rules: Omit<ProjectRuleValues, 'taskAssignerRoles'> & {
-      taskAssignerRoles?: string[] | null;
-    },
-  ): ProjectRuleValues {
-    return {
-      maxScrumMasters: rules.maxScrumMasters,
-      maxProductOwners: rules.maxProductOwners,
-      allowMultipleRoles: rules.allowMultipleRoles,
-      taskAssignerRoles: taskAssigners(rules.taskAssignerRoles),
-    };
+  /** Règle enregistrée → valeurs ; sans types (règle d'avant), types par défaut repris de l'ancienne règle. */
+  private values(rules: StoredRules): ProjectRuleValues {
+    const stored = rules.projectTypes ?? [];
+    let projectTypes: ProjectType[];
+    if (stored.length) {
+      projectTypes = stored.map(normalizeType);
+    } else {
+      projectTypes = defaultProjectTypes(
+        rules.maxScrumMasters ?? 1,
+        rules.maxProductOwners ?? 1,
+      );
+      // L'ancien « Qui assigne les tâches » de la règle s'applique au type Agile / Scrum.
+      if (rules.taskAssignerRoles?.length) {
+        projectTypes[0] = normalizeType({
+          ...projectTypes[0],
+          taskAssignerRoles: rules.taskAssignerRoles,
+        });
+      }
+    }
+    return { allowMultipleRoles: rules.allowMultipleRoles, projectTypes };
   }
 }

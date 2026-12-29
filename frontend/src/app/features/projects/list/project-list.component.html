@@ -65,7 +65,7 @@
           <tr>
             <th scope="col">Nom du projet</th>
             <th scope="col">Organisation</th>
-            <th scope="col">Scrum Master</th>
+            <th scope="col">Type et cadres</th>
             <th scope="col">Début</th>
             <th scope="col">Fin</th>
             <th scope="col">Statut</th>
@@ -83,7 +83,14 @@
                 }
               </td>
               <td>{{ organization(project) || '—' }}</td>
-              <td>{{ memberName(project, 'SCRUM_MASTER') }}</td>
+              <td>
+                <strong class="type-name">{{ project.projectTypeName || 'Agile / Scrum' }}</strong>
+                @for (frame of frameMembers(project); track frame.label) {
+                  <small class="muted">{{ frame.label }} : {{ frame.names }}</small>
+                } @empty {
+                  <small class="muted">Aucun cadre</small>
+                }
+              </td>
               <td>{{ project.startDate | date: 'dd MMM yyyy' }}</td>
               <td>{{ project.endDate | date: 'dd MMM yyyy' }}</td>
               <td>
@@ -153,6 +160,45 @@
     }
 
     <div class="form-grid">
+      <p class="form-section span-2">Entreprise et type de projet</p>
+      <label class="field span-2">
+        <span>Entreprise *</span>
+        <select name="companyId" [(ngModel)]="form.companyId" (ngModelChange)="onCompanyChange()" required>
+          <option value="">Choisir l’entreprise du projet…</option>
+          @for (company of options()?.companies ?? []; track company.id) {
+            <option [value]="company.id">{{ company.name }}</option>
+          }
+        </select>
+      </label>
+
+      <div class="span-2 type-picker" role="radiogroup" aria-label="Type de projet">
+        @for (type of availableTypes(); track type.key) {
+          <button type="button" role="radio" class="type-card" [class.is-selected]="form.projectTypeKey === type.key" [attr.aria-checked]="form.projectTypeKey === type.key" (click)="selectType(type.key)">
+            <span class="type-card-head">
+              <strong>{{ type.name }}</strong>
+              @if (!type.isActive) { <span class="type-off">Désactivé</span> }
+            </span>
+            @if (type.description) { <small>{{ type.description }}</small> }
+            <span class="type-card-frames">
+              @for (frame of type.frames; track frame.key) {
+                <span class="frame-chip" [class.is-required]="frame.min >= 1">{{ frame.label }} {{ frameBounds(frame) }}</span>
+              } @empty {
+                <span class="frame-chip">Sans cadre</span>
+              }
+            </span>
+          </button>
+        } @empty {
+          <p class="scope-hint">Chargement des types de projets…</p>
+        }
+      </div>
+      <p class="scope-hint span-2">
+        {{ form.companyId ? (rules().source === 'company' ? 'Types propres à cette entreprise' : 'Types de la règle générale') : 'Types de la règle générale : choisissez l’entreprise pour voir les siens' }} (Configuration › Projets).
+      </p>
+      @if (typeNotice()) {
+        <p class="scope-hint scope-warning span-2" role="status">{{ typeNotice() }}</p>
+      }
+
+      <p class="form-section span-2">Informations générales</p>
       <label class="field span-2">
         <span>Nom du projet *</span>
         <input name="name" [(ngModel)]="form.name" (ngModelChange)="onNameChange($event)" required minlength="2" maxlength="120" [class.is-invalid]="nameTaken()" [attr.aria-invalid]="nameTaken() ? true : null" />
@@ -162,6 +208,26 @@
         <span>Description</span>
         <textarea name="description" [(ngModel)]="form.description" maxlength="2000"></textarea>
       </label>
+      @if (selectedType(); as type) {
+        @if (type.objectiveMode !== 'HIDDEN') {
+          <div class="field span-2 objective-field">
+            <label for="project-objective">
+              {{ objectiveLabel(type) }}@if (type.objectiveMode === 'REQUIRED') { <em> *</em> } @else { <small> (facultatif)</small> }
+              <span class="objective-kind">{{ objectiveKindLabels[type.objectiveKind] }}</span>
+            </label>
+            <textarea id="project-objective" name="objective" [(ngModel)]="form.objective" maxlength="2000" [required]="type.objectiveMode === 'REQUIRED'"
+              [placeholder]="type.objectiveKind === 'KPI' ? 'ex. Taux de satisfaction ≥ 90 % à la clôture' : type.objectiveKind === 'DELIVERABLE' ? 'ex. Application mobile publiée sur les stores' : 'Décrivez l’objectif du projet…'"></textarea>
+            @if (type.objectiveTemplates.length) {
+              <div class="objective-templates">
+                <small>Modèles :</small>
+                @for (template of type.objectiveTemplates; track template) {
+                  <button type="button" class="template-button" (click)="useTemplate(template)">{{ template }}</button>
+                }
+              </div>
+            }
+          </div>
+        }
+      }
       <label class="field">
         <span>Date de début *</span>
         <input type="date" name="startDate" [(ngModel)]="form.startDate" required />
@@ -184,15 +250,6 @@
       </label>
 
       <p class="form-section span-2">Organisation</p>
-      <label class="field span-2">
-        <span>Entreprise *</span>
-        <select name="companyId" [(ngModel)]="form.companyId" (ngModelChange)="onCompanyChange()" required>
-          <option value="">Choisir l’entreprise du projet…</option>
-          @for (company of options()?.companies ?? []; track company.id) {
-            <option [value]="company.id">{{ company.name }}</option>
-          }
-        </select>
-      </label>
       <label class="field">
         <span>Branche</span>
         <select name="branchId" [(ngModel)]="form.branchId" (ngModelChange)="onBranchChange()" [disabled]="!form.companyId">
@@ -237,26 +294,49 @@
       @if (form.companyId) {
         <p class="scope-hint span-2 rules-hint">{{ rulesSummary() }}</p>
       }
-      <label class="field">
-        <span>Scrum Master</span>
-        <select name="scrumMasterId" [(ngModel)]="form.scrumMasterId">
-          <option value="">Aucun</option>
-          @for (employee of availableEmployees(form.scrumMasterId); track employee.id) {
-            <option [value]="employee.id">{{ employeeLabel(employee) }}</option>
-          }
-        </select>
-      </label>
-      <label class="field">
-        <span>Product Owner</span>
-        <select name="productOwnerId" [(ngModel)]="form.productOwnerId">
-          <option value="">Aucun</option>
-          @for (employee of availableEmployees(form.productOwnerId); track employee.id) {
-            <option [value]="employee.id">{{ employeeLabel(employee) }}</option>
-          }
-        </select>
-      </label>
+      @if (cumulConflicts().length) {
+        <p class="scope-hint scope-warning span-2" role="alert">
+          Cumul des rôles désactivé : {{ cumulConflicts().join(', ') }} occupe{{ cumulConflicts().length > 1 ? 'nt' : '' }} plusieurs cases. Gardez une seule case par personne.
+        </p>
+      }
+
+      @if (selectedType(); as type) {
+        @if (type.frames.length) {
+          <div class="span-2 frames-block">
+            <p class="frames-title">Cadres du projet « {{ type.name }} »</p>
+            @for (frame of type.frames; track frame.key) {
+              @let status = frameStatus(frame);
+              <div class="frame-group">
+                <div class="frame-group-head">
+                  <strong>{{ frame.label }}@if (frame.min >= 1) { <em> *</em> }</strong>
+                  <span class="frame-bounds" [class.is-missing]="status.missing > 0">{{ status.count }} / {{ frame.max ?? 'N' }} · attendu {{ frameBounds(frame) }}</span>
+                </div>
+                @for (slot of frameSlots(frame); track $index; let index = $index) {
+                  <div class="frame-slot">
+                    <select [name]="'frame-' + frame.key + '-' + index" [ngModel]="slot" (ngModelChange)="setSlot(frame, index, $event)" [disabled]="!form.companyId" [attr.aria-label]="frame.label + ' ' + (index + 1)">
+                      <option value="">{{ frame.min > index ? 'Choisir (obligatoire)…' : 'Aucun' }}</option>
+                      @for (employee of availableEmployees(slot, frame.key); track employee.id) {
+                        <option [value]="employee.id">{{ employeeLabel(employee) }}</option>
+                      }
+                    </select>
+                    @if (frameSlots(frame).length > 1) {
+                      <button class="icon-button danger" type="button" (click)="removeSlot(frame, index)" [attr.aria-label]="'Retirer ' + frame.label + ' ' + (index + 1)" title="Retirer">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                      </button>
+                    }
+                  </div>
+                }
+                @if (canAddSlot(frame) && (frame.max === null || frame.max > 1)) {
+                  <button class="link-button" type="button" (click)="addSlot(frame)" [disabled]="!form.companyId">+ Ajouter : {{ frame.label }}</button>
+                }
+              </div>
+            }
+          </div>
+        }
+      }
 
       <div class="span-2 team-list">
+        <p class="frames-title">Autres membres</p>
         @if (form.team.length) {
           <p class="scope-hint">Le rôle d’un membre se choisit parmi les spécialités cochées dans sa fiche employé (étape Poste).</p>
         }
@@ -298,13 +378,13 @@
       <fieldset class="span-2 assigners-field">
         <legend>Qui assigne les tâches de ce projet ?</legend>
         <p class="scope-hint">
-          {{ assignersFollowRule() ? (rules().source === 'company' ? 'Règle de l’entreprise' : 'Règle générale') + ' (Configuration › Projets), modifiable pour ce projet.' : 'Choix propre à ce projet.' }}
-          @if (!assignersFollowRule() && form.companyId) {
-            <button class="link-button" type="button" (click)="resetAssigners()">Revenir à la règle</button>
+          {{ assignersFollowRule() ? 'Défaut du type « ' + (selectedType()?.name ?? '') + ' » (Configuration › Projets), modifiable pour ce projet.' : 'Choix propre à ce projet.' }}
+          @if (!assignersFollowRule() && selectedType()) {
+            <button class="link-button" type="button" (click)="resetAssigners()">Revenir au défaut du type</button>
           }
         </p>
         <div class="assigner-options">
-          @for (option of taskAssignerOptions; track option.value) {
+          @for (option of assignerOptions(); track option.value) {
             <label class="assigner-option" [class.is-checked]="form.taskAssignerRoles.includes(option.value)">
               <input type="checkbox" [checked]="form.taskAssignerRoles.includes(option.value)" (change)="toggleAssigner(option.value, $event)" />
               <span><strong>{{ option.label }}</strong><small>{{ option.hint }}</small></span>
