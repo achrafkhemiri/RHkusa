@@ -167,7 +167,7 @@ export class OrganizationApiService {
   }
 
   getCompanyLogo(id: string): Observable<Blob> {
-    return this.http.get(`${this.baseUrl}/companies/${id}/logo`, { responseType: 'blob' });
+    return this.http.get(`${this.baseUrl}/companies/${id}/logo`, { responseType: 'blob', params: { v: Date.now() } });
   }
 
   deleteCompany(id: string): Observable<unknown> {

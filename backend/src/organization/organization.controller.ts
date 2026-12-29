@@ -109,7 +109,7 @@ export class OrganizationController {
     const logo = await this.organizationService.companyLogoFile(id);
     response.setHeader('Content-Type', logo.mimeType);
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.setHeader('Cache-Control', 'private, max-age=300');
+    response.setHeader('Cache-Control', 'private, no-cache');
     return new StreamableFile(createReadStream(logo.path));
   }
 

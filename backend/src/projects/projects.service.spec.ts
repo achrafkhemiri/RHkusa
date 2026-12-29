@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   DEFAULT_PROJECT_RULES,
   ProjectRulesService,
+  defaultProjectTypes,
 } from './project-rules.service';
 import { ProjectsService } from './projects.service';
 
@@ -189,8 +190,7 @@ describe('ProjectsService', () => {
 
   it('accepts two roles for one person when the company allows it', async () => {
     rulesMock.forCompany.mockResolvedValue({
-      maxScrumMasters: 1,
-      maxProductOwners: 1,
+      projectTypes: defaultProjectTypes(1, 1),
       allowMultipleRoles: true,
       source: 'company',
     });
@@ -207,8 +207,7 @@ describe('ProjectsService', () => {
 
   it('accepts two Scrum Masters when the company allows it', async () => {
     rulesMock.forCompany.mockResolvedValue({
-      maxScrumMasters: 2,
-      maxProductOwners: 1,
+      projectTypes: defaultProjectTypes(2, 1),
       allowMultipleRoles: false,
       source: 'company',
     });
@@ -359,6 +358,8 @@ describe('ProjectsService', () => {
       {
         employeeId: 'employee-id',
         role: ProjectRole.DEVELOPER,
+        frameKey: null,
+        frameLabel: null,
         qualificationId: QUALIFICATION_ID,
       },
     ]);
@@ -393,5 +394,139 @@ describe('ProjectsService', () => {
         manager,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  describe('types de projets', () => {
+    const base = {
+      name: 'Audit 2027',
+      companyId: COMPANY_ID,
+      startDate: '2027-01-01',
+      endDate: '2027-03-31',
+    };
+
+    it('exige les cadres obligatoires et l’objectif du type choisi', async () => {
+      // Audit : Responsable d'audit obligatoire, objectif obligatoire.
+      await expect(
+        service.create(
+          {
+            ...base,
+            projectTypeKey: 'AUDIT',
+            objective: 'Contrôle des achats',
+          },
+          manager,
+        ),
+      ).rejects.toThrow(/Responsable d’audit/);
+      await expect(
+        service.create(
+          {
+            ...base,
+            projectTypeKey: 'AUDIT',
+            members: [
+              {
+                employeeId: 'a',
+                role: ProjectRole.FRAME,
+                frameKey: 'AUDIT_LEAD',
+              },
+            ],
+          },
+          manager,
+        ),
+      ).rejects.toThrow(/obligatoire/);
+      expect(prismaMock.project.create).not.toHaveBeenCalled();
+    });
+
+    it('refuse un cadre qui n’appartient pas au type', async () => {
+      await expect(
+        service.create(
+          {
+            ...base,
+            projectTypeKey: 'AUDIT',
+            objective: 'Achats',
+            members: [
+              {
+                employeeId: 'a',
+                role: ProjectRole.FRAME,
+                frameKey: 'AUDIT_LEAD',
+              },
+              { employeeId: 'b', role: ProjectRole.SCRUM_MASTER },
+            ],
+          },
+          manager,
+        ),
+      ).rejects.toThrow(/ne prévoit pas ce cadre/);
+    });
+
+    it('enregistre le type, l’objectif, les cadres et qui assigne les tâches', async () => {
+      prismaMock.employee.count.mockResolvedValue(2);
+      prismaMock.project.create.mockResolvedValue(
+        projectRecord(ProjectRole.FRAME),
+      );
+      await service.create(
+        {
+          ...base,
+          projectTypeKey: 'AUDIT',
+          objective: 'Contrôle des achats',
+          members: [
+            {
+              employeeId: 'a',
+              role: ProjectRole.FRAME,
+              frameKey: 'AUDIT_LEAD',
+            },
+            { employeeId: 'b', role: ProjectRole.FRAME, frameKey: 'AUDITOR' },
+          ],
+        },
+        manager,
+      );
+      const [[call]] = prismaMock.project.create.mock.calls as [
+        [
+          {
+            data: Record<string, unknown> & { members: { create: unknown[] } };
+          },
+        ],
+      ];
+      expect(call.data).toEqual(
+        expect.objectContaining({
+          projectTypeKey: 'AUDIT',
+          projectTypeName: 'Audit',
+          objective: 'Contrôle des achats',
+          taskAssignerRoles: ['AUDIT_LEAD'],
+          editorFrameKeys: ['AUDIT_LEAD'],
+        }),
+      );
+      expect(call.data.members.create).toEqual([
+        expect.objectContaining({
+          employeeId: 'a',
+          role: ProjectRole.FRAME,
+          frameKey: 'AUDIT_LEAD',
+          frameLabel: 'Responsable d’audit',
+        }),
+        expect.objectContaining({
+          frameKey: 'AUDITOR',
+          frameLabel: 'Auditeur',
+        }),
+      ]);
+    });
+
+    it('refuse un « Qui assigne les tâches » hors des cadres du type', async () => {
+      prismaMock.employee.count.mockResolvedValue(1);
+      await expect(
+        service.create(
+          {
+            ...base,
+            projectTypeKey: 'AUDIT',
+            objective: 'Achats',
+            members: [
+              {
+                employeeId: 'a',
+                role: ProjectRole.FRAME,
+                frameKey: 'AUDIT_LEAD',
+              },
+            ],
+            taskAssignerRoles: ['SCRUM_MASTER'],
+          },
+          manager,
+        ),
+      ).rejects.toThrow(/Qui assigne les tâches/);
+    });
   });
 });

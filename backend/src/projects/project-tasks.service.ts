@@ -14,7 +14,7 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { memberRoleLabel } from './projects.service';
-import { canAssignTasks } from './task-assigners';
+import { canAssignTasks, memberKey } from './task-assigners';
 import {
   CreateProjectTaskDto,
   UpdateProjectTaskDto,
@@ -53,6 +53,8 @@ const projectAccess = {
   members: {
     select: {
       role: true,
+      frameKey: true,
+      frameLabel: true,
       qualification: { select: { label: true } },
       employee: {
         select: { id: true, userId: true, firstName: true, lastName: true },
@@ -64,8 +66,8 @@ const projectAccess = {
 type ProjectAccess = Prisma.ProjectGetPayload<{ select: typeof projectAccess }>;
 
 /**
- * Tâches des projets : le Scrum Master, le Product Owner (ou un gestionnaire de projets)
- * les crée et les assigne aux membres ; l'employé suit les siennes et en change le statut.
+ * Tâches des projets : les cadres choisis dans « Qui assigne les tâches » (ou un gestionnaire
+ * de projets) les créent et les assignent aux membres ; l'employé suit les siennes et en change le statut.
  */
 @Injectable()
 export class ProjectTasksService {
@@ -215,6 +217,8 @@ export class ProjectTasksService {
         where: { employeeId: employee.id, project: { isArchived: false } },
         select: {
           role: true,
+          frameKey: true,
+          frameLabel: true,
           qualification: { select: { label: true } },
           project: {
             select: {
@@ -279,23 +283,23 @@ export class ProjectTasksService {
       {
         employeeId: string;
         name: string;
-        role: ProjectRole;
-        roles: ProjectRole[];
+        role: string;
+        roles: string[];
         roleLabels: string[];
       }
     >();
     for (const member of project.members) {
       const existing = byEmployee.get(member.employee.id);
       if (existing) {
-        existing.roles.push(member.role);
+        existing.roles.push(memberKey(member));
         existing.roleLabels.push(memberRoleLabel(member));
         continue;
       }
       byEmployee.set(member.employee.id, {
         employeeId: member.employee.id,
         name: `${member.employee.firstName} ${member.employee.lastName}`,
-        role: member.role,
-        roles: [member.role],
+        role: memberKey(member),
+        roles: [memberKey(member)],
         roleLabels: [memberRoleLabel(member)],
       });
     }
@@ -306,16 +310,19 @@ export class ProjectTasksService {
   private groupMemberships<T extends { id: string }>(
     memberships: {
       role: ProjectRole;
+      frameKey?: string | null;
+      frameLabel?: string | null;
       qualification?: { label: string } | null;
       project: T;
     }[],
-  ): { roles: ProjectRole[]; roleLabels: string[]; project: T }[] {
+  ): { roles: string[]; roleLabels: string[]; project: T }[] {
     const byProject = new Map<
       string,
-      { roles: ProjectRole[]; roleLabels: string[]; project: T }
+      { roles: string[]; roleLabels: string[]; project: T }
     >();
     for (const membership of memberships) {
-      const { role, project } = membership;
+      const { project } = membership;
+      const role = memberKey(membership);
       const label = memberRoleLabel(membership);
       const existing = byProject.get(project.id);
       if (existing) {
@@ -375,7 +382,7 @@ export class ProjectTasksService {
     // Rôles choisis pour ce projet (« Qui assigne les tâches »), par défaut SM et PO.
     const myRoles = project.members
       .filter((member) => member.employee.userId === user.id)
-      .map((member) => member.role);
+      .map((member) => memberKey(member));
     return (
       this.canManage(project, user) ||
       canAssignTasks(project.taskAssignerRoles, myRoles)

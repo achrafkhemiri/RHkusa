@@ -380,7 +380,7 @@ export class EmployeesApiService {
 
   /** La photo se lit avec une requête authentifiée (blob). */
   photo(employeeId: string): Observable<Blob> {
-    return this.http.get(`${this.baseUrl}/${employeeId}/photo`, { responseType: 'blob' });
+    return this.http.get(`${this.baseUrl}/${employeeId}/photo`, { responseType: 'blob', params: { v: Date.now() } });
   }
 
   uploadDocument(employeeId: string, file: File): Observable<EmployeeDocument> {

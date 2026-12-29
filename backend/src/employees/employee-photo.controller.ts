@@ -80,7 +80,7 @@ export class EmployeePhotoController {
     const photo = await this.photos.file(id);
     response.setHeader('Content-Type', photo.mimeType);
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.setHeader('Cache-Control', 'private, max-age=300');
+    response.setHeader('Cache-Control', 'private, no-cache');
     return new StreamableFile(createReadStream(photo.path));
   }
 }

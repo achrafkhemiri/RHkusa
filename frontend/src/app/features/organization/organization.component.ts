@@ -1,3 +1,4 @@
+import { AccountEventsService } from '../../core/auth/account-events.service';
 import { NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import {
@@ -13,7 +14,7 @@ import {
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Observable, catchError, map, of, switchMap } from 'rxjs';
+import { Observable, catchError, map, of, switchMap, tap } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { findDuplicate } from '../../shared/duplicates';
@@ -109,6 +110,7 @@ function readExpanded(): Set<string> {
 })
 export class OrganizationComponent implements OnInit, OnDestroy {
   private readonly api = inject(OrganizationApiService);
+  private readonly accountEvents = inject(AccountEventsService);
   private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   readonly auth = inject(AuthService);
@@ -996,8 +998,9 @@ export class OrganizationComponent implements OnInit, OnDestroy {
   /** Envoi ou retrait du logo après l'enregistrement de l'entreprise. */
   private logoRequest(company: Company): Observable<unknown> | null {
     const file = this.logoFile();
-    if (file) return this.api.uploadCompanyLogo(company.id, file);
-    if (this.logoRemoved() && company.hasLogo) return this.api.deleteCompanyLogo(company.id);
+    // L'en-tête (logo de l'entreprise) se met à jour.
+    if (file) return this.api.uploadCompanyLogo(company.id, file).pipe(tap(() => this.accountEvents.identityChanged()));
+    if (this.logoRemoved() && company.hasLogo) return this.api.deleteCompanyLogo(company.id).pipe(tap(() => this.accountEvents.identityChanged()));
     return null;
   }
 

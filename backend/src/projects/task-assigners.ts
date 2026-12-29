@@ -1,26 +1,30 @@
-/** Qui crée et assigne les tâches d'un projet : un rôle, ou MEMBER pour tous les membres. */
+import { ALL_MEMBERS, KEY_PATTERN } from './project-types';
+
+/**
+ * Qui crée et assigne les tâches d'un projet : des cadres du type de projet (par leur clé,
+ * ex. SCRUM_MASTER, PROJECT_MANAGER) ou MEMBER pour tous les membres.
+ */
+export type TaskAssignerRole = string;
+/** Valeurs historiques (avant les types de projets). */
 export const TASK_ASSIGNER_ROLES = [
   'SCRUM_MASTER',
   'PRODUCT_OWNER',
-  'MEMBER',
+  ALL_MEMBERS,
 ] as const;
-export type TaskAssignerRole = (typeof TASK_ASSIGNER_ROLES)[number];
 export const DEFAULT_TASK_ASSIGNERS: TaskAssignerRole[] = [
   'SCRUM_MASTER',
   'PRODUCT_OWNER',
 ];
 
-/** Valeur enregistrée → liste utilisable (vide ou inconnue = SM et PO, comme avant). */
+/** Valeur enregistrée → liste utilisable (vide ou invalide = SM et PO, comme avant). */
 export function taskAssigners(
   stored: string[] | null | undefined,
 ): TaskAssignerRole[] {
-  const valid = (stored ?? []).filter((role): role is TaskAssignerRole =>
-    (TASK_ASSIGNER_ROLES as readonly string[]).includes(role),
-  );
+  const valid = (stored ?? []).filter((role) => KEY_PATTERN.test(role));
   return valid.length ? [...new Set(valid)] : [...DEFAULT_TASK_ASSIGNERS];
 }
 
-/** Un membre avec ces rôles dans le projet peut-il assigner les tâches ? */
+/** Un membre qui tient ces cadres / rôles dans le projet peut-il assigner les tâches ? */
 export function canAssignTasks(
   assigners: string[] | null | undefined,
   memberRoles: string[],
@@ -28,7 +32,15 @@ export function canAssignTasks(
   if (memberRoles.length === 0) return false;
   const allowed = taskAssigners(assigners);
   return (
-    allowed.includes('MEMBER') ||
-    memberRoles.some((role) => (allowed as string[]).includes(role))
+    allowed.includes(ALL_MEMBERS) ||
+    memberRoles.some((role) => allowed.includes(role))
   );
+}
+
+/** Clé de cadre d'un membre : son cadre, sinon son ancien rôle (SCRUM_MASTER, DEVELOPER…). */
+export function memberKey(member: {
+  role: string;
+  frameKey?: string | null;
+}): string {
+  return member.frameKey ?? member.role;
 }

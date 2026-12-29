@@ -670,3 +670,20 @@ nav a.active .nav-icon {
     padding: 1.15rem 0.9rem 2rem;
   }
 }
+
+// Logo de l'entreprise et photo de l'employé (à la place des initiales).
+.brand-mark.has-logo {
+  background: #fff;
+  overflow: hidden;
+  padding: 0.2rem;
+
+  img { height: 100%; object-fit: contain; width: 100%; }
+}
+
+.avatar.has-photo {
+  background: var(--surface-2);
+  border-radius: 999px;
+  object-fit: cover;
+  padding: 0;
+  width: 2.15rem;
+}

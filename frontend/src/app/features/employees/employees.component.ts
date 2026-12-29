@@ -1,3 +1,4 @@
+import { AccountEventsService } from '../../core/auth/account-events.service';
 import {
   Component,
   DestroyRef,
@@ -35,6 +36,7 @@ import {
   of,
   Subject,
   switchMap,
+  tap,
 } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { apiErrorMessage } from '../../core/http-error';
@@ -1609,6 +1611,7 @@ export class EmployeesComponent implements OnInit {
   @ViewChild(PhotoCropperComponent) private photoCropper?: PhotoCropperComponent;
 
   private readonly api = inject(EmployeesApiService);
+  private readonly accountEvents = inject(AccountEventsService);
 
   private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly route = inject(ActivatedRoute);
@@ -2024,8 +2027,9 @@ export class EmployeesComponent implements OnInit {
 
   /** Après l'enregistrement de la fiche : envoie ou retire la photo si elle a changé. */
   private savePhoto(employee: EmployeeRecord, hadPhoto: boolean): Observable<unknown> {
-    if (this.photoFile) return this.api.uploadPhoto(employee.id, this.photoFile);
-    if (this.photoRemoved && hadPhoto) return this.api.deletePhoto(employee.id);
+    // L'en-tête se met à jour si c'est la photo de l'utilisateur connecté.
+    if (this.photoFile) return this.api.uploadPhoto(employee.id, this.photoFile).pipe(tap(() => this.accountEvents.identityChanged()));
+    if (this.photoRemoved && hadPhoto) return this.api.deletePhoto(employee.id).pipe(tap(() => this.accountEvents.identityChanged()));
     return of(null);
   }
 

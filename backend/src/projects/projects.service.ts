@@ -25,8 +25,16 @@ import {
 } from '../auth/data-scope';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { ProjectRulesService } from './project-rules.service';
-import { taskAssigners } from './task-assigners';
+import {
+  ALL_MEMBERS,
+  LEGACY_EDITOR_FRAMES,
+  LEGACY_TYPE_KEY,
+  ProjectRuleValues,
+  ProjectRulesService,
+  ProjectType,
+  frameBounds,
+} from './project-rules.service';
+import { memberKey, taskAssigners } from './task-assigners';
 import {
   ArchiveProjectDto,
   CreateProjectDto,
@@ -48,6 +56,8 @@ const projectInclude = {
     select: {
       id: true,
       role: true,
+      frameKey: true,
+      frameLabel: true,
       qualification: { select: { id: true, label: true } },
       employee: {
         select: {
@@ -67,25 +77,42 @@ type ProjectRecord = Prisma.ProjectGetPayload<{
   include: typeof projectInclude;
 }>;
 
-/** Roles allowed to edit a project they belong to, as in kusa-erp. */
-const PROJECT_EDITOR_ROLES: ProjectRole[] = [
-  ProjectRole.SCRUM_MASTER,
-  ProjectRole.PRODUCT_OWNER,
-];
-
 const ROLE_LABELS: Record<ProjectRole, string> = {
   SCRUM_MASTER: 'Scrum Master',
   PRODUCT_OWNER: 'Product Owner',
   DEVELOPER: 'Développeur',
   TESTER: 'Testeur',
+  FRAME: 'Cadre',
 };
 
-/** Rôle affiché d'un membre : sa spécialité dans le projet, sinon son rôle Scrum. */
+/** Rôle affiché d'un membre : son cadre (Chef de projet…), sinon sa spécialité, sinon son rôle. */
 export function memberRoleLabel(member: {
   role: ProjectRole;
+  frameLabel?: string | null;
   qualification?: { label: string } | null;
 }): string {
-  return member.qualification?.label ?? ROLE_LABELS[member.role];
+  return (
+    member.frameLabel ?? member.qualification?.label ?? ROLE_LABELS[member.role]
+  );
+}
+
+/** Membre prêt à enregistrer : rôle, cadre et spécialité. */
+interface ResolvedMember {
+  employeeId: string;
+  role: ProjectRole;
+  frameKey: string | null;
+  frameLabel: string | null;
+  qualificationId: string | null;
+}
+
+/** Type de projet, membres, objectif et « Qui assigne les tâches » contrôlés selon la règle. */
+interface Composition {
+  rules: ProjectRuleValues;
+  type: ProjectType;
+  members: ResolvedMember[];
+  objective: string | null;
+  taskAssignerRoles: string[];
+  editorFrameKeys: string[];
 }
 
 /** Périmètre du projet : les membres doivent y être affectés. */
@@ -273,11 +300,13 @@ export class ProjectsService {
     };
     await this.assertOrganization(scope);
     await this.assertManageScope(user, scope);
-    await this.assertMembers(members, scope);
-    // Qui assigne les tâches : choix du formulaire, sinon la règle de l'entreprise.
-    const taskAssignerRoles = dto.taskAssignerRoles?.length
-      ? taskAssigners(dto.taskAssignerRoles)
-      : (await this.rules.forCompany(scope.companyId)).taskAssignerRoles;
+    const composition = await this.compose(scope, {
+      projectTypeKey: dto.projectTypeKey,
+      objective: dto.objective,
+      members,
+      taskAssignerRoles: dto.taskAssignerRoles,
+    });
+    await this.assertMembers(composition, scope);
 
     try {
       const project = await this.prisma.$transaction(async (tx) => {
@@ -289,16 +318,10 @@ export class ProjectsService {
             startDate,
             endDate,
             sprintDurationWeeks: dto.sprintDurationWeeks ?? 2,
-            taskAssignerRoles,
+            ...this.compositionData(composition),
             ...scope,
             createdById: user.id,
-            members: {
-              create: members.map(({ employeeId, role, qualificationId }) => ({
-                employeeId,
-                role,
-                qualificationId: qualificationId ?? null,
-              })),
-            },
+            members: { create: composition.members },
           },
           include: projectInclude,
         });
@@ -351,30 +374,42 @@ export class ProjectsService {
       await this.assertManageScope(user, scope);
     }
     // Les membres (nouveaux ou actuels) doivent rester dans le périmètre du projet.
-    const members =
+    const members: ProjectMemberDto[] =
       dto.members ??
       existing.members.map((item) => ({
         employeeId: item.employee.id,
         role: item.role,
+        frameKey: item.frameKey,
         qualificationId: item.qualification?.id ?? null,
       }));
-    await this.assertMembers(members, scope);
+    const composition = await this.compose(
+      scope,
+      {
+        projectTypeKey: dto.projectTypeKey,
+        objective: dto.objective,
+        members,
+        taskAssignerRoles: dto.taskAssignerRoles,
+      },
+      existing,
+    );
+    await this.assertMembers(composition, scope);
     const previousMembers = new Set(
       existing.members.map((item) => item.employee.id),
     );
 
     try {
       const project = await this.prisma.$transaction(async (tx) => {
-        if (dto.members) {
+        // Membres envoyés, ou cadres renommés par un changement de type : on réécrit l'équipe.
+        if (dto.members || dto.projectTypeKey) {
           await tx.projectMember.deleteMany({ where: { projectId: id } });
-          await tx.projectMember.createMany({
-            data: dto.members.map(({ employeeId, role, qualificationId }) => ({
-              projectId: id,
-              employeeId,
-              role,
-              qualificationId: qualificationId ?? null,
-            })),
-          });
+          if (composition.members.length) {
+            await tx.projectMember.createMany({
+              data: composition.members.map((member) => ({
+                ...member,
+                projectId: id,
+              })),
+            });
+          }
         }
         const updated = await tx.project.update({
           where: { id },
@@ -389,9 +424,7 @@ export class ProjectsService {
             startDate,
             endDate,
             sprintDurationWeeks: dto.sprintDurationWeeks,
-            ...(dto.taskAssignerRoles !== undefined
-              ? { taskAssignerRoles: taskAssigners(dto.taskAssignerRoles) }
-              : {}),
+            ...this.compositionData(composition),
             ...scope,
           },
           include: projectInclude,
@@ -498,9 +531,16 @@ export class ProjectsService {
       project.members.some(
         (member) =>
           member.employee.userId === user.id &&
-          PROJECT_EDITOR_ROLES.includes(member.role),
+          this.editorKeys(project).includes(memberKey(member)),
       )
     );
+  }
+
+  /** Cadres qui modifient le projet (copie du type) ; projets d'avant : Scrum Master et Product Owner. */
+  private editorKeys(project: { editorFrameKeys?: string[] | null }) {
+    return project.editorFrameKeys?.length
+      ? project.editorFrameKeys
+      : LEGACY_EDITOR_FRAMES;
   }
 
   private present(project: ProjectRecord, user: AuthenticatedUser) {
@@ -567,16 +607,164 @@ export class ProjectsService {
     return project;
   }
 
+  /**
+   * Type de projet choisi (ou celui du projet, sinon Agile / Scrum pour un projet d'avant les
+   * types), puis cadres, objectif et « Qui assigne les tâches » contrôlés selon ce type.
+   */
+  private async compose(
+    scope: ProjectScope,
+    input: {
+      projectTypeKey?: string;
+      objective?: string | null;
+      members: ProjectMemberDto[];
+      taskAssignerRoles?: string[];
+    },
+    existing?: {
+      projectTypeKey: string | null;
+      objective: string | null;
+      taskAssignerRoles: string[];
+    },
+  ): Promise<Composition> {
+    const rules = await this.rules.forCompany(scope.companyId);
+    const chosenKey = input.projectTypeKey ?? existing?.projectTypeKey ?? null;
+    const type = chosenKey
+      ? rules.projectTypes.find((item) => item.key === chosenKey)
+      : (rules.projectTypes.find((item) => item.key === LEGACY_TYPE_KEY) ??
+        rules.projectTypes.find((item) => item.isActive));
+    if (!type) {
+      throw new BadRequestException(
+        'Ce type de projet n’existe pas pour cette entreprise (Configuration › Projets).',
+      );
+    }
+    const typeChanged =
+      !existing ||
+      (!!input.projectTypeKey &&
+        input.projectTypeKey !== existing.projectTypeKey);
+    if (!type.isActive && typeChanged) {
+      throw new BadRequestException(
+        `Le type de projet « ${type.name} » est désactivé (Configuration › Projets).`,
+      );
+    }
+
+    const members = input.members.map((member): ResolvedMember => {
+      const frameKey =
+        member.frameKey ??
+        (member.role === ProjectRole.SCRUM_MASTER ||
+        member.role === ProjectRole.PRODUCT_OWNER
+          ? member.role
+          : null);
+      if (!frameKey) {
+        if (member.role === ProjectRole.FRAME) {
+          throw new BadRequestException('Précisez le cadre de chaque membre.');
+        }
+        return {
+          employeeId: member.employeeId,
+          role: member.role,
+          frameKey: null,
+          frameLabel: null,
+          qualificationId: member.qualificationId ?? null,
+        };
+      }
+      const frame = type.frames.find((item) => item.key === frameKey);
+      if (!frame) {
+        throw new BadRequestException(
+          `Le type « ${type.name} » ne prévoit pas ce cadre : choisissez parmi ${type.frames.map((item) => item.label).join(', ') || 'aucun cadre'}.`,
+        );
+      }
+      return {
+        employeeId: member.employeeId,
+        role:
+          frameKey === ProjectRole.SCRUM_MASTER ||
+          frameKey === ProjectRole.PRODUCT_OWNER
+            ? frameKey
+            : ProjectRole.FRAME,
+        frameKey,
+        frameLabel: frame.label,
+        qualificationId: null,
+      };
+    });
+
+    // Projet d'avant les types, sans type choisi : seuls les maximums s'appliquent.
+    const enforceMinimum = !!chosenKey;
+    for (const frame of type.frames) {
+      const count = members.filter(
+        (item) => item.frameKey === frame.key,
+      ).length;
+      if (frame.max !== null && count > frame.max) {
+        throw new BadRequestException(
+          `« ${frame.label} » : au plus ${frame.max} pour un projet « ${type.name} » (${frameBounds(frame)}).`,
+        );
+      }
+      if (enforceMinimum && count < frame.min) {
+        throw new BadRequestException(
+          frame.min === 1
+            ? `« ${frame.label} » est obligatoire pour un projet « ${type.name} ».`
+            : `« ${frame.label} » : au moins ${frame.min} pour un projet « ${type.name} » (${frameBounds(frame)}).`,
+        );
+      }
+    }
+
+    let objective =
+      input.objective === undefined
+        ? (existing?.objective ?? null)
+        : input.objective?.trim() || null;
+    if (type.objectiveMode === 'HIDDEN') objective = null;
+    if (type.objectiveMode === 'REQUIRED' && !objective) {
+      throw new BadRequestException(
+        `${type.objectiveLabel ?? 'L’objectif du projet'} : champ obligatoire pour un projet « ${type.name} ».`,
+      );
+    }
+
+    const allowedAssigners = new Set([
+      ALL_MEMBERS,
+      ...type.frames.map((item) => item.key),
+    ]);
+    let taskAssignerRoles: string[];
+    if (input.taskAssignerRoles?.length) {
+      taskAssignerRoles = [...new Set(input.taskAssignerRoles)];
+      if (taskAssignerRoles.some((role) => !allowedAssigners.has(role))) {
+        throw new BadRequestException(
+          `« Qui assigne les tâches » : choisissez parmi les cadres du type « ${type.name} » ou tous les membres.`,
+        );
+      }
+    } else if (typeChanged || !existing) {
+      taskAssignerRoles = type.taskAssignerRoles;
+    } else {
+      taskAssignerRoles = taskAssigners(existing.taskAssignerRoles);
+    }
+
+    return {
+      rules,
+      type,
+      members,
+      objective,
+      taskAssignerRoles,
+      editorFrameKeys: type.frames
+        .filter((item) => item.canEditProject)
+        .map((item) => item.key),
+    };
+  }
+
+  /** Champs du projet issus du type. */
+  private compositionData(composition: Composition) {
+    return {
+      projectTypeKey: composition.type.key,
+      projectTypeName: composition.type.name,
+      objective: composition.objective,
+      taskAssignerRoles: composition.taskAssignerRoles,
+      editorFrameKeys: composition.editorFrameKeys,
+    };
+  }
+
   private async assertMembers(
-    members: ProjectMemberDto[],
+    composition: Composition,
     scope: ProjectScope,
   ): Promise<void> {
-    // Règles de l'entreprise du projet (Configuration › Projets), sinon la règle générale.
-    const rules = await this.rules.forCompany(scope.companyId);
+    const { members, rules } = composition;
     const pairs = new Set(
       members.map(
         (member) =>
-          `${member.employeeId}:${member.role}:${member.qualificationId ?? ''}`,
+          `${member.employeeId}:${member.frameKey ?? member.role}:${member.qualificationId ?? ''}`,
       ),
     );
     if (pairs.size !== members.length) {
@@ -589,19 +777,8 @@ export class ProjectsService {
     ];
     if (!rules.allowMultipleRoles && employeeIds.length !== members.length) {
       throw new BadRequestException(
-        'Un employé ne peut avoir qu’un seul rôle dans un projet de cette entreprise (Configuration › Projets).',
+        'Un employé ne peut avoir qu’un seul rôle dans un projet de cette entreprise (cumul des rôles désactivé dans Configuration › Projets).',
       );
-    }
-    const limits: [ProjectRole, number][] = [
-      [ProjectRole.SCRUM_MASTER, rules.maxScrumMasters],
-      [ProjectRole.PRODUCT_OWNER, rules.maxProductOwners],
-    ];
-    for (const [role, max] of limits) {
-      if (members.filter((member) => member.role === role).length > max) {
-        throw new BadRequestException(
-          `Un projet de cette entreprise a au plus ${max} ${ROLE_LABELS[role]} (Configuration › Projets).`,
-        );
-      }
     }
     const qualificationIds = [
       ...new Set(
