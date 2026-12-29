@@ -1,0 +1,21 @@
+// Permissions en plus par personne (fenêtre d’un rôle › Périmètre et permissions par personne).
+.member-list:has(li.is-expanded) { max-height: none; }
+.member-row { align-items: center; display: flex; gap: .75rem; justify-content: space-between; min-width: 0; }
+.member-controls { align-items: center; display: flex; flex: none; gap: .4rem; max-width: 62%; }
+.member-controls select { max-width: none; min-width: 0; }
+.member-extras { color: var(--accent-text); font-size: .7rem; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-extras-toggle { align-items: center; background: var(--surface-2); border: 1px solid var(--accent-line); border-radius: .5rem; color: var(--text-2); cursor: pointer; display: inline-flex; flex: none; font: inherit; font-size: .74rem; font-weight: 650; gap: .3rem; padding: .35rem .55rem; white-space: nowrap; }
+.member-extras-toggle svg { fill: none; height: .85rem; stroke: currentColor; stroke-linecap: round; stroke-width: 2.4; width: .85rem; }
+.member-extras-toggle:hover:not(:disabled), .member-extras-toggle[aria-expanded='true'] { border-color: var(--accent); color: var(--accent-text); }
+.member-extras-toggle.has-extras { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+.member-extras-toggle:disabled { cursor: default; opacity: .6; }
+.member-extras-panel { border-top: 1px dashed var(--accent-line); display: grid; gap: .5rem; padding-top: .55rem; }
+.member-extras-hint { color: var(--text-2); font-size: .74rem; line-height: 1.45; margin: 0; }
+.member-extras-error { color: var(--danger-text); font-size: .74rem; margin: 0; }
+.member-extras-list { display: grid; gap: .3rem; max-height: 18rem; overflow-y: auto; padding-right: .2rem; }
+.member-extras-module { color: var(--text-3); font-size: .66rem; font-weight: 760; letter-spacing: .04em; margin: .35rem 0 0; text-transform: uppercase; }
+.member-extras-row { align-items: center; border: 1px solid transparent; border-radius: .5rem; display: flex; flex-wrap: wrap; gap: .4rem .75rem; justify-content: space-between; padding: .25rem .4rem; }
+.member-extras-row > span { color: var(--text); font-size: .78rem; font-weight: 600; }
+.member-extras-row.is-added { background: var(--accent-soft); border-color: var(--accent-line); }
+.level-switch.is-compact button { font-size: .7rem; padding: .25rem .5rem; }
+.member-extras-actions { display: flex; gap: .5rem; justify-content: flex-end; }

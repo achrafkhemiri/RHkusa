@@ -1,6 +1,7 @@
 import { DataScope, Prisma, PrismaClient } from '@prisma/client';
 import { LeadershipLinks, leadershipCodesOf } from '../roles/leadership-roles';
 import {
+  PERSONAL_EXTRA_CODES,
   SELF_SERVICE_CODES,
   withImpliedPermissions,
 } from '../roles/permission-catalog';
@@ -124,10 +125,22 @@ export function toAuthenticatedUser(
       (leadership) => !user.roles.some(({ role }) => role.id === leadership.id),
     ),
   ];
+  // Permissions en plus propres à la personne pour un rôle attribué : elles s'ajoutent à
+  // celles du rôle et suivent son périmètre (seules celles du catalogue réglable comptent).
+  const extras = new Map(
+    user.roles.map((link) => [
+      link.role.id,
+      (link.extraPermissions ?? []).filter((code) =>
+        PERSONAL_EXTRA_CODES.has(code),
+      ),
+    ]),
+  );
+  const codesOf = (role: RoleWithPermissions) => [
+    ...role.permissions.map(({ permission }) => permission.code),
+    ...(extras.get(role.id) ?? []),
+  ];
   const roles = allRoles.map((role) => {
-    role.permissions.forEach(({ permission }) =>
-      permissions.add(permission.code),
-    );
+    codesOf(role).forEach((code) => permissions.add(code));
     return role.code;
   });
   const leadershipIds = new Set(leadershipRoles.map((role) => role.id));
@@ -140,9 +153,7 @@ export function toAuthenticatedUser(
   const scopeRoles: ScopeRoleInput[] = allRoles.map((role) => ({
     code: role.code,
     dataScope: ownScopes.get(role.id) ?? role.dataScope ?? null,
-    permissions: withImpliedPermissions(
-      role.permissions.map(({ permission }) => permission.code),
-    ),
+    permissions: withImpliedPermissions(codesOf(role)),
     anchors: leadershipIds.has(role.id)
       ? leadershipAnchors(role.code, user.employee)
       : employeeAnchors(user.employee),

@@ -18,6 +18,7 @@ import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { RenameRoleDto } from './dto/rename-role.dto';
 import { UpdateRoleScopeDto } from './dto/update-role-scope.dto';
+import { UpdateMemberPermissionsDto } from './dto/update-member-permissions.dto';
 import { UpdateMemberScopeDto } from './dto/update-member-scope.dto';
 import { UpdateRolePermissionsDto } from './dto/update-role-permissions.dto';
 import { RolesService } from './roles.service';
@@ -84,6 +85,21 @@ export class RolesController {
       id,
       userId,
       dto.dataScope ?? null,
+    );
+  }
+
+  /** Permissions en plus d'une personne pour ce rôle ([] : seulement celles du rôle). */
+  @Put(':id/members/:userId/permissions')
+  @RequirePermissions('role.manage')
+  updateMemberPermissions(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Body() dto: UpdateMemberPermissionsDto,
+  ) {
+    return this.rolesService.updateMemberPermissions(
+      id,
+      userId,
+      dto.permissionCodes,
     );
   }
 

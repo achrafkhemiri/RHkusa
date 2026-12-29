@@ -403,6 +403,17 @@ export const PERMISSION_CODES: readonly string[] = PERMISSION_CATALOG.map(
   (entry) => entry.code,
 );
 
+/**
+ * Permissions qu'on peut ajouter à une personne en plus de son rôle : tout le catalogue
+ * réglable, sauf le libre-service (déjà accordé) et les accès réservés au super administrateur
+ * (rôles, configuration), qui ne s'accordent que par un rôle.
+ */
+export const PERSONAL_EXTRA_CODES: ReadonlySet<string> = new Set(
+  PERMISSION_CATALOG.filter(
+    (entry) => entry.level !== 'self' && !entry.superAdminOnly,
+  ).map((entry) => entry.code),
+);
+
 /** La gestion inclut la lecture : « x.manage » donne aussi le niveau lecture de la même ressource. */
 export const IMPLIED_PERMISSIONS: Readonly<Record<string, string[]>> =
   Object.fromEntries(

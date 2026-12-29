@@ -79,6 +79,70 @@ describe('toAuthenticatedUser — périmètre propre à une personne', () => {
   });
 });
 
+describe('toAuthenticatedUser — permissions en plus pour une personne', () => {
+  const dev = (
+    extraPermissions: string[] | undefined,
+    dataScope: string | null = null,
+  ) =>
+    toAuthenticatedUser({
+      id: 'user-dev',
+      email: 'dev@example.test',
+      mustChangePassword: false,
+      roles: [
+        {
+          dataScope,
+          extraPermissions,
+          role: {
+            id: 'role-dev',
+            code: 'DEV',
+            name: 'Développeur',
+            dataScope: 'DEPARTMENT',
+            permissions: [permission('project.all.read')],
+          },
+        },
+      ] as unknown as AccessUser['roles'],
+      employee: {
+        id: 'emp-dev',
+        status: 'ACTIVE',
+        companyId: 'company',
+        branchId: 'branch',
+        departmentId: 'department',
+        teamId: 'team',
+      },
+    });
+
+  it('ajoute ses permissions en plus (et la lecture de ce qu’il gère) à celles du rôle', () => {
+    const user = dev(['leave.manage']);
+    expect(user.permissions).toEqual(
+      expect.arrayContaining([
+        'project.all.read',
+        'leave.manage',
+        'leave.all.read',
+      ]),
+    );
+  });
+
+  it('elles suivent le périmètre du rôle, ou celui propre à la personne', () => {
+    const byRole = dev(['leave.manage']).access!.byPermission['leave.manage'];
+    expect(byRole.departmentIds).toEqual(['department']);
+    const own = dev(['leave.manage'], 'TEAM').access!.byPermission[
+      'leave.manage'
+    ];
+    expect(own.departmentIds).toEqual([]);
+    expect(own.teamIds).toEqual(['team']);
+  });
+
+  it('ignore une permission réservée à un rôle (configuration, rôles) ou absente', () => {
+    expect(dev(['config.manage', 'role.manage']).permissions).not.toEqual(
+      expect.arrayContaining(['config.manage']),
+    );
+    expect(dev(['config.manage', 'role.manage']).permissions).not.toContain(
+      'role.manage',
+    );
+    expect(dev(undefined).permissions).not.toContain('leave.manage');
+  });
+});
+
 describe('toAuthenticatedUser', () => {
   it('donne à chaque employé les droits de son poste (son rôle)', () => {
     const director = toAuthenticatedUser(

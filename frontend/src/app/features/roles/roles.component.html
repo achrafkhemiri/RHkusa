@@ -198,8 +198,8 @@
                 <button type="button" class="member-heading" [attr.aria-expanded]="membersOpen()" aria-controls="member-scope-body" (click)="membersOpen.set(!membersOpen())">
                   <svg class="member-caret" [class.is-open]="membersOpen()" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
                   <span class="member-title">
-                    <strong id="member-scope-title">Périmètre par personne</strong>
-                    <small>Une personne de ce rôle peut avoir son propre périmètre ; sans réglage, elle suit celui du rôle.</small>
+                    <strong id="member-scope-title">Périmètre et permissions par personne</strong>
+                    <small>Une personne de ce rôle peut avoir son propre périmètre et des permissions en plus ; sans réglage, elle suit le rôle.</small>
                   </span>
                   @if (members(); as list) {
                     <span class="member-count" [class.has-exceptions]="memberExceptions().length > 0">{{ memberExceptions().length }} exception{{ memberExceptions().length === 1 ? '' : 's' }} · {{ list.length }} personne{{ list.length === 1 ? '' : 's' }}</span>
@@ -218,24 +218,69 @@
                   }
                   <ul class="member-list" id="member-scope-body">
                     @for (member of shownMembers(); track member.userId) {
-                      <li [class.has-own]="!!member.dataScope">
-                        <div class="member-name">
-                          <strong>{{ member.name }}</strong>
-                          <small>{{ member.employeeNumber ?? member.email }}{{ member.active ? '' : ' · compte désactivé' }}</small>
-                        </div>
-                        @if (permissionMode() === 'edit') {
-                          <select [attr.aria-label]="'Périmètre de ' + member.name" [value]="member.dataScope ?? ''" [disabled]="savingMember() === member.userId || role.code === 'ADMIN'" (change)="setMemberScope(member, $any($event.target))">
-                            <option value="" [selected]="!member.dataScope">Comme le rôle ({{ scopeLabel(savedScope()) }})</option>
-                            @for (option of dataScopes; track option.value) {
-                              <option [value]="option.value" [selected]="member.dataScope === option.value">{{ option.label }}</option>
+                      <li [class.has-own]="hasOwnSettings(member)" [class.is-expanded]="extrasMemberId() === member.userId">
+                        <div class="member-row">
+                          <div class="member-name">
+                            <strong>{{ member.name }}</strong>
+                            <small>{{ member.employeeNumber ?? member.email }}{{ member.active ? '' : ' · compte désactivé' }}</small>
+                            @if (extrasSummary(member); as extras) {
+                              <small class="member-extras" [attr.title]="'En plus du rôle : ' + extras">+ {{ extras }}</small>
                             }
-                          </select>
-                        } @else {
-                          <span class="scope-badge" [class.is-wide]="member.dataScope === 'ALL'">{{ scopeLabel(member.dataScope!) }}</span>
+                          </div>
+                          @if (permissionMode() === 'edit') {
+                            <div class="member-controls">
+                              <select [attr.aria-label]="'Périmètre de ' + member.name" [value]="member.dataScope ?? ''" [disabled]="savingMember() === member.userId || role.code === 'ADMIN'" (change)="setMemberScope(member, $any($event.target))">
+                                <option value="" [selected]="!member.dataScope">Comme le rôle ({{ scopeLabel(savedScope()) }})</option>
+                                @for (option of dataScopes; track option.value) {
+                                  <option [value]="option.value" [selected]="member.dataScope === option.value">{{ option.label }}</option>
+                                }
+                              </select>
+                              @if (role.code !== 'ADMIN') {
+                                <button type="button" class="member-extras-toggle" [class.has-extras]="extrasCount(member) > 0" [attr.aria-expanded]="extrasMemberId() === member.userId" [attr.aria-controls]="'member-extras-' + member.userId" [disabled]="!!savingMember()" (click)="toggleMemberExtras(member)" [attr.title]="'Permissions en plus du rôle pour ' + member.name">
+                                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                                  Permissions{{ extrasCount(member) ? ' (' + extrasCount(member) + ')' : '' }}
+                                </button>
+                              }
+                            </div>
+                          } @else if (member.dataScope) {
+                            <span class="scope-badge" [class.is-wide]="member.dataScope === 'ALL'">{{ scopeLabel(member.dataScope) }}</span>
+                          }
+                        </div>
+                        @if (permissionMode() === 'edit' && extrasMemberId() === member.userId) {
+                          <div class="member-extras-panel" [id]="'member-extras-' + member.userId">
+                            <p class="member-extras-hint">Accès en plus de ceux du rôle, pour <strong>{{ member.name }}</strong> seulement. Ils suivent son périmètre ({{ scopeLabel(member.dataScope ?? savedScope()) }}).</p>
+                            @if (extrasError()) {
+                              <p class="member-extras-error" role="alert">{{ extrasError() }}</p>
+                            }
+                            <input class="member-search" type="search" [value]="extrasSearch()" (input)="onExtrasSearch($event)" placeholder="Rechercher une permission" [attr.aria-label]="'Rechercher une permission pour ' + member.name" />
+                            <div class="member-extras-list">
+                              @for (module of extrasModules(); track module.key) {
+                                <p class="member-extras-module">{{ module.label }}</p>
+                                @for (resource of module.resources; track resource.key) {
+                                  <div class="member-extras-row" [class.is-added]="extrasLevelOf(resource) !== 'none' && extrasLevelOf(resource) !== roleLevelOf(resource)">
+                                    <span [id]="'extra-' + member.userId + '-' + resource.key">{{ resource.label }}</span>
+                                    <div class="level-switch is-compact" role="radiogroup" [attr.aria-labelledby]="'extra-' + member.userId + '-' + resource.key">
+                                      @for (option of extrasLevels(resource); track option.level) {
+                                        <button type="button" role="radio" [attr.aria-checked]="extrasLevelOf(resource) === option.level" [class.is-selected]="extrasLevelOf(resource) === option.level" [class.is-manage]="option.level === 'manage'" [disabled]="!!savingMember()" (click)="setExtrasLevel(resource, option.level)">{{ option.label }}</button>
+                                      }
+                                    </div>
+                                  </div>
+                                }
+                              } @empty {
+                                <p class="member-empty">{{ extrasSearch() ? 'Aucune permission ne correspond à votre recherche.' : 'Ce rôle donne déjà toutes les permissions possibles.' }}</p>
+                              }
+                            </div>
+                            <div class="member-extras-actions">
+                              <button class="button button-secondary" type="button" (click)="closeMemberExtras()" [disabled]="!!savingMember()">Annuler</button>
+                              <button class="button button-primary" type="button" (click)="saveMemberExtras(member)" [disabled]="!!savingMember() || !extrasHasChanges()">
+                                @if (savingMember() === member.userId) { <span class="button-spinner"></span> Enregistrement… } @else { Enregistrer }
+                              </button>
+                            </div>
+                          </div>
                         }
                       </li>
                     } @empty {
-                      <li class="member-empty">{{ permissionMode() === 'edit' ? 'Aucune personne ne correspond à votre recherche.' : 'Toutes les personnes suivent le périmètre du rôle.' }}</li>
+                      <li class="member-empty">{{ permissionMode() === 'edit' ? 'Aucune personne ne correspond à votre recherche.' : 'Toutes les personnes suivent le rôle.' }}</li>
                     }
                   </ul>
                 }

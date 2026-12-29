@@ -27,7 +27,9 @@ import {
 import {
   IMPLIED_PERMISSIONS,
   PERMISSION_CATALOG,
+  PERSONAL_EXTRA_CODES,
   syncPermissionCatalog,
+  withImpliedPermissions,
 } from './permission-catalog';
 
 const roleInclude = {
@@ -182,6 +184,8 @@ export class RolesService implements OnModuleInit {
             entry?.resourceLabel ?? permission.description ?? permission.code,
           resourceHint: entry?.resourceHint ?? null,
           level: entry?.level ?? 'manage',
+          // Réservée au super administrateur : jamais en permission en plus d'une personne.
+          superAdminOnly: entry?.superAdminOnly ?? false,
         };
       })
       .sort(
@@ -362,6 +366,7 @@ export class RolesService implements OnModuleInit {
       where: { roleId: id },
       select: {
         dataScope: true,
+        extraPermissions: true,
         user: {
           select: {
             id: true,
@@ -375,7 +380,7 @@ export class RolesService implements OnModuleInit {
       },
     });
     return links
-      .map(({ dataScope, user }) => ({
+      .map(({ dataScope, extraPermissions, user }) => ({
         userId: user.id,
         email: user.email,
         active: user.status === UserStatus.ACTIVE,
@@ -384,6 +389,9 @@ export class RolesService implements OnModuleInit {
           : user.email,
         employeeNumber: user.employee?.employeeNumber ?? null,
         dataScope: dataScope ?? null,
+        extraPermissions: (extraPermissions ?? []).filter((code) =>
+          PERSONAL_EXTRA_CODES.has(code),
+        ),
       }))
       .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   }
@@ -419,6 +427,52 @@ export class RolesService implements OnModuleInit {
       data: { dataScope },
     });
     return { userId, dataScope };
+  }
+
+  /**
+   * Permissions en plus pour une personne de ce rôle (ex. un employé qui gère aussi les
+   * présences) : elles s'ajoutent à celles du rôle, avec le même périmètre. La gestion
+   * entraîne la lecture ; celles que le rôle donne déjà ne sont pas enregistrées.
+   */
+  async updateMemberPermissions(
+    id: string,
+    userId: string,
+    permissionCodes: string[],
+  ) {
+    const role = await this.requireRole(id);
+    if (role.code === ADMIN_ROLE_CODE) {
+      throw new BadRequestException(
+        'Le rôle Super administrateur a déjà toutes les permissions.',
+      );
+    }
+    const refused = permissionCodes.filter(
+      (code) => !PERSONAL_EXTRA_CODES.has(code),
+    );
+    if (refused.length > 0) {
+      throw new BadRequestException(
+        `Ces permissions ne s’ajoutent pas à une personne (libre-service, rôles ou configuration : à régler dans un rôle) : ${refused.join(', ')}.`,
+      );
+    }
+    const link = await this.prisma.userRole.findUnique({
+      where: { userId_roleId: { userId, roleId: id } },
+      select: { id: true },
+    });
+    if (!link) {
+      throw new NotFoundException('Cette personne n’a pas ce rôle.');
+    }
+    const held = await this.prisma.rolePermission.findMany({
+      where: { roleId: id },
+      select: { permission: { select: { code: true } } },
+    });
+    const fromRole = new Set(held.map(({ permission }) => permission.code));
+    const extraPermissions = [...withImpliedPermissions(permissionCodes)]
+      .filter((code) => !fromRole.has(code))
+      .sort();
+    await this.prisma.userRole.update({
+      where: { id: link.id },
+      data: { extraPermissions },
+    });
+    return { userId, extraPermissions };
   }
 
   private async requireRole(id: string) {

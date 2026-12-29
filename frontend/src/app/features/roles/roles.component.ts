@@ -30,7 +30,7 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
   selector: 'app-roles',
   imports: [AccessGrantsComponent, PaginatorComponent, ReactiveFormsModule],
   templateUrl: './roles.component.html',
-  styleUrl: './roles.component.scss',
+  styleUrls: ['./roles.component.scss', './member-extras.scss'],
 })
 export class RolesComponent implements OnInit {
   /** Pagination du tableau (rôles). */
@@ -73,17 +73,60 @@ export class RolesComponent implements OnInit {
   readonly membersOpen = signal(false);
   /** Personne dont le périmètre est en cours d'enregistrement. */
   readonly savingMember = signal('');
-  readonly memberExceptions = computed(() => (this.members() ?? []).filter((member) => !!member.dataScope));
+  readonly memberExceptions = computed(() =>
+    (this.members() ?? []).filter((member) => this.hasOwnSettings(member)),
+  );
   readonly shownMembers = computed(() => {
     const query = this.memberSearch().trim().toLowerCase();
     const members = this.members() ?? [];
-    // En lecture : seulement les personnes qui ont leur propre périmètre.
-    const list = this.permissionMode() === 'edit' ? members : members.filter((member) => !!member.dataScope);
+    // En lecture : seulement les personnes qui ont leur propre périmètre ou des permissions en plus.
+    const list =
+      this.permissionMode() === 'edit'
+        ? members
+        : members.filter((member) => this.hasOwnSettings(member));
     return query
       ? list.filter((member) =>
-          `${member.name} ${member.employeeNumber ?? ''} ${member.email}`.toLowerCase().includes(query),
+          `${member.name} ${member.employeeNumber ?? ''} ${member.email}`
+            .toLowerCase()
+            .includes(query),
         )
       : list;
+  });
+  /** Personne dont on règle les permissions en plus (une seule à la fois). */
+  readonly extrasMemberId = signal('');
+  /** Brouillon : permissions du rôle enregistré + permissions en plus choisies (identifiants). */
+  readonly extrasDraft = signal<ReadonlySet<string>>(new Set());
+  readonly extrasSearch = signal('');
+  readonly extrasError = signal('');
+  readonly permissionByCode = computed(
+    () => new Map(this.permissions().map((permission) => [permission.code, permission])),
+  );
+  /** Permissions du rôle tel qu'il est enregistré (et non les cases en cours de modification). */
+  readonly savedRoleSet = computed(() => new Set(this.savedPermissionIds()));
+  /**
+   * Ressources auxquelles on peut ajouter un accès pour une personne : celles que le rôle ne
+   * donne pas déjà en gestion, hors rôles et configuration (réservés à un rôle).
+   */
+  readonly extrasModules = computed<PermissionModule[]>(() => {
+    const saved = this.savedRoleSet();
+    return buildPermissionCatalog(this.permissions(), this.extrasSearch())
+      .modules.map((module) => ({
+        ...module,
+        resources: module.resources.filter(
+          (resource) =>
+            !resource.read?.superAdminOnly &&
+            !resource.manage?.superAdminOnly &&
+            levelOf(resource, saved) !== 'manage',
+        ),
+      }))
+      .filter((module) => module.resources.length > 0);
+  });
+  readonly extrasHasChanges = computed(() => {
+    const member = this.members()?.find((item) => item.userId === this.extrasMemberId());
+    if (!member) return false;
+    const current = this.extraCodesOf(this.extrasDraft());
+    const saved = new Set(this.knownExtras(member));
+    return current.length !== saved.size || current.some((code) => !saved.has(code));
   });
   readonly permissionSearch = signal('');
   readonly roleSearch = signal('');
@@ -220,13 +263,16 @@ export class RolesComponent implements OnInit {
     this.membersError.set('');
     this.memberSearch.set('');
     this.membersOpen.set(false);
+    this.closeMemberExtras();
     if (this.selectedRole()?.isLeadership) return;
     this.api.listRoleMembers(roleId).subscribe({
       next: (members) => {
         if (this.selectedRoleId() === roleId) this.members.set(members);
       },
       error: (error: unknown) =>
-        this.membersError.set(apiErrorMessage(error, 'Impossible de charger les personnes de ce rôle.')),
+        this.membersError.set(
+          apiErrorMessage(error, 'Impossible de charger les personnes de ce rôle.'),
+        ),
     });
   }
 
@@ -245,7 +291,9 @@ export class RolesComponent implements OnInit {
       next: () => {
         this.savingMember.set('');
         this.members.update((members) =>
-          (members ?? []).map((item) => (item.userId === member.userId ? { ...item, dataScope } : item)),
+          (members ?? []).map((item) =>
+            item.userId === member.userId ? { ...item, dataScope } : item,
+          ),
         );
         this.success.set(
           dataScope
@@ -257,7 +305,149 @@ export class RolesComponent implements OnInit {
         this.savingMember.set('');
         // Le choix affiché revient à la valeur enregistrée.
         select.value = member.dataScope ?? '';
-        this.error.set(apiErrorMessage(error, 'Le périmètre de cette personne n’a pas pu être enregistré.'));
+        this.error.set(
+          apiErrorMessage(error, 'Le périmètre de cette personne n’a pas pu être enregistré.'),
+        );
+      },
+    });
+  }
+
+  /** Périmètre propre ou permissions en plus : la personne ne suit pas seulement le rôle. */
+  hasOwnSettings(member: RoleMember): boolean {
+    return !!member.dataScope || this.knownExtras(member).length > 0;
+  }
+
+  /** Permissions en plus connues du catalogue (une permission retirée du catalogue est ignorée). */
+  private knownExtras(member: RoleMember): string[] {
+    const byCode = this.permissionByCode();
+    return (member.extraPermissions ?? []).filter((code) => byCode.has(code));
+  }
+
+  /** « Congés : gestion · Paie : lecture » : ce que la personne a en plus du rôle. */
+  extrasSummary(member: RoleMember): string {
+    const extras = new Set(
+      this.knownExtras(member).map((code) => this.permissionByCode().get(code)!.id),
+    );
+    if (extras.size === 0) return '';
+    return this.fullCatalog()
+      .modules.flatMap((module) => module.resources)
+      .map((resource) => {
+        const level = levelOf(resource, extras);
+        if (level === 'none') return '';
+        const detail = level === 'read' ? 'lecture' : resource.read ? 'gestion' : 'autorisé';
+        return `${resource.label} : ${detail}`;
+      })
+      .filter(Boolean)
+      .join(' · ');
+  }
+
+  /** Nombre de ressources auxquelles la personne a un accès en plus du rôle. */
+  extrasCount(member: RoleMember): number {
+    const extras = new Set(
+      this.knownExtras(member).map((code) => this.permissionByCode().get(code)!.id),
+    );
+    const { manage, read } = accessSummary(this.fullCatalog().modules, extras);
+    return manage + read;
+  }
+
+  /** Ouvre (ou referme) le réglage des permissions en plus d'une personne. */
+  toggleMemberExtras(member: RoleMember): void {
+    if (this.extrasMemberId() === member.userId) {
+      this.closeMemberExtras();
+      return;
+    }
+    const ids = this.knownExtras(member).map((code) => this.permissionByCode().get(code)!.id);
+    this.extrasDraft.set(new Set([...this.savedPermissionIds(), ...ids]));
+    this.extrasSearch.set('');
+    this.extrasError.set('');
+    this.extrasMemberId.set(member.userId);
+  }
+
+  closeMemberExtras(): void {
+    this.extrasMemberId.set('');
+    this.extrasDraft.set(new Set());
+    this.extrasSearch.set('');
+    this.extrasError.set('');
+  }
+
+  onExtrasSearch(event: Event): void {
+    this.extrasSearch.set((event.target as HTMLInputElement).value);
+  }
+
+  /** Niveau que donne le rôle enregistré, sans les permissions en plus. */
+  roleLevelOf(resource: PermissionResource): AccessLevel {
+    return levelOf(resource, this.savedRoleSet());
+  }
+
+  extrasLevelOf(resource: PermissionResource): AccessLevel {
+    return levelOf(resource, this.extrasDraft());
+  }
+
+  /** Niveaux proposés : jamais moins que ce que le rôle donne déjà. */
+  extrasLevels(resource: PermissionResource): { level: AccessLevel; label: string }[] {
+    const rank: Record<AccessLevel, number> = { none: 0, read: 1, manage: 2 };
+    const fromRole = levelOf(resource, this.savedRoleSet());
+    const levels: { level: AccessLevel; label: string }[] = [
+      { level: 'none', label: 'Comme le rôle' },
+    ];
+    if (resource.read) {
+      levels.push({
+        level: 'read',
+        label: fromRole === 'read' ? 'Lecture seule (rôle)' : 'Lecture seule',
+      });
+    }
+    if (resource.manage) {
+      levels.push({ level: 'manage', label: resource.read ? 'Lecture et gestion' : 'Autorisé' });
+    }
+    return levels.filter(({ level }) => rank[level] >= rank[fromRole]);
+  }
+
+  setExtrasLevel(resource: PermissionResource, level: AccessLevel): void {
+    if (this.savingMember()) return;
+    // « Comme le rôle » : on revient au niveau que donne le rôle.
+    const target = level === 'none' ? levelOf(resource, this.savedRoleSet()) : level;
+    this.extrasDraft.set(withLevel(resource, target, this.extrasDraft()));
+  }
+
+  /** Codes à enregistrer : ce que le brouillon ajoute au rôle enregistré. */
+  private extraCodesOf(draft: ReadonlySet<string>): string[] {
+    const saved = this.savedRoleSet();
+    return this.permissions()
+      .filter((permission) => draft.has(permission.id) && !saved.has(permission.id))
+      .map((permission) => permission.code)
+      .sort();
+  }
+
+  saveMemberExtras(member: RoleMember): void {
+    const roleId = this.selectedRoleId();
+    if (this.savingMember() || !roleId) return;
+    const codes = this.extraCodesOf(this.extrasDraft());
+    this.savingMember.set(member.userId);
+    this.extrasError.set('');
+    this.success.set('');
+    this.api.updateMemberPermissions(roleId, member.userId, codes).subscribe({
+      next: ({ extraPermissions }) => {
+        this.savingMember.set('');
+        this.members.update((members) =>
+          (members ?? []).map((item) =>
+            item.userId === member.userId ? { ...item, extraPermissions } : item,
+          ),
+        );
+        this.closeMemberExtras();
+        this.success.set(
+          extraPermissions.length
+            ? `${member.name} : permissions en plus enregistrées pour ce rôle.`
+            : `${member.name} n’a plus que les permissions du rôle.`,
+        );
+      },
+      error: (error: unknown) => {
+        this.savingMember.set('');
+        this.extrasError.set(
+          apiErrorMessage(
+            error,
+            'Les permissions de cette personne n’ont pas pu être enregistrées.',
+          ),
+        );
       },
     });
   }
@@ -271,6 +461,7 @@ export class RolesComponent implements OnInit {
   onPermissionDialogClosed(): void {
     this.permissionMode.set(null);
     this.permissionSearch.set('');
+    this.closeMemberExtras();
     // Annule les cases cochées mais non enregistrées.
     this.selectedPermissionIds.set(this.savedPermissionIds());
     this.selectedScope.set(this.savedScope());

@@ -22,9 +22,14 @@ export interface PermissionSummary {
   resourceHint?: string | null;
   /** read : lecture seule ; manage : gestion (inclut la lecture) ; self : libre-service de tout employé. */
   level?: 'read' | 'manage' | 'self';
+  /** Rôles et configuration : réservés au super administrateur, jamais accordés à une personne seule. */
+  superAdminOnly?: boolean;
 }
 
-/** Personne qui a un rôle, avec son périmètre propre éventuel (null : celui du rôle). */
+/**
+ * Personne qui a un rôle, avec son périmètre propre éventuel (null : celui du rôle)
+ * et ses permissions en plus de celles du rôle (codes du catalogue).
+ */
 export interface RoleMember {
   userId: string;
   email: string;
@@ -32,6 +37,7 @@ export interface RoleMember {
   name: string;
   employeeNumber: string | null;
   dataScope: DataScope | null;
+  extraPermissions: string[];
 }
 
 export interface ManagedRole extends RoleSummary {
@@ -132,6 +138,18 @@ export class RolesApiService {
     return this.http.put<{ userId: string; dataScope: DataScope | null }>(
       `${API_URL}/roles/${id}/members/${userId}/scope`,
       { dataScope },
+    );
+  }
+
+  /** Permissions en plus d'une personne pour ce rôle (codes) ; [] : seulement celles du rôle. */
+  updateMemberPermissions(
+    id: string,
+    userId: string,
+    permissionCodes: string[],
+  ): Observable<{ userId: string; extraPermissions: string[] }> {
+    return this.http.put<{ userId: string; extraPermissions: string[] }>(
+      `${API_URL}/roles/${id}/members/${userId}/permissions`,
+      { permissionCodes },
     );
   }
 

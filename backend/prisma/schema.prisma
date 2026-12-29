@@ -257,13 +257,16 @@ model AccessGrant {
 }
 
 model UserRole {
-  id        String     @id @default(uuid()) @map("_id")
-  userId    String
-  roleId    String
+  id               String     @id @default(uuid()) @map("_id")
+  userId           String
+  roleId           String
   // Périmètre propre à cette personne pour ce rôle (vide = celui du rôle)
-  dataScope DataScope?
-  user      User       @relation(fields: [userId], references: [id])
-  role      Role       @relation(fields: [roleId], references: [id])
+  dataScope        DataScope?
+  // Permissions en plus, propres à cette personne pour ce rôle (codes du catalogue) :
+  // elles s'ajoutent à celles du rôle et suivent le même périmètre
+  extraPermissions String[]
+  user             User       @relation(fields: [userId], references: [id])
+  role             Role       @relation(fields: [roleId], references: [id])
 
   @@unique([userId, roleId])
 }
