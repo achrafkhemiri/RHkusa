@@ -94,6 +94,8 @@ enum NotificationType {
   TRAINING_REQUIRED
   // Congé approuvé : l'intérimaire (binôme) est prévenu de la période à couvrir
   LEAVE_INTERIM_ASSIGNED
+  ABSENCE_REQUEST_SUBMITTED
+  ABSENCE_REQUEST_DECIDED
 }
 
 // Suivi d'une formation hors catalogue après son approbation
@@ -190,6 +192,7 @@ model User {
   refreshTokens               RefreshToken[]
   reviewedLeaveRequests       LeaveRequest[]       @relation("LeaveRequestReviewer")
   reviewedCertificateRequests CertificateRequest[] @relation("CertificateRequestReviewer")
+  reviewedAbsenceRequests     AbsenceRequest[]     @relation("AbsenceRequestReviewer")
   notifications               Notification[]
   uploadedDocuments           EmployeeDocument[]   @relation("EmployeeDocumentUploader")
   employeeHistoryEvents       EmployeeHistory[]    @relation("EmployeeHistoryActor")
@@ -360,6 +363,7 @@ model Employee {
   qualificationLinks  EmployeeQualification[]
   leaveRequests       LeaveRequest[]
   certificateRequests CertificateRequest[]
+  absenceRequests     AbsenceRequest[]
   leaveBalances       LeaveBalance[]
   contracts           EmploymentContract[]
   documents           EmployeeDocument[]
@@ -800,6 +804,40 @@ model CertificateRequest {
 
   @@index([employeeId, status])
   @@index([status, createdAt])
+}
+
+enum AbsenceRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// Absence de courte durée (une heure, deux heures, une demi-journée…) dans une journée de travail.
+/// Suit le circuit ABSENCE (Configuration › Workflows) ; à l'accord final, le valideur choisit
+/// si l'absence est retenue sur le salaire (prise en compte au calcul de la paie).
+model AbsenceRequest {
+  id              String               @id @default(uuid()) @map("_id")
+  employeeId      String
+  // Jour de l'absence (minuit UTC) et créneau « HH:mm »
+  date            DateTime
+  startTime       String
+  endTime         String
+  // Temps de travail réellement manqué (pause déjeuner exclue)
+  durationMinutes Int
+  reason          String
+  status          AbsenceRequestStatus @default(PENDING)
+  approvalSteps   ApprovalStep[]
+  currentStep     Int                  @default(0)
+  reviewerId      String?
+  reviewerNote    String?
+  reviewedAt      DateTime?
+  // Choix de l'entreprise à l'accord : retenue sur salaire (vrai) ou absence payée (faux)
+  salaryDeduction Boolean?
+  employee        Employee             @relation(fields: [employeeId], references: [id])
+  reviewer        User?                @relation("AbsenceRequestReviewer", fields: [reviewerId], references: [id])
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
 }
 
 model SalarySetting {
@@ -1462,6 +1500,7 @@ enum WorkflowRequestType {
   LEAVE
   TRAINING
   CERTIFICATE
+  ABSENCE
 }
 
 // Nature d'une étape : responsable désigné du demandeur (chef d'équipe, chef de département = MANAGER,

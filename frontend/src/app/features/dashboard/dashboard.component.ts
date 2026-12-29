@@ -151,6 +151,13 @@ const MODULES: ModuleLink[] = [
             <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
           </a>
         }
+        <a class="shortcut" routerLink="/requests/absences" [queryParams]="{ nouvelle: 1 }">
+          <span class="shortcut-icon tone-accent" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+          </span>
+          <span><strong>Demander une absence</strong><small>Une heure, deux heures ou une demi-journée, envoyée pour validation.</small></span>
+          <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+        </a>
         <a class="shortcut" routerLink="/requests/leaves">
           <span class="shortcut-icon tone-teal" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>

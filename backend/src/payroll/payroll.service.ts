@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AbsenceRequestStatus,
   EmployeeStatus,
   PayrollItemType,
   PayrollPeriodStatus,
@@ -18,6 +19,14 @@ import {
   tndToMillimes,
 } from '../common/money';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  employeeDay,
+  scheduleEmployeeSelect,
+} from '../absences/absence-schedule';
+import {
+  absenceDeductionMillimes,
+  formatDuration,
+} from '../absences/absence-time';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import {
   assertEmployeeInScope,
@@ -257,6 +266,51 @@ export class PayrollService {
         );
       }
 
+      // Absences approuvées avec retenue sur salaire (Gestion des demandes › Absences).
+      const absences = await transaction.absenceRequest.findMany({
+        where: {
+          employeeId: { in: employees.map(({ id }) => id) },
+          status: AbsenceRequestStatus.APPROVED,
+          salaryDeduction: true,
+          date: { gte: period.startDate, lte: period.endDate },
+        },
+        select: {
+          employeeId: true,
+          date: true,
+          durationMinutes: true,
+          reviewerId: true,
+          employee: { select: scheduleEmployeeSelect },
+        },
+        orderBy: { date: 'asc' },
+      });
+      const absenceItems = new Map<
+        string,
+        { label: string; amountMillimes: number; createdById: string }[]
+      >();
+      for (const absence of absences) {
+        const salary = latestSettingByEmployee.get(absence.employeeId);
+        if (salary === undefined || !absence.reviewerId) continue;
+        const { schedule } = await employeeDay(
+          transaction,
+          absence.employee,
+          absence.date,
+        );
+        const items = absenceItems.get(absence.employeeId) ?? [];
+        const taken = items.reduce((sum, item) => sum + item.amountMillimes, 0);
+        // La retenue ne dépasse jamais le salaire brut.
+        const amountMillimes = Math.min(
+          salary - taken,
+          absenceDeductionMillimes(salary, absence.durationMinutes, schedule),
+        );
+        if (amountMillimes <= 0) continue;
+        items.push({
+          label: `Absence du ${absence.date.toLocaleDateString('fr-FR', { timeZone: 'UTC' })} (${formatDuration(absence.durationMinutes)})`,
+          amountMillimes,
+          createdById: absence.reviewerId,
+        });
+        absenceItems.set(absence.employeeId, items);
+      }
+
       await transaction.payrollEntry.createMany({
         data: employees.map((employee) => {
           const baseSalaryMillimes = latestSettingByEmployee.get(employee.id);
@@ -265,15 +319,34 @@ export class PayrollService {
               `No salary setting for employee ${employee.employeeNumber}`,
             );
           }
+          const deductionsMillimes = (
+            absenceItems.get(employee.id) ?? []
+          ).reduce((sum, item) => sum + item.amountMillimes, 0);
           return {
             periodId,
             employeeId: employee.id,
             baseSalaryMillimes,
             grossSalaryMillimes: baseSalaryMillimes,
-            netSalaryMillimes: baseSalaryMillimes,
+            netSalaryMillimes: baseSalaryMillimes - deductionsMillimes,
+            ...(deductionsMillimes > 0 ? { deductionsMillimes } : {}),
           };
         }),
       });
+      if (absenceItems.size > 0) {
+        const entries = await transaction.payrollEntry.findMany({
+          where: { periodId, employeeId: { in: [...absenceItems.keys()] } },
+          select: { id: true, employeeId: true },
+        });
+        await transaction.payrollItem.createMany({
+          data: entries.flatMap((entry) =>
+            (absenceItems.get(entry.employeeId) ?? []).map((item) => ({
+              entryId: entry.id,
+              type: PayrollItemType.DEDUCTION,
+              ...item,
+            })),
+          ),
+        });
+      }
 
       const updated = await transaction.payrollPeriod.updateMany({
         where: { id: periodId, status: PayrollPeriodStatus.OPEN },
