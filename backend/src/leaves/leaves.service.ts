@@ -55,6 +55,12 @@ import {
 } from './dto/leave.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
+  interimAssignedNotice,
+  interimCancelledNotice,
+  joinNames,
+} from './leave-interim';
+import { interimLinksOf, partnerIdsOf } from '../employees/interim-links';
+import {
   accruedDaysForYear,
   carriedOverDays,
   roundDays,
@@ -988,7 +994,14 @@ export class LeavesService {
       const request = await transaction.leaveRequest.findUnique({
         where: { id: requestId },
         include: {
-          employee: { select: { id: true, ...placementSelect } },
+          employee: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              ...placementSelect,
+            },
+          },
           leaveType: { select: { tracksBalance: true, name: true } },
         },
       });
@@ -1079,9 +1092,21 @@ export class LeavesService {
         );
       }
 
+      // Congé approuvé : ses binômes d'intérim actifs sont retenus sur la demande et prévenus.
+      const interims =
+        dto.decision === LeaveDecision.APPROVE
+          ? await this.activeInterimsOf(transaction, request.employeeId)
+          : [];
+      const interimNames = interims.map(
+        (interim) => `${interim.firstName} ${interim.lastName}`,
+      );
+
       const updated = await transaction.leaveRequest.updateMany({
         where: { id: requestId, status: LeaveRequestStatus.PENDING },
         data: {
+          ...(interims.length
+            ? { interimEmployeeIds: interims.map((interim) => interim.id) }
+            : {}),
           status:
             dto.decision === LeaveDecision.APPROVE
               ? LeaveRequestStatus.APPROVED
@@ -1114,10 +1139,38 @@ export class LeavesService {
               : 'Demande de congé refusée',
           message: `${request.leaveType.name} : votre demande a été ${
             dto.decision === LeaveDecision.APPROVE ? 'approuvée' : 'refusée'
-          }.`,
+          }.${
+            interims.length
+              ? ` ${interims.length > 1 ? 'Intérimaires' : 'Intérimaire'} pendant votre absence : ${joinNames(interimNames)}.`
+              : ''
+          }`,
           entityId: requestId,
         },
       );
+      if (interims.length) {
+        const workingDates = await this.workCalendar.workingDates(
+          request.startDate,
+          request.endDate,
+          await this.companyOf(request.employeeId),
+          request.employeeId,
+        );
+        for (const [index, interim] of interims.entries()) {
+          const notice = interimAssignedNotice({
+            absentName: `${request.employee.firstName} ${request.employee.lastName}`,
+            leaveTypeName: request.leaveType.name,
+            startDate: request.startDate,
+            endDate: request.endDate,
+            workingDates,
+            // Les autres binômes qui couvrent aussi ce congé.
+            coInterims: interimNames.filter((_name, other) => other !== index),
+          });
+          await this.notifications.notifyUser(transaction, interim.userId, {
+            type: NotificationType.LEAVE_INTERIM_ASSIGNED,
+            ...notice,
+            entityId: requestId,
+          });
+        }
+      }
       return reviewedRequest;
     });
   }
@@ -1194,6 +1247,9 @@ export class LeavesService {
       startDate: Date;
       endDate: Date;
       approvalSteps?: ApprovalStepState[] | null;
+      interimEmployeeIds?: string[] | null;
+      /** Ancien format (un seul intérimaire). */
+      interimEmployeeId?: string | null;
       employee: { firstName: string; lastName: string };
       leaveType: { name: string };
     },
@@ -1246,6 +1302,52 @@ export class LeavesService {
     for (const user of users) {
       await this.notifications.notifyUser(transaction, user, notification);
     }
+
+    // Congé approuvé annulé : les intérimaires prévenus à l'approbation n'ont plus à remplacer.
+    const interimIds = [
+      ...new Set([
+        ...(request.interimEmployeeIds ?? []),
+        ...(request.interimEmployeeId ? [request.interimEmployeeId] : []),
+      ]),
+    ];
+    if (request.status === LeaveRequestStatus.APPROVED && interimIds.length) {
+      const interims = await transaction.employee.findMany({
+        where: { id: { in: interimIds }, status: EmployeeStatus.ACTIVE },
+        select: { userId: true },
+      });
+      const notice = interimCancelledNotice({
+        absentName: `${request.employee.firstName} ${request.employee.lastName}`,
+        leaveTypeName: request.leaveType.name,
+        startDate: request.startDate,
+        endDate: request.endDate,
+      });
+      for (const { userId } of interims) {
+        if (!userId || userId === requesterUserId) continue;
+        await this.notifications.notifyUser(transaction, userId, {
+          type: NotificationType.LEAVE_REQUEST_CANCELLED,
+          ...notice,
+          entityId: request.id,
+        });
+      }
+    }
+  }
+
+  /** Binômes d'intérim actifs de l'employé (relation réciproque), triés par nom. */
+  private async activeInterimsOf(
+    transaction: Prisma.TransactionClient,
+    employeeId: string,
+  ) {
+    const links = await transaction.interimLink.findMany({
+      where: interimLinksOf(employeeId),
+      select: { employeeAId: true, employeeBId: true },
+    });
+    const ids = partnerIdsOf(employeeId, links);
+    if (ids.length === 0) return [];
+    return transaction.employee.findMany({
+      where: { id: { in: ids }, status: EmployeeStatus.ACTIVE },
+      select: { id: true, userId: true, firstName: true, lastName: true },
+      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+    });
   }
 
   /** Congés validés du mois : les siens, plus ceux de son périmètre avec « leave.all.read ». */

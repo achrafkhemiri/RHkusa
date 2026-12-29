@@ -1,0 +1,72 @@
+<dialog #dialog class="app-dialog interim-dialog" aria-labelledby="interim-title" (close)="closed.emit()" (click)="onBackdropClick($event)">
+  <section class="dialog-card interim-card">
+    <header class="dialog-heading">
+      <div class="interim-heading">
+        <span class="interim-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3" /><circle cx="16.5" cy="9.5" r="2.5" /><path d="M2.5 19a5.5 5.5 0 0 1 11 0M13.5 15.3a4.5 4.5 0 0 1 8 3.7" /></svg>
+        </span>
+        <div>
+          <p class="section-kicker">Binômes d’intérim</p>
+          <h2 id="interim-title">{{ fullName(employee()) }}</h2>
+          <p class="interim-subtitle">Chaque collègue coché et {{ employee().firstName }} se remplacent <strong>l’un l’autre</strong> pendant leurs congés : la relation apparaît dans les deux profils. À chaque congé approuvé, les binômes sont prévenus de la période et des jours à couvrir.</p>
+        </div>
+      </div>
+      <button class="icon-button" type="button" (click)="close()" aria-label="Fermer la fenêtre" title="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+
+    <div class="interim-current" [class.is-empty]="!current().length">
+      <span>Binômes actuels</span>
+      @if (current().length) {
+        <div class="interim-chips">
+          @for (item of current(); track item.id) {
+            <strong class="interim-chip" [class.is-removed]="!selected().has(item.id)">{{ fullName(item) }}</strong>
+          }
+        </div>
+      } @else {
+        <strong>Aucun</strong>
+      }
+    </div>
+
+    @if (error()) {
+      <p class="interim-error" role="alert">{{ error() }}</p>
+    }
+
+    <input class="interim-search" type="search" [value]="search()" (input)="onSearch($event)" placeholder="Rechercher un collègue (nom, matricule, département)" aria-label="Rechercher un collègue" />
+
+    <ul class="interim-list" aria-labelledby="interim-title">
+      @for (colleague of shownCandidates(); track colleague.id) {
+        <li>
+          <button type="button" role="checkbox" class="interim-option" [class.is-selected]="selected().has(colleague.id)" [attr.aria-checked]="selected().has(colleague.id)" [disabled]="saving()" (click)="toggle(colleague.id)">
+            <span class="interim-check" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9" /></svg>
+            </span>
+            <span class="interim-name">
+              <strong>{{ fullName(colleague) }}</strong>
+              <small>{{ colleague.employeeNumber }} · {{ placement(colleague) }}{{ colleague.status === 'ACTIVE' ? '' : ' · inactif' }}</small>
+            </span>
+            @if (currentIds().has(colleague.id)) {
+              <span class="interim-badge" [class.is-removed]="!selected().has(colleague.id)">{{ selected().has(colleague.id) ? 'Binôme' : 'Sera retiré' }}</span>
+            } @else if (selected().has(colleague.id)) {
+              <span class="interim-badge is-added">Nouveau</span>
+            }
+          </button>
+        </li>
+      } @empty {
+        <li class="interim-empty">{{ search() ? 'Aucun collègue ne correspond à votre recherche.' : 'Aucun collègue actif de la même entreprise.' }}</li>
+      }
+    </ul>
+
+    <footer class="dialog-footer interim-footer">
+      <span class="interim-count">{{ selected().size }} binôme{{ selected().size > 1 ? 's' : '' }} sélectionné{{ selected().size > 1 ? 's' : '' }}</span>
+      @if (selected().size) {
+        <button class="button button-secondary" type="button" [disabled]="saving()" (click)="clear()" title="Retirer tous les binômes de cet employé">Tout retirer</button>
+      }
+      <button class="button button-secondary" type="button" (click)="close()">Annuler</button>
+      <button class="button button-primary" type="button" (click)="save()" [disabled]="saving() || !hasChanges()">
+        {{ saving() ? 'Enregistrement…' : 'Enregistrer' }}
+      </button>
+    </footer>
+  </section>
+</dialog>

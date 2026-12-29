@@ -120,6 +120,7 @@ describe('notificationTarget', () => {
     expect(target('TRAINING_ENROLLED').path).toBe('/training/enrollments');
     expect(target('PROJECT_TASK_ASSIGNED').path).toBe('/projects/my-work');
     expect(target('LEGAL_DEADLINE_DUE').path).toBe('/administration/legal');
+    expect(target('LEAVE_INTERIM_ASSIGNED')).toEqual({ path: '/requests/leaves', queryParams: {} });
     expect(
       notificationTarget({ type: 'LEAVE_REQUEST_DECIDED', entityId: null }).queryParams,
     ).toEqual({});

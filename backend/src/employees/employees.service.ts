@@ -9,8 +9,18 @@ import {
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
+import {
+  interimLinksInclude,
+  interimLinksOf,
+  interimPair,
+  interimPartnerSelect,
+  partnerIdsOf,
+  withInterims,
+} from './interim-links';
 import {
   applyLeadership,
   currentLeadership,
@@ -81,6 +91,8 @@ const employeeListInclude = {
   branch: { select: { id: true, name: true } },
   department: { select: { id: true, name: true } },
   team: { select: { id: true, name: true } },
+  // Binômes d'intérim (réciproques), lus des deux côtés de la relation
+  ...interimLinksInclude,
   degreeLevel: referenceSelect,
   degreeName: referenceSelect,
   institution: referenceSelect,
@@ -238,7 +250,8 @@ const EXTRA_FIELD_KEYS = [
 type ExtraFieldKey = (typeof EXTRA_FIELD_KEYS)[number];
 
 @Injectable()
-export class EmployeesService {
+export class EmployeesService implements OnModuleInit {
+  private readonly logger = new Logger(EmployeesService.name);
   private readonly documentsDirectory = join(
     process.cwd(),
     'storage',
@@ -251,16 +264,17 @@ export class EmployeesService {
   ) {}
 
   /** Employés du périmètre de « employee.all.read » (plus soi-même). */
-  listEmployees(
+  async listEmployees(
     user?: Pick<AuthenticatedUser, 'id' | 'access' | 'permissions'>,
   ) {
-    return this.prisma.employee.findMany({
+    const employees = await this.prisma.employee.findMany({
       where: user
         ? employeeScopeWhere(scopeFor(user, 'employee.all.read'), user.id)
         : undefined,
       include: employeeListInclude,
       orderBy: { createdAt: 'desc' },
     });
+    return employees.map((employee) => withInterims(employee));
   }
 
   async ownProfile(userId: string) {
@@ -302,7 +316,7 @@ export class EmployeesService {
         'You can only view your own employee profile',
       );
     }
-    const { contracts, documents, ...profile } = employee;
+    const { contracts, documents, ...profile } = withInterims(employee);
     return {
       ...profile,
       ...(own || rights.contracts ? { contracts } : {}),
@@ -780,10 +794,12 @@ export class EmployeesService {
             description: `Création de la fiche employé et du compte ${username}`,
           },
         });
-        return transaction.employee.findUniqueOrThrow({
-          where: { id: created.id },
-          include: employeeDetailsInclude,
-        });
+        return withInterims(
+          await transaction.employee.findUniqueOrThrow({
+            where: { id: created.id },
+            include: employeeDetailsInclude,
+          }),
+        );
       });
       return { ...employee, account: { username, temporaryPassword } };
     } catch (error) {
@@ -1114,10 +1130,12 @@ export class EmployeesService {
             },
           });
         }
-        return transaction.employee.findUniqueOrThrow({
-          where: { id: employeeId },
-          include: employeeDetailsInclude,
-        });
+        return withInterims(
+          await transaction.employee.findUniqueOrThrow({
+            where: { id: employeeId },
+            include: employeeDetailsInclude,
+          }),
+        );
       });
       return account ? { ...employee, account } : employee;
     } catch (error) {
@@ -1211,9 +1229,173 @@ export class EmployeesService {
       // Salaire saisi sur la fiche, sans bulletin de paie (sinon la suppression est refusée).
       await transaction.salarySetting.deleteMany({ where: { employeeId } });
       await applyLeadership(transaction, employeeId, NO_LEADERSHIP);
+      // Ses binômes d'intérim disparaissent aussi du profil de ses collègues.
+      await transaction.interimLink.deleteMany({
+        where: interimLinksOf(employeeId),
+      });
       await transaction.employee.delete({ where: { id: employeeId } });
     });
     return { id: employeeId, deleted: true };
+  }
+
+  /**
+   * Binômes d'intérim d'un employé : la liste complète des collègues qui le remplacent pendant
+   * ses congés. Chaque binôme est réciproque (il le remplace aussi) et commun aux deux profils :
+   * l'ajouter ou le retirer ici le fait aussi pour le collègue. [] : aucun binôme.
+   */
+  async setInterims(
+    employeeId: string,
+    interimEmployeeIds: string[],
+    actor: Pick<AuthenticatedUser, 'id' | 'access' | 'permissions'>,
+  ) {
+    const actorId = actor.id;
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: { id: true, firstName: true, lastName: true, companyId: true },
+    });
+    if (!employee) {
+      throw new NotFoundException('Employee not found');
+    }
+    const wanted = [...new Set(interimEmployeeIds)];
+    if (wanted.includes(employeeId)) {
+      throw new BadRequestException(
+        'Un employé ne peut pas être son propre intérimaire.',
+      );
+    }
+    const links = await this.prisma.interimLink.findMany({
+      where: interimLinksOf(employeeId),
+      select: { id: true, employeeAId: true, employeeBId: true },
+    });
+    const current = partnerIdsOf(employeeId, links);
+    const added = wanted.filter((id) => !current.includes(id));
+    const removed = current.filter((id) => !wanted.includes(id));
+
+    // Seuls les nouveaux binômes sont contrôlés : on peut toujours retirer un ancien.
+    const partners = await this.prisma.employee.findMany({
+      where: { id: { in: [...added, ...removed] } },
+      select: { ...interimPartnerSelect, companyId: true },
+    });
+    const partnerOf = new Map(partners.map((item) => [item.id, item]));
+    for (const id of added) {
+      const partner = partnerOf.get(id);
+      if (!partner) {
+        throw new NotFoundException('Intérimaire introuvable.');
+      }
+      // Un nouveau binôme est choisi parmi les employés visibles (sa liste).
+      await this.assertReach(actor, 'employee.all.read', id);
+      if (partner.status !== EmployeeStatus.ACTIVE) {
+        throw new BadRequestException(
+          `${partner.firstName} ${partner.lastName} n’est pas un employé actif.`,
+        );
+      }
+      if (
+        employee.companyId &&
+        partner.companyId &&
+        employee.companyId !== partner.companyId
+      ) {
+        throw new BadRequestException(
+          `${partner.firstName} ${partner.lastName} n’est pas un collègue de la même entreprise.`,
+        );
+      }
+    }
+
+    const nameOf = (person: { firstName: string; lastName: string }) =>
+      `${person.firstName} ${person.lastName}`;
+    await this.prisma.$transaction(async (transaction) => {
+      const history = (subjectId: string, description: string) =>
+        transaction.employeeHistory.create({
+          data: {
+            employeeId: subjectId,
+            actorId,
+            type: EmployeeHistoryType.PROFILE_UPDATED,
+            description,
+          },
+        });
+      for (const id of added) {
+        const partner = partnerOf.get(id)!;
+        await transaction.interimLink.create({
+          data: { ...interimPair(employeeId, id), createdById: actorId },
+        });
+        // La relation est inscrite dans l'historique des deux employés.
+        await history(
+          employeeId,
+          `Binôme d’intérim avec ${nameOf(partner)} (${partner.employeeNumber})`,
+        );
+        await history(id, `Binôme d’intérim avec ${nameOf(employee)}`);
+      }
+      for (const id of removed) {
+        const link = links.find((item) =>
+          [item.employeeAId, item.employeeBId].includes(id),
+        )!;
+        await transaction.interimLink.delete({ where: { id: link.id } });
+        const partner = partnerOf.get(id);
+        await history(
+          employeeId,
+          `Binôme d’intérim retiré${partner ? ` : ${nameOf(partner)}` : ''}`,
+        );
+        await history(id, `Binôme d’intérim retiré : ${nameOf(employee)}`);
+      }
+    });
+
+    const updated = await this.prisma.employee.findUniqueOrThrow({
+      where: { id: employeeId },
+      select: { id: true, ...interimLinksInclude },
+    });
+    return withInterims(updated);
+  }
+
+  /**
+   * Ancien format (un seul intérimaire par fiche, et par demande de congé) : converti une fois
+   * en binômes réciproques et en liste d'intérimaires prévenus, puis vidé.
+   */
+  async onModuleInit(): Promise<void> {
+    try {
+      const legacy = await this.prisma.employee.findMany({
+        where: { interimEmployeeId: { not: null } },
+        select: { id: true, interimEmployeeId: true },
+      });
+      for (const { id, interimEmployeeId } of legacy) {
+        if (interimEmployeeId && interimEmployeeId !== id) {
+          const pair = interimPair(id, interimEmployeeId);
+          await this.prisma.interimLink.upsert({
+            where: { employeeAId_employeeBId: pair },
+            update: {},
+            create: pair,
+          });
+        }
+        await this.prisma.employee.update({
+          where: { id },
+          data: { interimEmployeeId: null },
+        });
+      }
+      const requests = await this.prisma.leaveRequest.findMany({
+        where: { interimEmployeeId: { not: null } },
+        select: { id: true, interimEmployeeId: true, interimEmployeeIds: true },
+      });
+      for (const request of requests) {
+        await this.prisma.leaveRequest.update({
+          where: { id: request.id },
+          data: {
+            interimEmployeeIds: [
+              ...new Set([
+                ...(request.interimEmployeeIds ?? []),
+                request.interimEmployeeId!,
+              ]),
+            ],
+            interimEmployeeId: null,
+          },
+        });
+      }
+      if (legacy.length + requests.length > 0) {
+        this.logger.log(
+          `Intérim : ${legacy.length} fiche(s) et ${requests.length} demande(s) converties en binômes.`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Intérim (ancien format) non converti : ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   // ─── Contrôles ─────────────────────────────────────────────────────────────

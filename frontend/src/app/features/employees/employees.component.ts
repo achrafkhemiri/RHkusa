@@ -43,6 +43,7 @@ import { apiErrorMessage } from '../../core/http-error';
 import {
   ContractPayload,
   CreatedAccount,
+  EmployeeInterim,
   EmployeePayload,
   EmployeeRecord,
   EmployeeReferenceData,
@@ -281,10 +282,12 @@ function hiredAfterBirthValidator(group: AbstractControl): ValidationErrors | nu
 import { findDuplicate, sameText } from '../../shared/duplicates';
 import { PaginatorComponent, pager } from '../../shared/pagination';
 import { PhotoCropperComponent } from '../../shared/photo-cropper/photo-cropper.component';
+import { InterimDialogComponent } from './interim-dialog/interim-dialog.component';
+import { applyInterims } from './interim-dialog/interims';
 
 @Component({
   selector: 'app-employees',
-  imports: [PaginatorComponent, PhotoCropperComponent, ReactiveFormsModule],
+  imports: [InterimDialogComponent, PaginatorComponent, PhotoCropperComponent, ReactiveFormsModule],
   styleUrls: ['./employee-form.css'],
   template: `
     <section class="employees-page">
@@ -889,6 +892,9 @@ import { PhotoCropperComponent } from '../../shared/photo-cropper/photo-cropper.
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>
                           </button>
                           @if (employee.status === 'ACTIVE') {
+                            <button class="action-icon" type="button" [class.has-interim]="!!employee.interims?.length" (click)="interimFor.set(employee)" [attr.aria-label]="'Intérimaires de ' + employee.firstName + ' ' + employee.lastName" [title]="interimTitle(employee)">
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="3" /><circle cx="16.5" cy="9.5" r="2.5" /><path d="M2.5 19a5.5 5.5 0 0 1 11 0M13.5 15.3a4.5 4.5 0 0 1 8 3.7" /></svg>
+                            </button>
                             <button class="action-icon is-danger" type="button" (click)="deactivateEmployee(employee)" [disabled]="saving()" [attr.aria-label]="'Désactiver ' + employee.firstName + ' ' + employee.lastName" title="Désactiver">
                               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg>
                             </button>
@@ -920,7 +926,7 @@ import { PhotoCropperComponent } from '../../shared/photo-cropper/photo-cropper.
             <div class="profile-heading-copy">
               <p class="profile-eyebrow">DOSSIER COLLABORATEUR</p>
               <h2 id="profile-dialog-title">{{ employee.firstName }} {{ employee.lastName }}</h2>
-              <p>{{ employee.employeeNumber }} <span>·</span> {{ roleName(employee) }}</p>
+              <p>{{ employee.employeeNumber }} <span>·</span> {{ roleName(employee) }}@if (employee.interims?.length) { <span>·</span> {{ employee.interims!.length > 1 ? 'Intérimaires' : 'Intérimaire' }} : {{ interimNames(employee) }} }</p>
             </div>
             </div>
             <div class="profile-header-actions">
@@ -1186,9 +1192,13 @@ import { PhotoCropperComponent } from '../../shared/photo-cropper/photo-cropper.
         </section>
       }
     }
+    @if (interimFor(); as target) {
+      <app-interim-dialog [employee]="target" [colleagues]="employees()" (saved)="onInterimsSaved(target, $event)" (closed)="interimFor.set(null)" />
+    }
     </section>
   `,
   styles: `
+    .action-icon.has-interim { color: var(--accent-text); }
     .page-heading,
     .section-title {
       align-items: center;
@@ -1628,6 +1638,8 @@ export class EmployeesComponent implements OnInit {
 
   readonly employees = signal<EmployeeRecord[]>([]);
   readonly selectedEmployee = signal<EmployeeRecord | null>(null);
+  /** Employé dont on choisit l'intérimaire (fenêtre ouverte). */
+  readonly interimFor = signal<EmployeeRecord | null>(null);
   readonly profileTab = signal<'overview' | 'contracts' | 'documents' | 'history'>('overview');
   readonly editingEmployeeId = signal<string | null>(null);
   readonly editingContractId = signal<string | null>(null);
@@ -2760,6 +2772,36 @@ export class EmployeesComponent implements OnInit {
         this.error.set('La réinitialisation du mot de passe a échoué.');
       },
     });
+  }
+
+  /** « Bilal Exemple, Chloé Démo » : les binômes d'intérim de l'employé. */
+  interimNames(employee: EmployeeRecord): string {
+    return (employee.interims ?? []).map((item) => `${item.firstName} ${item.lastName}`).join(', ');
+  }
+
+  /** Bulle du bouton « Intérimaires » : les binômes actuels, ou l'invitation à en choisir. */
+  interimTitle(employee: EmployeeRecord): string {
+    const names = this.interimNames(employee);
+    return names ? `Intérimaires : ${names}` : 'Affecter des intérimaires';
+  }
+
+  /**
+   * Binômes enregistrés : la relation étant réciproque, la liste et le dossier ouvert sont mis
+   * à jour pour l'employé et pour chaque collègue ajouté ou retiré.
+   */
+  onInterimsSaved(employee: EmployeeRecord, interims: EmployeeInterim[]): void {
+    const next = applyInterims(this.employees(), employee, interims);
+    this.employees.set(next);
+    this.selectedEmployee.update((selected) =>
+      selected ? (next.find((item) => item.id === selected.id) ?? selected) : selected,
+    );
+    this.error.set('');
+    const fullName = `${employee.firstName} ${employee.lastName}`;
+    this.success.set(
+      interims.length
+        ? `Binômes d’intérim de ${fullName} : ${interims.map((item) => `${item.firstName} ${item.lastName}`).join(', ')}. Chacun le remplace pendant ses congés, et inversement.`
+        : `${fullName} n’a plus de binôme d’intérim.`,
+    );
   }
 
   categoryNames(employee: EmployeeRecord): string {

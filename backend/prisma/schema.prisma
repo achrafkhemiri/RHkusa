@@ -92,6 +92,8 @@ enum NotificationType {
   LEAVE_BALANCE_EXPIRING
   LEAVE_BALANCE_REMINDER
   TRAINING_REQUIRED
+  // Congé approuvé : l'intérimaire (binôme) est prévenu de la période à couvrir
+  LEAVE_INTERIM_ASSIGNED
 }
 
 // Suivi d'une formation hors catalogue après son approbation
@@ -331,6 +333,11 @@ model Employee {
   teamId              String?
   // Horaire spécifique de l'employé (WorkSchedule.isSpecific) ; vide = horaire de son entreprise
   workScheduleId      String?
+  // Ancien format (un seul intérimaire) : converti en binôme InterimLink au démarrage, puis vidé
+  interimEmployeeId   String?
+  // Binômes d'intérim (réciproques) : une relation par paire, côté A ou côté B
+  interimLinksA       InterimLink[]           @relation("InterimLinkA")
+  interimLinksB       InterimLink[]           @relation("InterimLinkB")
   user                User?                   @relation(fields: [userId], references: [id])
   degreeLevel         DegreeLevel?            @relation(fields: [degreeLevelId], references: [id])
   degreeName          DegreeName?             @relation(fields: [degreeNameId], references: [id])
@@ -624,27 +631,31 @@ model LeaveBalance {
 }
 
 model LeaveRequest {
-  id              String             @id @default(uuid()) @map("_id")
-  employeeId      String
-  leaveTypeId     String
-  startDate       DateTime
-  endDate         DateTime
-  requestedDays   Int
+  id                 String             @id @default(uuid()) @map("_id")
+  employeeId         String
+  leaveTypeId        String
+  startDate          DateTime
+  endDate            DateTime
+  requestedDays      Int
   // Jours au-delà du solde disponible à la demande : envoyée aux valideurs avec une alerte
-  overBalanceDays Float              @default(0)
-  reason          String
-  status          LeaveRequestStatus @default(PENDING)
-  reviewerId      String?
-  reviewerNote    String?
-  reviewedAt      DateTime?
+  overBalanceDays    Float              @default(0)
+  reason             String
+  status             LeaveRequestStatus @default(PENDING)
+  reviewerId         String?
+  reviewerNote       String?
+  reviewedAt         DateTime?
   // Circuit de validation figé à la création (vide = ancienne demande, validée par les RH)
-  approvalSteps   ApprovalStep[]
-  currentStep     Int                @default(0)
-  employee        Employee           @relation(fields: [employeeId], references: [id])
-  leaveType       LeaveType          @relation(fields: [leaveTypeId], references: [id])
-  reviewer        User?              @relation("LeaveRequestReviewer", fields: [reviewerId], references: [id])
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  approvalSteps      ApprovalStep[]
+  currentStep        Int                @default(0)
+  // Intérimaires prévenus à l'approbation (ils gardent ce remplacement même si les binômes changent)
+  interimEmployeeIds String[]
+  // Ancien format (un seul intérimaire) : converti dans interimEmployeeIds au démarrage
+  interimEmployeeId  String?
+  employee           Employee           @relation(fields: [employeeId], references: [id])
+  leaveType          LeaveType          @relation(fields: [leaveTypeId], references: [id])
+  reviewer           User?              @relation("LeaveRequestReviewer", fields: [reviewerId], references: [id])
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
 
   @@index([employeeId, startDate, endDate])
   @@index([status, startDate])
@@ -682,6 +693,21 @@ model EmployeeDocument {
   createdAt    DateTime @default(now())
 
   @@index([employeeId, createdAt])
+}
+
+/// Binôme d'intérim : deux employés qui se remplacent l'un l'autre pendant leurs congés.
+/// Une seule relation pour les deux (employeeAId < employeeBId), visible dans les deux profils.
+model InterimLink {
+  id          String   @id @default(uuid()) @map("_id")
+  employeeAId String
+  employeeBId String
+  employeeA   Employee @relation("InterimLinkA", fields: [employeeAId], references: [id])
+  employeeB   Employee @relation("InterimLinkB", fields: [employeeBId], references: [id])
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@unique([employeeAId, employeeBId])
+  @@index([employeeBId])
 }
 
 model EmployeeHistory {
@@ -1068,18 +1094,18 @@ model ProjectMember {
 /// Règles de composition des projets (Configuration › Projets). companyId absent = règle générale ;
 /// une entreprise peut avoir la sienne (grande entreprise, start-up…).
 model ProjectRules {
-  id                 String   @id @default(uuid()) @map("_id")
+  id                 String              @id @default(uuid()) @map("_id")
   companyId          String?
-  maxScrumMasters    Int      @default(1)
-  maxProductOwners   Int      @default(1)
-  allowMultipleRoles Boolean  @default(false)
+  maxScrumMasters    Int                 @default(1)
+  maxProductOwners   Int                 @default(1)
+  allowMultipleRoles Boolean             @default(false)
   // Rôles qui créent et assignent les tâches par défaut : SCRUM_MASTER, PRODUCT_OWNER, MEMBER (tous les membres).
   // Vide = Scrum Master et Product Owner.
   taskAssignerRoles  String[]
   // Types de projets proposés à la création (vide = types par défaut)
   projectTypes       ProjectTypeConfig[]
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
   @@index([companyId])
 }

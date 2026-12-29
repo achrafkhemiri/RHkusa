@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Res,
   StreamableFile,
@@ -35,6 +36,7 @@ import {
   UsernameAvailabilityQueryDto,
   UsernameSuggestionQueryDto,
 } from './dto/employee.dto';
+import { UpdateEmployeeInterimsDto } from './dto/employee-interim.dto';
 import { EmployeeUpload, EmployeesService } from './employees.service';
 
 const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
@@ -162,6 +164,29 @@ export class EmployeesController {
       employeeId,
     );
     return this.employeesService.deleteEmployee(employeeId, user.id);
+  }
+
+  /**
+   * Binômes d'intérim de l'employé (liste complète, [] : aucun) : chaque relation est
+   * réciproque et apparaît aussi dans le profil du collègue.
+   */
+  @Put(':employeeId/interims')
+  @RequirePermissions('employee.manage')
+  async setInterims(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateEmployeeInterimsDto,
+  ) {
+    await this.employeesService.assertReach(
+      user,
+      'employee.manage',
+      employeeId,
+    );
+    return this.employeesService.setInterims(
+      employeeId,
+      dto.interimEmployeeIds,
+      user,
+    );
   }
 
   /** Remet le mot de passe initial : l'employé devra le changer à sa prochaine connexion. */

@@ -5,7 +5,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { LeaveDecision } from './dto/leave.dto';
 import { LeavesService } from './leaves.service';
 import { WorkCalendarService } from '../configuration/work-calendar.service';
-import { countWorkingDays } from '../configuration/working-calendar';
+import {
+  countWorkingDays,
+  isWorkingDay,
+} from '../configuration/working-calendar';
 import { ApprovalStepState, legacySteps } from '../workflows/approval-flow';
 import { WorkflowsService } from '../workflows/workflows.service';
 
@@ -21,6 +24,13 @@ const workflowsMock = {
 const workCalendarMock = {
   countWorkingDays: (startDate: Date, endDate: Date) =>
     Promise.resolve(countWorkingDays(startDate, endDate, [], [])),
+  workingDates: (startDate: Date, endDate: Date) => {
+    const dates: Date[] = [];
+    for (let t = startDate.getTime(); t <= endDate.getTime(); t += 86400000) {
+      if (isWorkingDay(new Date(t), [], [])) dates.push(new Date(t));
+    }
+    return Promise.resolve(dates);
+  },
 };
 
 describe('LeavesService', () => {
@@ -35,6 +45,8 @@ describe('LeavesService', () => {
       updateMany: jest.fn(),
       findUniqueOrThrow: jest.fn(),
     },
+    employee: { findUnique: jest.fn(), findMany: jest.fn() },
+    interimLink: { findMany: jest.fn() },
   };
   const notificationsMock = {
     notifyRole: jest.fn(),
@@ -81,6 +93,10 @@ describe('LeavesService', () => {
     transactionMock.leaveRequest.findUnique.mockReset();
     transactionMock.leaveRequest.updateMany.mockReset();
     transactionMock.leaveRequest.findUniqueOrThrow.mockReset();
+    transactionMock.employee.findUnique.mockReset();
+    transactionMock.employee.findMany.mockReset();
+    transactionMock.interimLink.findMany.mockReset();
+    transactionMock.interimLink.findMany.mockResolvedValue([]);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -295,6 +311,156 @@ describe('LeavesService', () => {
     ][];
     expect(roleCalls.map((call) => call[1])).toEqual(['HR_MANAGER']);
     expect(roleCalls[0][2].message).toContain(text);
+  });
+
+  describe('intérimaire (binôme)', () => {
+    const hr = {
+      id: 'manager-id',
+      email: 'rh@kusa.local',
+      roles: ['HR_MANAGER'],
+      permissions: ['leave.manage'],
+      mustChangePassword: false,
+    };
+    const pending = () => ({
+      id: 'request-id',
+      status: 'PENDING',
+      employeeId: 'employee-id',
+      employee: {
+        id: 'employee-id',
+        userId: 'employee-user-id',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+      },
+      leaveTypeId: 'leave-type-id',
+      leaveType: { tracksBalance: false, name: 'Congé annuel' },
+      // Du vendredi au mardi : 3 jours ouvrés (le week-end n'est pas à couvrir).
+      startDate: new Date('2027-01-08T00:00:00.000Z'),
+      endDate: new Date('2027-01-12T00:00:00.000Z'),
+    });
+    // Collègues de la base de test ; la requête ne garde que les actifs demandés.
+    let colleagues: {
+      id: string;
+      userId: string;
+      status: string;
+      firstName: string;
+      lastName: string;
+    }[] = [];
+    const colleague = (id: string, firstName: string, status = 'ACTIVE') => ({
+      id,
+      userId: `${id}-user`,
+      status,
+      firstName,
+      lastName: 'Exemple',
+    });
+    type Call = [
+      unknown,
+      string,
+      { type: string; message: string; title: string },
+    ];
+    const calls = () => notificationsMock.notifyUser.mock.calls as Call[];
+
+    beforeEach(() => {
+      transactionMock.leaveRequest.updateMany.mockResolvedValue({ count: 1 });
+      transactionMock.leaveRequest.findUniqueOrThrow.mockResolvedValue({
+        id: 'request-id',
+      });
+      colleagues = [colleague('bilal', 'Bilal'), colleague('chloe', 'Chloé')];
+      // Ada est d'un côté ou de l'autre de chaque binôme.
+      transactionMock.interimLink.findMany.mockResolvedValue([
+        { employeeAId: 'bilal', employeeBId: 'employee-id' },
+        { employeeAId: 'employee-id', employeeBId: 'chloe' },
+      ]);
+      transactionMock.employee.findMany.mockImplementation(
+        ({ where }: { where: { id: { in: string[] }; status: string } }) =>
+          Promise.resolve(
+            colleagues.filter(
+              (item) =>
+                where.id.in.includes(item.id) && item.status === where.status,
+            ),
+          ),
+      );
+    });
+
+    it('prévient chacun de ses binômes à l’approbation, avec la période et les jours à couvrir', async () => {
+      transactionMock.leaveRequest.findUnique.mockResolvedValue(pending());
+
+      await service.decideRequest('request-id', hr, {
+        decision: LeaveDecision.APPROVE,
+      });
+
+      // Les intérimaires sont retenus sur la demande.
+      expect(transactionMock.leaveRequest.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            interimEmployeeIds: ['bilal', 'chloe'],
+            status: 'APPROVED',
+          }) as unknown,
+        }),
+      );
+      const [toEmployee, toBilal, toChloe] = calls();
+      expect(toEmployee[1]).toBe('employee-user-id');
+      expect(toEmployee[2].message).toContain(
+        'Intérimaires pendant votre absence : Bilal Exemple et Chloé Exemple.',
+      );
+      expect(toBilal[1]).toBe('bilal-user');
+      expect(toBilal[2].type).toBe('LEAVE_INTERIM_ASSIGNED');
+      expect(toBilal[2].title).toBe('Remplacement à assurer : Ada Lovelace');
+      expect(toBilal[2].message).toBe(
+        'Ada Lovelace sera en congé (Congé annuel) du vendredi 8 janvier 2027 au mardi 12 janvier 2027. Vous assurez son remplacement avec Chloé Exemple du vendredi 8 janvier 2027 au mardi 12 janvier 2027 (3 jours ouvrés).',
+      );
+      expect(toChloe[1]).toBe('chloe-user');
+      expect(toChloe[2].message).toContain('avec Bilal Exemple du vendredi');
+    });
+
+    it('ne prévient personne d’autre si le congé est refusé ou si les binômes sont désactivés', async () => {
+      transactionMock.leaveRequest.findUnique.mockResolvedValue(pending());
+      await service.decideRequest('request-id', hr, {
+        decision: LeaveDecision.REJECT,
+      });
+      expect(transactionMock.interimLink.findMany).not.toHaveBeenCalled();
+      expect(calls().map((call) => call[1])).toEqual(['employee-user-id']);
+
+      notificationsMock.notifyUser.mockClear();
+      colleagues = [
+        colleague('bilal', 'Bilal', 'INACTIVE'),
+        colleague('chloe', 'Chloé', 'INACTIVE'),
+      ];
+      transactionMock.leaveRequest.findUnique.mockResolvedValue(pending());
+      await service.decideRequest('request-id', hr, {
+        decision: LeaveDecision.APPROVE,
+      });
+      expect(calls().map((call) => call[1])).toEqual(['employee-user-id']);
+      expect(calls()[0][2].message).not.toContain('Intérimaire');
+    });
+
+    it('prévient les intérimaires retenus quand le congé approuvé est annulé', async () => {
+      transactionMock.leaveRequest.findUnique.mockResolvedValue({
+        ...pending(),
+        status: 'APPROVED',
+        interimEmployeeIds: ['bilal'],
+        // Ancien format, toujours pris en compte.
+        interimEmployeeId: 'chloe',
+        approvalSteps: [],
+        employee: {
+          userId: 'employee-user-id',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+        },
+      });
+
+      await service.cancelRequest('request-id', 'employee-user-id');
+
+      const toInterims = calls().filter((call) =>
+        call[2].title.startsWith('Remplacement annulé'),
+      );
+      expect(toInterims.map((call) => call[1])).toEqual([
+        'bilal-user',
+        'chloe-user',
+      ]);
+      expect(toInterims[0][2].message).toContain(
+        'vous n’avez plus à assurer ce remplacement',
+      );
+    });
   });
 
   it('valide la date limite et le rappel d’un type de congé', async () => {

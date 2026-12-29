@@ -23,6 +23,7 @@ import {
   WEEK_DAYS,
   countWorkingDays,
   isHoliday,
+  isWorkingDay,
   schedulesForEmployee,
 } from './working-calendar';
 
@@ -88,6 +89,44 @@ export class WorkCalendarService {
     companyId?: string | null,
     employeeId?: string | null,
   ): Promise<number> {
+    const { schedules, holidays } = await this.calendarOf(
+      companyId,
+      employeeId,
+    );
+    return countWorkingDays(startDate, endDate, schedules, holidays);
+  }
+
+  /**
+   * Jours travaillés de la période (bornes incluses, minuit UTC), dans l'ordre : mêmes règles
+   * que countWorkingDays (ex. les jours qu'un intérimaire doit couvrir).
+   */
+  async workingDates(
+    startDate: Date,
+    endDate: Date,
+    companyId?: string | null,
+    employeeId?: string | null,
+  ): Promise<Date[]> {
+    const { schedules, holidays } = await this.calendarOf(
+      companyId,
+      employeeId,
+    );
+    const dates: Date[] = [];
+    for (
+      let time = startDate.getTime();
+      time <= endDate.getTime();
+      time += 24 * 60 * 60 * 1000
+    ) {
+      const date = new Date(time);
+      if (isWorkingDay(date, schedules, holidays)) dates.push(date);
+    }
+    return dates;
+  }
+
+  /** Horaires applicables (spécifique de l'employé, sinon de l'entreprise) et jours fériés. */
+  private async calendarOf(
+    companyId?: string | null,
+    employeeId?: string | null,
+  ) {
     const [schedules, holidays, employee] = await Promise.all([
       this.prisma.workSchedule.findMany({
         where: { isActive: true },
@@ -113,12 +152,14 @@ export class WorkCalendarService {
           })
         : null,
     ]);
-    return countWorkingDays(
-      startDate,
-      endDate,
-      schedulesForEmployee(schedules, companyId, employee?.workScheduleId),
+    return {
+      schedules: schedulesForEmployee(
+        schedules,
+        companyId,
+        employee?.workScheduleId,
+      ),
       holidays,
-    );
+    };
   }
 
   // ─── Jours fériés ───────────────────────────────────────────────────────────

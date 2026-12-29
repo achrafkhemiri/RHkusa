@@ -96,6 +96,18 @@ export interface EmployeeAccount {
   roles: { role: RoleOption }[];
 }
 
+/**
+ * Collègue d'un binôme d'intérim : les deux employés se remplacent l'un l'autre pendant leurs
+ * congés, et la relation apparaît dans les deux profils.
+ */
+export interface EmployeeInterim {
+  id: string;
+  employeeNumber: string;
+  firstName: string;
+  lastName: string;
+  status: EmployeeStatus;
+}
+
 export interface EmployeeRecord {
   gender?: string | null;
   birthPlace?: string | null;
@@ -137,6 +149,8 @@ export interface EmployeeRecord {
   qualificationId?: string | null;
   qualificationIds?: string[];
   user?: EmployeeAccount | null;
+  /** Binômes d'intérim (réciproques) : ils le remplacent pendant ses congés et en sont prévenus. */
+  interims?: EmployeeInterim[];
   company?: CompanyOption | null;
   branch?: BranchOption | null;
   department?: DepartmentOption | null;
@@ -304,7 +318,7 @@ export class EmployeesApiService {
     return this.http.get<{ username: string }>(`${this.baseUrl}/username-suggestion`, { params });
   }
 
-/** CIN, e-mail, téléphone, nom d'utilisateur : champs déjà utilisés, avec leur message. */
+  /** CIN, e-mail, téléphone, nom d'utilisateur : champs déjà utilisés, avec leur message. */
   identityAvailability(
     values: Partial<Record<IdentityField, string>>,
     employeeId?: string | null,
@@ -333,6 +347,17 @@ export class EmployeesApiService {
     return this.http.get<{ username: string; available: boolean; valid: boolean }>(
       `${this.baseUrl}/username-availability`,
       { params },
+    );
+  }
+
+  /** Binômes d'intérim de l'employé (liste complète, [] : aucun), réciproques. */
+  setInterims(
+    id: string,
+    interimEmployeeIds: string[],
+  ): Observable<{ id: string; interims: EmployeeInterim[] }> {
+    return this.http.put<{ id: string; interims: EmployeeInterim[] }>(
+      `${this.baseUrl}/${id}/interims`,
+      { interimEmployeeIds },
     );
   }
 
@@ -368,19 +393,30 @@ export class EmployeesApiService {
   }
 
   /** Photo de la fiche : PNG, JPEG ou WebP, 2 Mo maximum. */
-  uploadPhoto(employeeId: string, file: File): Observable<{ id: string; photoUpdatedAt: string | null }> {
+  uploadPhoto(
+    employeeId: string,
+    file: File,
+  ): Observable<{ id: string; photoUpdatedAt: string | null }> {
     const formData = new FormData();
     formData.append('file', file);
-    return this.http.post<{ id: string; photoUpdatedAt: string | null }>(`${this.baseUrl}/${employeeId}/photo`, formData);
+    return this.http.post<{ id: string; photoUpdatedAt: string | null }>(
+      `${this.baseUrl}/${employeeId}/photo`,
+      formData,
+    );
   }
 
   deletePhoto(employeeId: string): Observable<{ id: string; photoUpdatedAt: string | null }> {
-    return this.http.delete<{ id: string; photoUpdatedAt: string | null }>(`${this.baseUrl}/${employeeId}/photo`);
+    return this.http.delete<{ id: string; photoUpdatedAt: string | null }>(
+      `${this.baseUrl}/${employeeId}/photo`,
+    );
   }
 
   /** La photo se lit avec une requête authentifiée (blob). */
   photo(employeeId: string): Observable<Blob> {
-    return this.http.get(`${this.baseUrl}/${employeeId}/photo`, { responseType: 'blob', params: { v: Date.now() } });
+    return this.http.get(`${this.baseUrl}/${employeeId}/photo`, {
+      responseType: 'blob',
+      params: { v: Date.now() },
+    });
   }
 
   uploadDocument(employeeId: string, file: File): Observable<EmployeeDocument> {

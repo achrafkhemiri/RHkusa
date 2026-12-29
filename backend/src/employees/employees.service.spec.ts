@@ -76,6 +76,7 @@ describe('EmployeesService', () => {
       delete: jest.fn(),
       findUniqueOrThrow: jest.fn(),
     },
+    interimLink: { deleteMany: jest.fn() },
     employeeHistory: { create: jest.fn(), deleteMany: jest.fn() },
     employeeSkillCategory: { deleteMany: jest.fn(), createMany: jest.fn() },
     employeeQualification: { deleteMany: jest.fn(), createMany: jest.fn() },
@@ -809,6 +810,12 @@ describe('EmployeesService', () => {
       ID.user,
       'actor-id',
     );
+    // Ses binômes d'intérim disparaissent aussi du profil de ses collègues.
+    expect(transactionMock.interimLink.deleteMany).toHaveBeenCalledWith({
+      where: {
+        OR: [{ employeeAId: 'employee-id' }, { employeeBId: 'employee-id' }],
+      },
+    });
   });
 
   describe('resetPassword', () => {

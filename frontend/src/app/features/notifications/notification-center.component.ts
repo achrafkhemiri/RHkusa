@@ -25,6 +25,9 @@ export function notificationTarget(item: Pick<AppNotification, 'type' | 'entityI
     // Événement du calendrier : le calendrier s'ouvre au mois de l'événement.
     case 'CALENDAR_EVENT':
       return { path: '/requests/leaves', queryParams: { calendrier: '1', ...focus } };
+    // Remplacement à assurer : le congé est celui d'un collègue, pas une demande à montrer.
+    case 'LEAVE_INTERIM_ASSIGNED':
+      return { path: '/requests/leaves', queryParams: {} };
     case 'LEGAL_DEADLINE_DUE':
       return { path: '/administration/legal', queryParams: focus };
     // Demande soumise, étape validée, décision : la demande dans « Demandes » / « Mes demandes ».
