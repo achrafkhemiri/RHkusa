@@ -2,7 +2,7 @@ import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
-import { SKIP_SUCCESS_DIALOG } from '../../shared/success-dialog/success.interceptor';
+import { SKIP_SUCCESS_TOAST } from '../../shared/toast/success.interceptor';
 
 export interface CertificateTemplate {
   id: string;
@@ -97,7 +97,7 @@ export class CertificatesApiService {
       `${this.baseUrl}/generate`,
       { templateId, employeeId },
       // Le PDF s'affiche directement (aperçu, téléchargement ou impression) : pas de fenêtre « Document généré ».
-      { responseType: 'blob', context: new HttpContext().set(SKIP_SUCCESS_DIALOG, true) },
+      { responseType: 'blob', context: new HttpContext().set(SKIP_SUCCESS_TOAST, true) },
     );
   }
 
@@ -141,7 +141,7 @@ export class CertificatesApiService {
     const body = new FormData();
     body.append('file', file);
     return this.http.post<CertificateRequest>(`${this.baseUrl}/requests/${id}/signed-pdf`, body, {
-      context: new HttpContext().set(SKIP_SUCCESS_DIALOG, true),
+      context: new HttpContext().set(SKIP_SUCCESS_TOAST, true),
     });
   }
 

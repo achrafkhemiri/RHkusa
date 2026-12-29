@@ -3,8 +3,11 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
+import { ensureReachableDns } from './dns-fallback';
 
 async function bootstrap() {
+  // Avant toute connexion à MongoDB (adresses mongodb+srv://).
+  await ensureReachableDns();
   const app = await NestFactory.create(AppModule);
   const frontendOrigin = process.env.FRONTEND_ORIGIN;
 

@@ -3,13 +3,13 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { API_URL } from '../../core/api';
-import { SuccessDialogService } from './success-dialog.service';
-import { SKIP_SUCCESS_DIALOG, successInterceptor, successTextFor } from './success.interceptor';
+import { ToastService } from './toast.service';
+import { SKIP_SUCCESS_TOAST, successInterceptor, successTextFor } from './success.interceptor';
 
 describe('successInterceptor', () => {
   let http: HttpClient;
   let backend: HttpTestingController;
-  let dialog: SuccessDialogService;
+  let dialog: ToastService;
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -21,12 +21,12 @@ describe('successInterceptor', () => {
     });
     http = TestBed.inject(HttpClient);
     backend = TestBed.inject(HttpTestingController);
-    dialog = TestBed.inject(SuccessDialogService);
+    dialog = TestBed.inject(ToastService);
     spyOn(dialog, 'show');
   });
   afterEach(() => backend.verify());
 
-  it('ouvre la fenêtre après une création ou une modification réussie', () => {
+  it('affiche une notification après une création ou une modification réussie', () => {
     http.post(`${API_URL}/employees`, {}).subscribe();
     backend.expectOne(`${API_URL}/employees`).flush({ id: 'e1' });
     http.patch(`${API_URL}/organization/companies/c1`, {}).subscribe();
@@ -39,7 +39,7 @@ describe('successInterceptor', () => {
     expect(dialog.show).toHaveBeenCalledTimes(3);
   });
 
-  it('ouvre la fenêtre après une suppression réussie, mais pas après un échec', () => {
+  it('affiche une notification après une suppression réussie, mais pas après un échec', () => {
     http.delete(`${API_URL}/employees/e1`).subscribe();
     backend.expectOne(`${API_URL}/employees/e1`).flush({});
     http.delete(`${API_URL}/roles/r1`).subscribe({ error: () => undefined });
@@ -72,7 +72,7 @@ describe('successInterceptor', () => {
       .post(
         `${API_URL}/employees`,
         {},
-        { context: new HttpContext().set(SKIP_SUCCESS_DIALOG, true) },
+        { context: new HttpContext().set(SKIP_SUCCESS_TOAST, true) },
       )
       .subscribe();
     backend.expectOne(`${API_URL}/employees`).flush({});
@@ -95,7 +95,11 @@ describe('successInterceptor', () => {
     );
     expect(successTextFor('POST', `${API_URL}/employees/1/photo`).kind).toBe('update');
     expect(successTextFor('POST', `${API_URL}/leaves/requests?x=1`).title).toBe('Création réussie');
-    expect(successTextFor('DELETE', `${API_URL}/employees/1/photo`).title).toBe('Photo retirée');
+    expect(successTextFor('DELETE', `${API_URL}/employees/1/photo`)).toEqual({
+      kind: 'delete',
+      title: 'Photo retirée',
+      message: 'La photo a été retirée.',
+    });
     expect(successTextFor('DELETE', `${API_URL}/organization/companies/1/logo`).title).toBe(
       'Logo retiré',
     );

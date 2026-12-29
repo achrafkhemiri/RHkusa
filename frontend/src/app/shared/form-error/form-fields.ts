@@ -11,8 +11,8 @@ const INVALID_SELECTOR = '.ng-invalid, [aria-invalid="true"], .is-invalid';
 /** Message d'erreur affiché par une page (bandeau), hors avertissements. */
 const ALERT_SELECTOR = '[role="alert"]:not(.warning):not(.notice-warning)';
 
-/** Fenêtres de l'application qui ne sont pas des formulaires (succès, erreur). */
-export const APP_NOTICE_SELECTOR = '.success-dialog, .form-error-dialog';
+/** Éléments de l'application qui ne sont pas des formulaires (notifications, erreur). */
+export const APP_NOTICE_SELECTOR = '.toast-stack, .form-error-dialog';
 
 /** Classe de surbrillance du champ à corriger (styles globaux). */
 export const FIELD_ERROR_FOCUS_CLASS = 'field-error-focus';

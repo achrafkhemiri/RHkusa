@@ -2,7 +2,7 @@ import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
-import { SKIP_SUCCESS_DIALOG } from '../../shared/success-dialog/success.interceptor';
+import { SKIP_SUCCESS_TOAST } from '../../shared/toast/success.interceptor';
 
 export type EmployeeStatus = 'ACTIVE' | 'INACTIVE';
 export type EmploymentContractStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'TERMINATED';
@@ -294,7 +294,7 @@ export class EmployeesApiService {
         ...(skillDomainId ? { skillDomainId } : {}),
         ...(roleId ? { roleId } : {}),
       },
-      { context: new HttpContext().set(SKIP_SUCCESS_DIALOG, options.silent === true) },
+      { context: new HttpContext().set(SKIP_SUCCESS_TOAST, options.silent === true) },
     );
   }
 
