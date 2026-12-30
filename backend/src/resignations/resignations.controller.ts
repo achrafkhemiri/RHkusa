@@ -21,6 +21,7 @@ import {
 import {
   CreateResignationDto,
   ResignationNoteDto,
+  ReinstateEmployeeDto,
   ResignationRuleDto,
   ReviewResignationDto,
   StartResignationDto,
@@ -55,6 +56,26 @@ export class ResignationsController {
     @Param('contractTypeId', new ParseUUIDPipe()) contractTypeId: string,
   ) {
     return this.resignations.resetRule(contractTypeId);
+  }
+
+  /** Réintégration d'un employé parti : dernière démission clôturée. */
+  @Get('employees/:employeeId/reinstatement')
+  @RequirePermissions('employee.manage')
+  reinstatement(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.resignations.reinstatement(employeeId, user);
+  }
+
+  @Post('employees/:employeeId/reinstate')
+  @RequirePermissions('employee.manage')
+  reinstate(
+    @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ReinstateEmployeeDto,
+  ) {
+    return this.resignations.reinstate(employeeId, user, dto);
   }
 
   @Get('preview')

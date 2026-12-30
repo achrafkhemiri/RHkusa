@@ -32,6 +32,9 @@ export interface Resignation {
   reviewedAt?: string | null;
   closedAt?: string | null;
   closingNote?: string | null;
+  /** Retour de l'employé après la clôture (réintégration). */
+  returnDate?: string | null;
+  returnNote?: string | null;
   createdAt: string;
   currentStepLabel?: string | null;
   canDecide?: boolean;
@@ -62,6 +65,7 @@ export interface ResignationCandidate {
   contractType: string | null;
   noticeDays: number;
   handoverDays: number;
+  configured: boolean;
   hasOpenProcedure: boolean;
 }
 
@@ -73,6 +77,19 @@ export interface ResignationRuleRow {
   handoverDays: number;
   configured: boolean;
   defaults: { noticeDays: number; handoverDays: number };
+}
+
+/** Avant la réactivation d'une fiche : dernière démission clôturée. */
+export interface ReinstatementInfo {
+  employee: { id: string; firstName: string; lastName: string; employeeNumber: string };
+  resignation: {
+    id: string;
+    contractTypeLabel: string | null;
+    reason: string;
+    noticeStartDate: string;
+    lastWorkingDay: string;
+    closedAt: string | null;
+  } | null;
 }
 
 export interface ResignationUpdate {
@@ -132,6 +149,14 @@ export class ResignationsApiService {
     return this.http.patch<Resignation>(`${this.baseUrl}/${id}/cancel`, { note });
   }
 
+  reinstatement(employeeId: string): Observable<ReinstatementInfo> {
+    return this.http.get<ReinstatementInfo>(`${this.baseUrl}/employees/${employeeId}/reinstatement`);
+  }
+
+  reinstate(employeeId: string, payload: { returnDate: string; reason?: string }): Observable<{ id: string; returnDate: string }> {
+    return this.http.post<{ id: string; returnDate: string }>(`${this.baseUrl}/employees/${employeeId}/reinstate`, payload);
+  }
+
   rules(): Observable<ResignationRuleRow[]> {
     return this.http.get<ResignationRuleRow[]>(`${this.baseUrl}/rules`);
   }
@@ -147,7 +172,7 @@ export class ResignationsApiService {
 
 /** Règle lisible : « Préavis de 30 jours, dont 15 jours de passation ». */
 export function ruleSummary(rule: { noticeDays: number; handoverDays: number }): string {
-  if (rule.noticeDays <= 1 && rule.handoverDays === 0) return 'Procédure finalisable dès le lendemain de la démission';
+  if (rule.noticeDays === 0 && rule.handoverDays === 0) return 'Sans préavis : départ possible le jour même';
   const notice = `Préavis de ${rule.noticeDays} jour${rule.noticeDays > 1 ? 's' : ''}`;
   return rule.handoverDays > 0
     ? `${notice}, dont ${rule.handoverDays} jour${rule.handoverDays > 1 ? 's' : ''} de passation`

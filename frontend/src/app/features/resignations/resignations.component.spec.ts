@@ -5,7 +5,7 @@ import { of } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { Resignation, ResignationsApiService, ruleSummary } from '../../core/resignations/resignations-api.service';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
-import { ResignationsComponent } from './resignations.component';
+import { ResignationsComponent, explainProcedure } from './resignations.component';
 
 const notice: Resignation = {
   id: 'res-1',
@@ -39,8 +39,8 @@ describe('ResignationsComponent', () => {
     api.all.and.returnValue(of([notice]));
     api.toApprove.and.returnValue(of([]));
     api.candidates.and.returnValue(of([
-      { id: 'emp-1', employeeNumber: 'EMP-0004', firstName: 'Islem', lastName: 'Test', contractType: 'CDI', noticeDays: 30, handoverDays: 15, hasOpenProcedure: true },
-      { id: 'emp-2', employeeNumber: 'EMP-0007', firstName: 'Ala', lastName: 'Mesfar', contractType: 'SIVP', noticeDays: 1, handoverDays: 0, hasOpenProcedure: false },
+      { id: 'emp-1', employeeNumber: 'EMP-0004', firstName: 'Islem', lastName: 'Test', contractType: 'CDI', noticeDays: 30, handoverDays: 15, configured: false, hasOpenProcedure: true },
+      { id: 'emp-2', employeeNumber: 'EMP-0007', firstName: 'Ala', lastName: 'Mesfar', contractType: 'SIVP', noticeDays: 0, handoverDays: 0, configured: false, hasOpenProcedure: false },
     ]));
     api.update.and.callFake((_id, payload) => of({ ...notice, handoverTasks: payload.handoverTasks ?? notice.handoverTasks }));
     api.start.and.returnValue(of(notice));
@@ -66,8 +66,22 @@ describe('ResignationsComponent', () => {
   }
 
   it('résume la règle du contrat', () => {
-    expect(ruleSummary({ noticeDays: 1, handoverDays: 0 })).toBe('Procédure finalisable dès le lendemain de la démission');
+    expect(ruleSummary({ noticeDays: 0, handoverDays: 0 })).toBe('Sans préavis : départ possible le jour même');
     expect(ruleSummary({ noticeDays: 30, handoverDays: 15 })).toBe('Préavis de 30 jours, dont 15 jours de passation');
+  });
+
+  it('explique la procédure selon le contrat', () => {
+    const sivp = explainProcedure('SIVP', { noticeDays: 0, handoverDays: 0 }, '2026-12-30', undefined, 'employee');
+    expect(sivp.title).toBe('Contrat SIVP — sans préavis');
+    expect(sivp.steps[0]).toContain('quitter l’entreprise le jour même');
+    expect(sivp.steps[1]).toContain('reste de salaire');
+    expect(sivp.steps).toHaveSize(2);
+
+    const cdi = explainProcedure('CDI', { noticeDays: 30, handoverDays: 20, configured: true }, '2027-01-01', undefined, 'hr');
+    expect(cdi.title).toBe('Contrat CDI — préavis d’un mois (30 jours)');
+    expect(cdi.steps[1]).toContain('du 01/01/2027 au 31/01/2027');
+    expect(cdi.steps[2]).toContain('20 jours de fin de préavis : du 11/01/2027 au 31/01/2027');
+    expect(cdi.note).toContain('fixées par l’entreprise');
   });
 
   it('liste les procédures en préavis avec l’avancement de la passation', async () => {
@@ -92,6 +106,26 @@ describe('ResignationsComponent', () => {
     expect(steps[3].detail).toContain('1 / 2 tâches');
   });
 
+  it('contrat sans passation : ni étape, ni dates, ni remplaçant de passation', async () => {
+    const { fixture, element, component } = await render();
+    const noHandover: Resignation = {
+      ...notice,
+      contractTypeLabel: 'SIVP',
+      noticeDays: 0,
+      handoverDays: 0,
+      handoverStartDate: null,
+      handoverEndDate: null,
+      handoverTasks: [{ id: 't1', label: 'Restituer le matériel, les badges et les clés', done: false }],
+    };
+    expect(component.timeline(noHandover).map((step) => step.title)).not.toContain('Passation des responsabilités');
+    component.openFollow(noHandover);
+    await fixture.whenStable();
+    expect(element.querySelector('#follow-last')).not.toBeNull();
+    expect(element.querySelector('#follow-handover-start')).toBeNull();
+    expect(element.querySelector('#follow-successor')).toBeNull();
+    expect(element.textContent).toContain('Tâches de départ · 0 / 1');
+  });
+
   it('les RH lancent une procédure : seuls les employés sans procédure en cours sont proposés', async () => {
     const { fixture, api, element, button, component } = await render();
     button('Lancer une procédure').click();
@@ -103,8 +137,9 @@ describe('ResignationsComponent', () => {
     component.startDate.set('2027-01-10');
     component.startReason.set('Lettre remise ce jour');
     await fixture.whenStable();
-    // SIVP : dernier jour dès le lendemain.
-    expect(element.textContent).toContain('Dernier jour : 11/01/2027');
+    // SIVP : départ le jour même.
+    expect(component.startPlan()?.last).toBe('2027-01-10');
+    expect(element.textContent).toContain('Contrat SIVP — sans préavis');
     button('Lancer la procédure').click();
     expect(api.start).toHaveBeenCalledWith({
       employeeId: 'emp-2',

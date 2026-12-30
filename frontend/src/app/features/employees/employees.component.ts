@@ -348,6 +348,7 @@ import { findDuplicate, sameText } from '../../shared/duplicates';
 import { PaginatorComponent, pager } from '../../shared/pagination';
 import { PhotoCropperComponent } from '../../shared/photo-cropper/photo-cropper.component';
 import { InterimDialogComponent } from './interim-dialog/interim-dialog.component';
+import { ReinstateDialogComponent } from './reinstate-dialog/reinstate-dialog.component';
 import { applyInterims } from './interim-dialog/interims';
 import { EmployeeJobSheetsComponent } from './job-sheets/employee-job-sheets.component';
 import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component';
@@ -361,6 +362,7 @@ import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component
     JobSheetPickerComponent,
     NgTemplateOutlet,
     OriginRoleAlertComponent,
+    ReinstateDialogComponent,
     PaginatorComponent,
     PhotoCropperComponent,
     ReactiveFormsModule,
@@ -503,6 +505,10 @@ import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component
                             </button>
                             <button class="action-icon is-danger" type="button" (click)="deactivateEmployee(employee)" [disabled]="saving()" [attr.aria-label]="'Désactiver ' + employee.firstName + ' ' + employee.lastName" title="Désactiver">
                               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg>
+                            </button>
+                          } @else {
+                            <button class="action-icon is-success" type="button" (click)="reinstateFor.set(employee)" [disabled]="saving()" [attr.aria-label]="'Réactiver ' + employee.firstName + ' ' + employee.lastName" title="Réactiver">
+                              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
                             </button>
                           }
                           }
@@ -811,6 +817,9 @@ import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component
           <p class="empty-state">Aucun profil employé n’est associé à ce compte.</p>
         </section>
       }
+    }
+    @if (reinstateFor(); as target) {
+      <app-reinstate-dialog [employeeId]="target.id" [employeeName]="target.firstName + ' ' + target.lastName" (reinstated)="onReinstated(target)" (closed)="reinstateFor.set(null)" />
     }
     @if (interimFor(); as target) {
       <app-interim-dialog [employee]="target" [colleagues]="employees()" (saved)="onInterimsSaved(target, $event)" (closed)="interimFor.set(null)" />
@@ -1838,6 +1847,8 @@ export class EmployeesComponent implements OnInit {
   readonly selectedEmployee = signal<EmployeeRecord | null>(null);
   /** Employé dont on choisit l'intérimaire (fenêtre ouverte). */
   readonly interimFor = signal<EmployeeRecord | null>(null);
+  /** Employé parti à réactiver (fenêtre de réintégration). */
+  readonly reinstateFor = signal<EmployeeRecord | null>(null);
   readonly profileTab = signal<ProfileTab>('overview');
   readonly editingEmployeeId = signal<string | null>(null);
   readonly editingContractId = signal<string | null>(null);
@@ -3356,6 +3367,11 @@ export class EmployeesComponent implements OnInit {
       },
       error: () => this.error.set('Impossible de charger le dossier de cet employé.'),
     });
+  }
+
+  onReinstated(employee: EmployeeRecord): void {
+    this.success.set(`${employee.firstName} ${employee.lastName} est de nouveau actif : retour tracé dans l’historique.`);
+    this.load(employee.id);
   }
 
   async deactivateEmployee(employee: EmployeeRecord): Promise<void> {

@@ -123,7 +123,7 @@ export class ResignationNoteDto {
 /** Règle d'un type de contrat (Configuration › Démissions). */
 export class ResignationRuleDto {
   @IsInt()
-  @Min(1)
+  @Min(0)
   @Max(MAX_NOTICE_DAYS)
   noticeDays!: number;
 
@@ -131,4 +131,16 @@ export class ResignationRuleDto {
   @Min(0)
   @Max(MAX_NOTICE_DAYS)
   handoverDays!: number;
+}
+
+/** Réintégration d'un employé parti : date de retour (aujourd'hui par défaut) et motif. */
+export class ReinstateEmployeeDto {
+  @IsOptional()
+  @Matches(DATE_PATTERN, { message: DATE_MESSAGE })
+  returnDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
 }
