@@ -109,6 +109,29 @@ describe('LeavesService — calcul automatique des soldes', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
+  it('solde initial : 5 j saisis au 23/06 + juillet à décembre calculés, sans report antérieur', async () => {
+    prismaMock.employee.findMany.mockResolvedValue([
+      {
+        id: 'emp-1',
+        hiredAt: new Date('2025-01-10T00:00:00.000Z'),
+        balanceStartDate: new Date('2026-06-23T00:00:00.000Z'),
+      },
+    ]);
+    prismaMock.leaveBalance.findMany.mockResolvedValue([
+      // Ancien solde 2025 : ignoré, le solde initial couvre le reliquat.
+      balance({ id: 'balance-2025', year: 2025, entitledDays: 18 }),
+      balance({ openingDays: 5, entitledDays: 5 }),
+    ]);
+
+    await service.syncAccruedBalances(2026);
+
+    expect(prismaMock.leaveBalance.update).toHaveBeenCalledTimes(1);
+    expect(prismaMock.leaveBalance.update).toHaveBeenCalledWith({
+      where: { id: 'balance-2026' },
+      data: { accruedDays: 9, carriedOverDays: 0, entitledDays: 14 },
+    });
+  });
+
   it('crée le solde manquant : 12 mois × 1,5 = 18 jours', async () => {
     prismaMock.leaveBalance.findMany.mockResolvedValue([]);
 

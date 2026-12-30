@@ -89,6 +89,34 @@ export interface EmployeeReferenceData {
   branches: BranchOption[];
   departments: DepartmentOption[];
   teams: TeamOption[];
+  /** Types de congé à solde, pour l'étape « Soldes initiaux » de la création. */
+  leaveTypes?: OpeningLeaveType[];
+}
+
+/** Règle d'un type de congé utile à la saisie des soldes initiaux. */
+export interface OpeningLeaveRule {
+  name: string;
+  isActive: boolean;
+  accrualMethod: 'MANUAL' | 'MONTHLY' | 'ANNUAL';
+  accrualDays: number;
+  accrueAtPeriodStart: boolean;
+  /** Période de la date d'initialisation : comprise dans le solde initial (false) ou au prorata. */
+  prorateOpeningPeriod?: boolean | null;
+  maxDaysPerYear?: number | null;
+}
+
+/** Type de congé à solde : commun (personnalisable par entreprise) ou propre à une entreprise. */
+export interface OpeningLeaveType extends OpeningLeaveRule {
+  id: string;
+  code: string;
+  companyId?: string | null;
+  companySettings?: (Partial<OpeningLeaveRule> & { companyId: string })[];
+}
+
+/** Solde de départ d'un type de congé, à la date d'initialisation. */
+export interface OpeningBalancePayload {
+  leaveTypeId: string;
+  days: number;
 }
 
 /** Listes que l'on peut compléter depuis le formulaire. */
@@ -274,7 +302,12 @@ export interface EmployeePayload {
 export type EmployeeUpdatePayload = Partial<EmployeePayload> & { status?: EmployeeStatus };
 
 /** Création : les fiches fonctionnelles choisies à l'étape « Fiches » (facultative). */
-export type EmployeeCreatePayload = EmployeePayload & { jobSheetIds?: string[] };
+export type EmployeeCreatePayload = EmployeePayload & {
+  jobSheetIds?: string[];
+  /** Date d'initialisation des soldes de congé (AAAA-MM-JJ) : le calcul part de cette date. */
+  balanceStartDate?: string;
+  openingBalances?: OpeningBalancePayload[];
+};
 
 export interface ContractPayload {
   contractType: string;

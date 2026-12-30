@@ -13,7 +13,15 @@ export interface LeaveAccrualRule {
   accrueAtPeriodStart: boolean;
   prorateOnHire: boolean;
   maxDaysPerYear: number | null;
+  /** Report maximal du reliquat (facultatif : vide avec le report activé = tout le reliquat). */
   carryOverMaxDays: number | null;
+  /** Report du reliquat activé ; vide (anciens types) = report seulement avec un maximum. */
+  carryOverEnabled?: boolean | null;
+  /**
+   * Période de la date d'initialisation des soldes : false = comprise dans le solde initial
+   * (calcul à partir de la période suivante) ; true = prorata des jours restants.
+   */
+  prorateOpeningPeriod?: boolean | null;
 }
 
 export interface LeaveType extends Partial<LeaveAccrualRule>, LeaveDeadlineRule {
@@ -107,10 +115,12 @@ export interface LeaveBalance {
   employeeId: string;
   leaveTypeId: string;
   year: number;
-  /** Droit total = acquis + report + ajustement. */
+  /** Droit total = acquis + report + solde initial + ajustement. */
   entitledDays: number;
   accruedDays?: number;
   carriedOverDays?: number;
+  /** Solde initial saisi à la création de l'employé (année d'initialisation). */
+  openingDays?: number | null;
   adjustmentDays?: number;
   usedDays: number;
   employee?: LeaveEmployee;

@@ -32,7 +32,9 @@ input:not([type='checkbox']):not([type='radio']), select { border: 1px solid var
 .grid { display: grid; gap: .7rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .checks { display: flex; flex-wrap: wrap; gap: 1rem; }
 .check { align-items: center; display: flex; font-weight: 600; gap: .45rem; }
-.option { display: grid; gap: .35rem; }
+.option { align-self: start; display: grid; gap: .35rem; }
+.opening-period { display: grid; gap: .35rem; margin-top: .75rem; padding: .75rem; border: 1px dashed var(--border, #d8dce6); border-radius: 10px; }
+.opening-title { font-weight: 600; font-size: .9rem; }
 
 .methods { display: grid; gap: .5rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .method { border: 1px solid var(--accent-line); border-radius: .7rem; cursor: pointer; gap: .1rem; padding: .55rem .65rem; position: relative; }

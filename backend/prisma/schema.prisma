@@ -333,6 +333,9 @@ model Employee {
   skillDomainId            String?
   // ── Informations professionnelles ──
   hiredAt                  DateTime?
+  // Date d'initialisation des soldes de congé (saisis à la création) : le calcul automatique
+  // part de cette date ; vide = depuis la date d'embauche (fiches créées auparavant).
+  balanceStartDate         DateTime?
   experienceId             String?
   contractTypeId           String?
   qualificationId          String?
@@ -624,6 +627,12 @@ model LeaveType {
   maxDaysPerYear       Float?
   // Report maximal du reliquat de l'année précédente (null = pas de report)
   carryOverMaxDays     Float?
+  // Report du reliquat activé ; true sans carryOverMaxDays = tout le reliquat est reporté.
+  // Vide (anciens types) : report seulement si carryOverMaxDays est renseigné.
+  carryOverEnabled     Boolean?
+  // Mois (ou année) de la date d'initialisation des soldes : false/vide = compris dans le solde
+  // initial (le calcul reprend à la période suivante) ; true = prorata des jours restants.
+  prorateOpeningPeriod Boolean?
   // ── Échéance du solde : à prendre avant le JJ/MM de l'année du solde (null = pas de date limite) ──
   balanceDeadlineDay   Int?
   balanceDeadlineMonth Int?
@@ -650,6 +659,8 @@ model LeaveBalance {
   carriedOverDays Float     @default(0)
   // Correction manuelle des RH (peut être négative)
   adjustmentDays  Float     @default(0)
+  // Solde initial saisi à la création de l'employé (année de la date d'initialisation)
+  openingDays     Float?
   usedDays        Int       @default(0)
   employee        Employee  @relation(fields: [employeeId], references: [id])
   leaveType       LeaveType @relation(fields: [leaveTypeId], references: [id])
@@ -1751,6 +1762,8 @@ model LeaveTypeCompanySetting {
   prorateOnHire        Boolean
   maxDaysPerYear       Float?
   carryOverMaxDays     Float?
+  carryOverEnabled     Boolean?
+  prorateOpeningPeriod Boolean?
   balanceDeadlineDay   Int?
   balanceDeadlineMonth Int?
   reminderDaysBefore   Int?

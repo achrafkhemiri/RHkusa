@@ -12,6 +12,8 @@ export const OVERRIDABLE_FIELDS = [
   'prorateOnHire',
   'maxDaysPerYear',
   'carryOverMaxDays',
+  'carryOverEnabled',
+  'prorateOpeningPeriod',
   'balanceDeadlineDay',
   'balanceDeadlineMonth',
   'reminderDaysBefore',

@@ -3,7 +3,9 @@ import {
   EmployeeStatus,
   LeadershipPermissionMode,
 } from '@prisma/client';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayUnique,
   IsArray,
   IsDateString,
@@ -20,6 +22,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import { USERNAME_MAX_LENGTH, USERNAME_PATTERN } from '../../common/username';
 
@@ -39,6 +42,18 @@ export const MARITAL_STATUSES = [
   'DIVORCED',
   'WIDOWED',
 ] as const;
+
+/** Solde initial d'un type de congé, saisi à la création de l'employé. */
+export class OpeningBalanceDto {
+  @IsUUID('4')
+  leaveTypeId!: string;
+
+  /** Jours restants à la date d'initialisation des soldes (2 décimales au plus). */
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(366)
+  days!: number;
+}
 
 /** Champs facultatifs de la fiche (identité complémentaire, administratif, salaire). */
 export class EmployeeExtraFieldsDto {
@@ -217,6 +232,24 @@ export class CreateEmployeeDto extends EmployeeExtraFieldsDto {
   @ArrayUnique()
   @IsUUID('all', { each: true })
   jobSheetIds?: string[];
+
+  // ── Étape « Soldes initiaux » ──
+  /**
+   * Date d'initialisation des soldes de congé (au plus tôt l'embauche) : le calcul automatique
+   * part de cette date. Absente : calcul depuis la date d'embauche.
+   */
+  @IsOptional()
+  @IsDateString()
+  @Matches(DATE_ONLY)
+  balanceStartDate?: string;
+
+  /** Solde de départ de chaque type de congé, à la date d'initialisation. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => OpeningBalanceDto)
+  openingBalances?: OpeningBalanceDto[];
 
   // ── Affectation : entreprise > branche (facultative) > département > équipe ──
   @IsUUID('4')

@@ -105,6 +105,8 @@ type AccrualFields = Pick<
   | 'prorateOnHire'
   | 'maxDaysPerYear'
   | 'carryOverMaxDays'
+  | 'carryOverEnabled'
+  | 'prorateOpeningPeriod'
   | 'balanceDeadlineDay'
   | 'balanceDeadlineMonth'
   | 'reminderDaysBefore'
@@ -124,10 +126,24 @@ const ACCRUAL_DEFAULTS = {
   prorateOnHire: true,
   maxDaysPerYear: null,
   carryOverMaxDays: null,
+  carryOverEnabled: null,
+  prorateOpeningPeriod: null,
   balanceDeadlineDay: null,
   balanceDeadlineMonth: null,
   reminderDaysBefore: null,
 } satisfies Omit<AccrualFields, 'tracksBalance'>;
+
+/**
+ * Les soldes de l'employé existent-ils pour `year` ? Ils commencent l'année de la date
+ * d'initialisation des soldes (à défaut, de l'embauche) ; sans date, dès toujours.
+ */
+function startsBy(
+  employee: { hiredAt: Date | null; balanceStartDate?: Date | null },
+  year: number,
+): boolean {
+  const start = employee.balanceStartDate ?? employee.hiredAt;
+  return !start || start.getUTCFullYear() <= year;
+}
 
 /** Un type commun s'applique à tous ; un type propre, aux employés de son entreprise. */
 function typeAppliesTo(
@@ -529,8 +545,11 @@ export class LeavesService {
       },
     };
     const existing = await this.prisma.leaveBalance.findUnique({ where });
+    // Calcul automatique + solde initial : la saisie devient un ajustement par-dessus.
     const automaticDays = existing
-      ? existing.accruedDays + existing.carriedOverDays
+      ? existing.accruedDays +
+        existing.carriedOverDays +
+        (existing.openingDays ?? 0)
       : 0;
     const entitledDays = roundDays(dto.entitledDays);
     const adjustmentDays = roundDays(entitledDays - automaticDays);
@@ -580,8 +599,9 @@ export class LeavesService {
 
   /**
    * Met à jour les soldes des types à acquisition automatique (mensuelle ou annuelle)
-   * pour l'année donnée : acquis + report de l'année précédente + ajustement RH.
-   * Les soldes manquants des employés actifs sont créés.
+   * pour l'année donnée : acquis + report de l'année précédente + solde initial + ajustement RH.
+   * Les soldes manquants des employés actifs sont créés. Le calcul part de la date
+   * d'initialisation des soldes de l'employé (à défaut, de sa date d'embauche).
    */
   async syncAccruedBalances(year: number, scope: BalanceScope = {}) {
     const today = this.now();
@@ -611,12 +631,14 @@ export class LeavesService {
           status: EmployeeStatus.ACTIVE,
           ...(scope.employeeIds ? { id: { in: scope.employeeIds } } : {}),
         },
-        select: { id: true, hiredAt: true, companyId: true },
+        select: {
+          id: true,
+          hiredAt: true,
+          balanceStartDate: true,
+          companyId: true,
+        },
       })
-    ).filter(
-      (employee) =>
-        !employee.hiredAt || employee.hiredAt.getUTCFullYear() <= year,
-    );
+    ).filter((employee) => startsBy(employee, year));
     if (employees.length === 0) return;
 
     const balances = await this.prisma.leaveBalance.findMany({
@@ -648,16 +670,23 @@ export class LeavesService {
         if (!type.isActive || type.accrualMethod === LeaveAccrualMethod.MANUAL)
           continue;
         // Année précédente : ses jours acquis sont définitifs, ils servent au report.
-        let previous = byKey.get(key(employee.id, type.id, year - 1)) ?? null;
+        // Rien avant l'année d'initialisation des soldes : le solde initial couvre le reliquat.
+        let previous = startsBy(employee, year - 1)
+          ? (byKey.get(key(employee.id, type.id, year - 1)) ?? null)
+          : null;
         if (previous) {
           const accruedDays = accruedDaysForYear(
             type,
             employee.hiredAt,
             year - 1,
             today,
+            employee.balanceStartDate,
           );
           const entitledDays = roundDays(
-            accruedDays + previous.carriedOverDays + previous.adjustmentDays,
+            accruedDays +
+              previous.carriedOverDays +
+              (previous.openingDays ?? 0) +
+              previous.adjustmentDays,
           );
           if (
             accruedDays !== previous.accruedDays ||
@@ -675,11 +704,15 @@ export class LeavesService {
           employee.hiredAt,
           year,
           today,
+          employee.balanceStartDate,
         );
         const carried = carriedOverDays(type, previous);
         const current = byKey.get(key(employee.id, type.id, year));
         const entitledDays = roundDays(
-          accruedDays + carried + (current?.adjustmentDays ?? 0),
+          accruedDays +
+            carried +
+            (current?.openingDays ?? 0) +
+            (current?.adjustmentDays ?? 0),
         );
 
         if (!current) {
@@ -1562,12 +1595,14 @@ export class LeavesService {
         status: EmployeeStatus.ACTIVE,
         ...(scope.employeeIds ? { id: { in: scope.employeeIds } } : {}),
       },
-      select: { id: true, hiredAt: true, companyId: true },
+      select: {
+        id: true,
+        hiredAt: true,
+        balanceStartDate: true,
+        companyId: true,
+      },
     });
-    const eligible = employees.filter(
-      (employee) =>
-        !employee.hiredAt || employee.hiredAt.getUTCFullYear() <= year,
-    );
+    const eligible = employees.filter((employee) => startsBy(employee, year));
     if (eligible.length === 0) return;
     const existing = await this.prisma.leaveBalance.findMany({
       where: {
@@ -1649,15 +1684,18 @@ export class LeavesService {
     }
     const balances = await this.prisma.leaveBalance.findMany({
       where: { leaveTypeId, year: { gte: year }, ...employeeFilter },
-      select: { id: true, entitledDays: true },
+      select: { id: true, entitledDays: true, openingDays: true },
     });
     for (const balance of balances) {
+      // Le solde initial reste à part : seul le reste du droit devient un ajustement.
       await this.prisma.leaveBalance.update({
         where: { id: balance.id },
         data: {
           accruedDays: 0,
           carriedOverDays: 0,
-          adjustmentDays: balance.entitledDays,
+          adjustmentDays: roundDays(
+            balance.entitledDays - (balance.openingDays ?? 0),
+          ),
         },
       });
     }

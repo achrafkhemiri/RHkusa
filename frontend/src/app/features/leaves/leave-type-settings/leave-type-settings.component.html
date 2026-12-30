@@ -105,11 +105,32 @@
               </div>
               <div class="option">
                 <label class="check"><input type="checkbox" formControlName="carryOver" /> Reporter le reliquat sur l’année suivante</label>
-                @if (form.controls.carryOver.value) { <input type="number" formControlName="carryOverMaxDays" min="0" step="0.5" aria-label="Report maximal en jours" placeholder="Jours reportés max." /> }
+                @if (form.controls.carryOver.value) {
+                  <input type="number" formControlName="carryOverMaxDays" min="0" step="0.5" aria-label="Report maximal en jours (facultatif)" placeholder="Jours reportés max. (facultatif)" />
+                  <small class="muted">Vide : tout le reliquat est reporté.</small>
+                }
               </div>
             </div>
+            <div class="opening-period" role="radiogroup" aria-labelledby="opening-period-title">
+              <span id="opening-period-title" class="opening-title">{{ method() === 'MONTHLY' ? 'Mois' : 'Année' }} de la date d’initialisation des soldes</span>
+              <label class="check">
+                <input type="radio" formControlName="prorateOpeningPeriod" [value]="false" />
+                Compris dans le solde initial : le calcul reprend {{ method() === 'MONTHLY' ? 'le mois suivant' : 'l’année suivante' }}
+              </label>
+              <label class="check">
+                <input type="radio" formControlName="prorateOpeningPeriod" [value]="true" />
+                Au prorata des jours restants après la date d’initialisation
+              </label>
+              <small class="muted">
+                @if (method() === 'MONTHLY') {
+                  Ex. initialisation le 23/06 avec {{ formatDaysOf(form.controls.accrualDays.value) }} par mois : rien de plus en juin, ou 7/30 × {{ formatDaysOf(form.controls.accrualDays.value) }} = {{ formatDaysOf(openingExample()) }} pour la fin de juin.
+                } @else {
+                  Ex. initialisation le 23/06 : rien de plus cette année, ou le prorata des 191 jours restants.
+                }
+              </small>
+            </div>
             <p class="preview">{{ preview() }}</p>
-            <p class="muted">Le solde de chaque employé actif se met à jour automatiquement, à partir de son mois d’embauche. Les corrections faites dans « Soldes » s’ajoutent au calcul.</p>
+            <p class="muted">Le solde de chaque employé actif se met à jour automatiquement, à partir de la date d’initialisation de ses soldes (à défaut, de son mois d’embauche). Le solde initial et les corrections faites dans « Soldes » s’ajoutent au calcul.</p>
           } @else {
             <div class="grid">
               <label>Droit annuel attribué à chaque employé (jours)

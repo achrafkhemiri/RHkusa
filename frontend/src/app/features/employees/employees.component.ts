@@ -303,6 +303,13 @@ function isoDateYearsAgo(years: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** Date du jour (heure locale) au format AAAA-MM-JJ. */
+function localIsoToday(): string {
+  const today = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+}
+
 /** Âge révolu à la date du jour, à partir d'une date AAAA-MM-JJ. */
 function ageFrom(isoDate: string): number {
   const [year, month, day] = isoDate.split('-').map(Number);
@@ -352,6 +359,14 @@ import { ReinstateDialogComponent } from './reinstate-dialog/reinstate-dialog.co
 import { applyInterims } from './interim-dialog/interims';
 import { EmployeeJobSheetsComponent } from './job-sheets/employee-job-sheets.component';
 import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component';
+import { OpeningBalancesStepComponent, openingStartError } from './opening-balances/opening-balances-step.component';
+import {
+  EffectiveOpeningType,
+  OpeningValues,
+  openingTypesFor,
+  openingValueDays,
+  openingValueError,
+} from './opening-balances/opening-balances';
 
 @Component({
   selector: 'app-employees',
@@ -360,6 +375,7 @@ import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component
     FocusTargetDirective,
     InterimDialogComponent,
     JobSheetPickerComponent,
+    OpeningBalancesStepComponent,
     NgTemplateOutlet,
     OriginRoleAlertComponent,
     ReinstateDialogComponent,
@@ -1318,8 +1334,15 @@ import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component
                   </div>
                 }
 
-                @case (4) {
-                  @if (isJobSheetStep()) {
+                @default {
+                  @if (isBalanceStep()) {
+                    <app-opening-balances-step
+                      [types]="openingTypes()"
+                      [hiredAt]="balanceHiredAt()"
+                      [(startDate)]="balanceStartDate"
+                      [(values)]="openingValues"
+                    />
+                  } @else if (isJobSheetStep()) {
                     <div class="job-sheet-step">
                       <h3 class="form-section-title">Affectation des fiches <small>(facultatif)</small></h3>
                       <p class="field-hint">
@@ -2013,15 +2036,28 @@ export class EmployeesComponent implements OnInit {
       controls: ['companyId', 'branchId', 'departmentId', 'teamId', 'isCompanyDirector', 'isBranchDirector', 'isDepartmentManager', 'isTeamLead', 'teamMember', 'leadershipMode', 'status'],
     },
   ];
+  /** Étape « Soldes initiaux » : à la création, date d'initialisation et solde de départ des congés. */
+  private readonly balanceStep: FormStep = { title: 'Soldes initiaux', controls: [] };
+  readonly showBalanceStep = computed(() => !this.editingEmployeeId());
   /** Étape facultative « Fiches » : à la création, pour qui peut attribuer des fiches. */
   private readonly jobSheetStep: FormStep = { title: 'Fiches', controls: [] };
   readonly showJobSheetStep = computed(
     () => !this.editingEmployeeId() && this.auth.hasPermission('jobsheet.manage'),
   );
   get formSteps(): readonly FormStep[] {
-    return this.showJobSheetStep() ? [...this.baseFormSteps, this.jobSheetStep] : this.baseFormSteps;
+    return [
+      ...this.baseFormSteps,
+      ...(this.showBalanceStep() ? [this.balanceStep] : []),
+      ...(this.showJobSheetStep() ? [this.jobSheetStep] : []),
+    ];
   }
-  readonly isJobSheetStep = computed(() => this.showJobSheetStep() && this.currentStep() === this.baseFormSteps.length);
+  readonly isBalanceStep = computed(() => this.formSteps[this.currentStep()] === this.balanceStep);
+  readonly isJobSheetStep = computed(() => this.formSteps[this.currentStep()] === this.jobSheetStep);
+  /** Soldes initiaux : date d'initialisation, saisies par type, types de l'entreprise choisie. */
+  readonly balanceStartDate = signal('');
+  readonly openingValues = signal<OpeningValues>({});
+  readonly openingTypes = signal<EffectiveOpeningType[]>([]);
+  readonly balanceHiredAt = signal('');
   /** Fiches actives proposées, fiches choisies, et le profil qui sert aux suggestions. */
   readonly wizardSheets = signal<JobSheet[]>([]);
   readonly wizardSheetIds = signal<string[]>([]);
@@ -2332,7 +2368,40 @@ export class EmployeesComponent implements OnInit {
     this.success.set('');
     this.error.set('');
     this.resetWizardSheets();
+    this.balanceStartDate.set('');
+    this.openingValues.set({});
+    this.openingTypes.set([]);
     this.openEmployeeDialog();
+  }
+
+  /**
+   * En arrivant à l'étape « Soldes initiaux » : types à solde de l'entreprise choisie (les saisies
+   * sont gardées) ; date d'initialisation par défaut : aujourd'hui, ou l'embauche si elle est après.
+   */
+  private enterBalanceStep(): void {
+    const value = this.employeeForm.getRawValue();
+    this.balanceHiredAt.set(value.hiredAt);
+    this.openingTypes.set(openingTypesFor(this.referenceData().leaveTypes ?? [], value.companyId));
+    if (!this.balanceStartDate()) {
+      const today = localIsoToday();
+      this.balanceStartDate.set(value.hiredAt && value.hiredAt > today ? value.hiredAt : today);
+    }
+  }
+
+  /** Date obligatoire (au plus tôt l'embauche) et saisies valides. */
+  private balanceStepError(): string {
+    const start = openingStartError(this.balanceStartDate(), this.employeeForm.controls.hiredAt.value);
+    if (start) return start;
+    const invalid = this.openingTypes().find((type) => openingValueError(this.openingValues()[type.id]));
+    return invalid ? `Solde initial invalide pour « ${invalid.name} » : ${openingValueError(this.openingValues()[invalid.id])}` : '';
+  }
+
+  /** Soldes saisis pour les types de l'entreprise (vide = rien de saisi). */
+  private openingBalancesPayload(): { leaveTypeId: string; days: number }[] {
+    return this.openingTypes().flatMap((type) => {
+      const days = openingValueDays(this.openingValues()[type.id]);
+      return days === null ? [] : [{ leaveTypeId: type.id, days }];
+    });
   }
 
   /** Étape « Fiches » : liste des fiches actives (rechargée à chaque création). */
@@ -2465,6 +2534,8 @@ export class EmployeesComponent implements OnInit {
   saveEmployee(): void {
     if (this.saving()) return;
     this.formError.set('');
+    // Étape « Soldes initiaux » pas encore affichée : date par défaut et types de l'entreprise.
+    if (this.showBalanceStep() && !this.balanceStartDate()) this.enterBalanceStep();
     for (let index = 0; index < this.formSteps.length; index++) {
       const message = this.stepError(index);
       if (message) {
@@ -2546,12 +2617,16 @@ export class EmployeesComponent implements OnInit {
       request = this.api.update(currentId, payload);
     } else {
       const sheetIds = this.showJobSheetStep() ? this.wizardSheetIds() : [];
+      const openingBalances = this.openingBalancesPayload();
       const payload: EmployeeCreatePayload = {
         ...fields,
         // Facultatif pour un responsable : son rôle d'origine peut être réglé plus tard.
         ...(value.roleId ? { roleId: value.roleId } : {}),
         ...(username ? { username } : {}),
         ...(sheetIds.length ? { jobSheetIds: sheetIds } : {}),
+        // Le calcul des congés part de cette date ; soldes de départ saisis par type.
+        balanceStartDate: this.balanceStartDate(),
+        ...(openingBalances.length ? { openingBalances } : {}),
       };
       request = this.api.create(payload);
     }
@@ -2739,6 +2814,7 @@ export class EmployeesComponent implements OnInit {
   /** Premier problème d'une étape, ou chaîne vide si elle est valide. */
   stepError(index: number): string {
     const step = this.formSteps[index];
+    if (step === this.balanceStep) return this.balanceStepError();
     if (step.controls.some((name) => this.employeeForm.controls[name].invalid)) {
       return 'Vérifiez les champs signalés en rouge.';
     }
@@ -2758,7 +2834,8 @@ export class EmployeesComponent implements OnInit {
   }
 
   private showStep(index: number): void {
-    if (this.showJobSheetStep() && index === this.baseFormSteps.length) this.enterJobSheetStep();
+    if (this.formSteps[index] === this.balanceStep) this.enterBalanceStep();
+    if (this.formSteps[index] === this.jobSheetStep) this.enterJobSheetStep();
     this.currentStep.set(index);
     this.formError.set('');
     this.cancelAddingValue();

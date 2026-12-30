@@ -67,6 +67,8 @@ import {
   visibleUnits,
 } from '../auth/data-scope';
 import { UsersService } from '../users/users.service';
+import { roundDays } from '../leaves/leave-accrual';
+import { effectiveType, settingKey } from '../leaves/leave-type-overrides';
 import {
   CreateEmployeeDto,
   CreateEmploymentContractDto,
@@ -78,6 +80,22 @@ import {
 } from './dto/employee.dto';
 
 const referenceSelect = { select: { id: true, label: true } } as const;
+
+/** « 23/06/2027 » (date UTC). */
+function formatDayFr(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${pad(date.getUTCDate())}/${pad(date.getUTCMonth() + 1)}/${date.getUTCFullYear()}`;
+}
+
+/** Règle d'un type de congé utile à la saisie des soldes initiaux. */
+const LEAVE_RULE_SELECT = {
+  name: true,
+  isActive: true,
+  accrualMethod: true,
+  accrualDays: true,
+  accrueAtPeriodStart: true,
+  prorateOpeningPeriod: true,
+} as const;
 
 const employeeListInclude = {
   user: {
@@ -439,6 +457,8 @@ export class EmployeesService implements OnModuleInit {
       branches,
       departments,
       teams,
+      leaveTypes,
+      leaveTypeSettings,
     ] = await Promise.all([
       this.prisma.degreeLevel.findMany(active),
       this.prisma.degreeName.findMany(active),
@@ -495,6 +515,15 @@ export class EmployeesService implements OnModuleInit {
         },
         orderBy: { name: 'asc' },
       }),
+      // Étape « Soldes initiaux » : types à solde et leur règle (par entreprise).
+      this.prisma.leaveType.findMany({
+        where: { tracksBalance: true },
+        select: { ...LEAVE_RULE_SELECT, id: true, code: true, companyId: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.leaveTypeCompanySetting.findMany({
+        select: { ...LEAVE_RULE_SELECT, leaveTypeId: true, companyId: true },
+      }),
     ]);
     return {
       degreeLevels,
@@ -506,6 +535,12 @@ export class EmployeesService implements OnModuleInit {
       contractTypes,
       qualifications,
       roles: roles.filter((role) => !isLeadershipRole(role.code)),
+      leaveTypes: leaveTypes.map((type) => ({
+        ...type,
+        companySettings: leaveTypeSettings.filter(
+          (setting) => setting.leaveTypeId === type.id,
+        ),
+      })),
       // Postes de responsabilité, dans l'ordre de la hiérarchie : branche, département, équipe.
       leadershipPosts: LEADERSHIP_ROLE_CODES.flatMap((code) =>
         roles.filter((role) => role.code === code),
@@ -732,6 +767,8 @@ export class EmployeesService implements OnModuleInit {
       skillCategoryIds,
     };
     await this.validateState(state);
+    const { balanceStartDate, openingBalances } =
+      await this.resolveOpeningBalances(dto, hiredAt);
     const leadership = await resolveLeadership(
       this.prisma,
       state,
@@ -779,6 +816,7 @@ export class EmployeesService implements OnModuleInit {
             phone,
             address,
             hiredAt,
+            balanceStartDate,
             userId: user.id,
             experienceId: dto.experienceId,
             contractTypeId: dto.contractTypeId,
@@ -820,12 +858,27 @@ export class EmployeesService implements OnModuleInit {
         });
         const replaced = await holdersOf(transaction, leadership);
         await applyLeadership(transaction, created.id, leadership);
+        // Soldes initiaux : année de la date d'initialisation, calcul automatique par-dessus.
+        if (balanceStartDate && openingBalances.length) {
+          await transaction.leaveBalance.createMany({
+            data: openingBalances.map((opening) => ({
+              employeeId: created.id,
+              leaveTypeId: opening.leaveTypeId,
+              year: balanceStartDate.getUTCFullYear(),
+              openingDays: opening.days,
+              entitledDays: opening.days,
+            })),
+          });
+        }
+        const openingNote = balanceStartDate
+          ? ` ; soldes de congé initialisés au ${formatDayFr(balanceStartDate)}`
+          : '';
         await transaction.employeeHistory.create({
           data: {
             employeeId: created.id,
             actorId,
             type: EmployeeHistoryType.PROFILE_CREATED,
-            description: `Création de la fiche employé et du compte ${username}`,
+            description: `Création de la fiche employé et du compte ${username}${openingNote}`,
           },
         });
         // Nomination : sauvegarde du rôle d'origine ; les responsables remplacés le retrouvent.
@@ -2224,6 +2277,95 @@ export class EmployeesService implements OnModuleInit {
         'The trial period cannot end after the contract',
       );
     }
+  }
+
+  /**
+   * Étape « Soldes initiaux » : date d'initialisation (au plus tôt l'embauche) et solde de
+   * départ de chaque type à solde de l'entreprise de l'employé (un seul par type).
+   */
+  private async resolveOpeningBalances(
+    dto: Pick<
+      CreateEmployeeDto,
+      'balanceStartDate' | 'openingBalances' | 'companyId'
+    >,
+    hiredAt: Date,
+  ): Promise<{
+    balanceStartDate: Date | null;
+    openingBalances: { leaveTypeId: string; days: number }[];
+  }> {
+    const openings = dto.openingBalances ?? [];
+    if (!dto.balanceStartDate) {
+      if (openings.length) {
+        throw new BadRequestException(
+          'Indiquez la date d’initialisation des soldes de congé.',
+        );
+      }
+      return { balanceStartDate: null, openingBalances: [] };
+    }
+    const balanceStartDate = this.parseDate(dto.balanceStartDate);
+    if (balanceStartDate < hiredAt) {
+      throw new BadRequestException(
+        'La date d’initialisation des soldes ne peut pas précéder la date d’embauche.',
+      );
+    }
+    const typeIds = openings.map((opening) => opening.leaveTypeId);
+    if (new Set(typeIds).size !== typeIds.length) {
+      throw new BadRequestException('Un seul solde initial par type de congé.');
+    }
+    if (!typeIds.length) return { balanceStartDate, openingBalances: [] };
+    const [types, settings] = await Promise.all([
+      this.prisma.leaveType.findMany({
+        where: { id: { in: typeIds } },
+        select: {
+          id: true,
+          name: true,
+          companyId: true,
+          tracksBalance: true,
+          isActive: true,
+        },
+      }),
+      this.prisma.leaveTypeCompanySetting.findMany({
+        where: { leaveTypeId: { in: typeIds }, companyId: dto.companyId },
+        select: {
+          leaveTypeId: true,
+          companyId: true,
+          name: true,
+          isActive: true,
+        },
+      }),
+    ]);
+    const settingsByKey = new Map(
+      settings.map((setting) => [
+        settingKey(setting.leaveTypeId, setting.companyId),
+        setting,
+      ]),
+    );
+    for (const id of typeIds) {
+      const stored = types.find((type) => type.id === id);
+      if (!stored) {
+        throw new BadRequestException('Type de congé introuvable.');
+      }
+      const type = effectiveType(
+        stored,
+        settingsByKey.get(settingKey(id, dto.companyId)),
+      );
+      if (
+        !type.tracksBalance ||
+        !type.isActive ||
+        (type.companyId && type.companyId !== dto.companyId)
+      ) {
+        throw new BadRequestException(
+          `Le type « ${type.name} » n’a pas de solde pour l’entreprise de l’employé.`,
+        );
+      }
+    }
+    return {
+      balanceStartDate,
+      openingBalances: openings.map((opening) => ({
+        leaveTypeId: opening.leaveTypeId,
+        days: roundDays(opening.days),
+      })),
+    };
   }
 
   private parseDate(value: string): Date {

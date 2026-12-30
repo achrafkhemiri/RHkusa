@@ -20,6 +20,11 @@ export function accrualRuleLabel(type: LeaveType): string {
   }
 }
 
+/** Le report du reliquat est-il activé ? (anciens types : seulement avec un maximum). */
+export function carriesOver(rule: Pick<LeaveAccrualRule, 'carryOverEnabled' | 'carryOverMaxDays'>): boolean {
+  return rule.carryOverEnabled ?? (rule.carryOverMaxDays !== null && rule.carryOverMaxDays !== undefined);
+}
+
 /** Jours acquis sur une année complète (employé présent toute l'année). */
 export function fullYearDays(rule: LeaveAccrualRule): number {
   if (rule.accrualMethod === 'MANUAL') return 0;

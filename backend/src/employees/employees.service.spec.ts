@@ -88,6 +88,7 @@ describe('EmployeesService', () => {
     employeeSkillCategory: { deleteMany: jest.fn(), createMany: jest.fn() },
     employeeQualification: { deleteMany: jest.fn(), createMany: jest.fn() },
     salarySetting: { deleteMany: jest.fn() },
+    leaveBalance: { createMany: jest.fn() },
     role: { findMany: jest.fn() },
     company: { updateMany: jest.fn(), update: jest.fn() },
     branch: { updateMany: jest.fn(), update: jest.fn() },
@@ -121,6 +122,8 @@ describe('EmployeesService', () => {
     employeeDocument: { count: jest.fn() },
     leaveRequest: { count: jest.fn() },
     leaveBalance: { count: jest.fn() },
+    leaveType: { findMany: jest.fn() },
+    leaveTypeCompanySetting: { findMany: jest.fn() },
     salarySetting: { count: jest.fn() },
     payrollEntry: { count: jest.fn() },
     $transaction: jest.fn(),
@@ -479,6 +482,133 @@ describe('EmployeesService', () => {
       await expect(
         service.createEmployee(validDto(), 'actor-id'),
       ).rejects.toThrow('L’équipe doit appartenir au département');
+    });
+
+    describe('soldes initiaux', () => {
+      const annual = {
+        id: 'type-annual',
+        name: 'Congé annuel',
+        companyId: null,
+        tracksBalance: true,
+        isActive: true,
+      };
+      beforeEach(() => {
+        prismaMock.leaveType.findMany.mockResolvedValue([annual]);
+        prismaMock.leaveTypeCompanySetting.findMany.mockResolvedValue([]);
+      });
+
+      it('enregistre la date d’initialisation et le solde de départ de l’année', async () => {
+        await service.createEmployee(
+          validDto({
+            balanceStartDate: '2027-06-23',
+            openingBalances: [{ leaveTypeId: 'type-annual', days: 5 }],
+          }),
+          'actor-id',
+        );
+
+        expect(transactionMock.employee.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              balanceStartDate: new Date('2027-06-23T00:00:00.000Z'),
+            }) as unknown,
+          }),
+        );
+        expect(transactionMock.leaveBalance.createMany).toHaveBeenCalledWith({
+          data: [
+            {
+              employeeId: 'employee-id',
+              leaveTypeId: 'type-annual',
+              year: 2027,
+              openingDays: 5,
+              entitledDays: 5,
+            },
+          ],
+        });
+        expect(transactionMock.employeeHistory.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              description: expect.stringContaining(
+                'soldes de congé initialisés au 23/06/2027',
+              ) as unknown,
+            }) as unknown,
+          }),
+        );
+      });
+
+      it('sans date d’initialisation : calcul depuis l’embauche, aucun solde créé', async () => {
+        await service.createEmployee(validDto(), 'actor-id');
+
+        expect(transactionMock.employee.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              balanceStartDate: null,
+            }) as unknown,
+          }),
+        );
+        expect(transactionMock.leaveBalance.createMany).not.toHaveBeenCalled();
+      });
+
+      it('refuse une date d’initialisation avant l’embauche', async () => {
+        await expect(
+          service.createEmployee(
+            validDto({ balanceStartDate: '2000-01-01' }),
+            'actor-id',
+          ),
+        ).rejects.toThrow('ne peut pas précéder la date d’embauche');
+      });
+
+      it('refuse des soldes sans date d’initialisation', async () => {
+        await expect(
+          service.createEmployee(
+            validDto({
+              openingBalances: [{ leaveTypeId: 'type-annual', days: 5 }],
+            }),
+            'actor-id',
+          ),
+        ).rejects.toThrow('date d’initialisation');
+      });
+
+      it('refuse un type d’une autre entreprise ou désactivé pour l’entreprise', async () => {
+        const dto = validDto({
+          balanceStartDate: '2027-06-23',
+          openingBalances: [{ leaveTypeId: 'type-annual', days: 5 }],
+        });
+        prismaMock.leaveType.findMany.mockResolvedValue([
+          { ...annual, companyId: 'other-company' },
+        ]);
+        await expect(service.createEmployee(dto, 'actor-id')).rejects.toThrow(
+          'n’a pas de solde pour l’entreprise',
+        );
+
+        prismaMock.leaveType.findMany.mockResolvedValue([annual]);
+        prismaMock.leaveTypeCompanySetting.findMany.mockResolvedValue([
+          {
+            leaveTypeId: 'type-annual',
+            companyId: ID.company,
+            name: 'Congé annuel',
+            isActive: false,
+          },
+        ]);
+        await expect(service.createEmployee(dto, 'actor-id')).rejects.toThrow(
+          'n’a pas de solde pour l’entreprise',
+        );
+        expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      });
+
+      it('refuse deux soldes pour le même type', async () => {
+        await expect(
+          service.createEmployee(
+            validDto({
+              balanceStartDate: '2027-06-23',
+              openingBalances: [
+                { leaveTypeId: 'type-annual', days: 5 },
+                { leaveTypeId: 'type-annual', days: 2 },
+              ],
+            }),
+            'actor-id',
+          ),
+        ).rejects.toThrow('Un seul solde initial par type');
+      });
     });
 
     it('creates the employee without a team', async () => {

@@ -76,6 +76,8 @@ describe('LeaveTypeSettingsComponent', () => {
       prorateOnHire: true,
       maxDaysPerYear: null,
       carryOverMaxDays: null,
+      carryOverEnabled: false,
+      prorateOpeningPeriod: false,
       balanceDeadlineDay: null,
       balanceDeadlineMonth: null,
       reminderDaysBefore: null,
@@ -118,6 +120,38 @@ describe('LeaveTypeSettingsComponent', () => {
     );
     request.flush(ANNUAL);
     expect(component.editing()).toBeNull();
+  });
+
+  it('report sans maximum (tout le reliquat) et prorata du mois d’initialisation', async () => {
+    component.edit(ANNUAL);
+    component.form.patchValue({
+      accrualMethod: 'MONTHLY',
+      accrualDays: 1.5,
+      carryOver: true,
+      carryOverMaxDays: null,
+      prorateOpeningPeriod: true,
+    });
+    await fixture.whenStable();
+
+    expect(component.ruleError()).toBe('');
+    expect(component.preview()).toContain('report de tout le reliquat');
+    expect(text()).toContain('Vide : tout le reliquat est reporté.');
+    expect(text()).toContain('7/30 × 1,5 j = 0,35 j');
+
+    component.save();
+    const request = http.expectOne(`${TYPES_URL}/type-annual`);
+    expect(request.request.body).toEqual(
+      jasmine.objectContaining({ carryOverEnabled: true, carryOverMaxDays: null, prorateOpeningPeriod: true }),
+    );
+    request.flush(ANNUAL);
+  });
+
+  it('ancien type avec un maximum : le report reste activé à l’ouverture', () => {
+    component.edit({ ...ANNUAL, accrualMethod: 'MONTHLY', accrualDays: 1.5, carryOverMaxDays: 5 });
+    expect(component.form.controls.carryOver.value).toBeTrue();
+    component.edit({ ...ANNUAL, accrualMethod: 'MONTHLY', accrualDays: 1.5, carryOverEnabled: true, carryOverMaxDays: null });
+    expect(component.form.controls.carryOver.value).toBeTrue();
+    expect(component.form.controls.carryOverMaxDays.value).toBeNull();
   });
 
   it('bloque une règle automatique sans jours', async () => {

@@ -52,13 +52,31 @@ class LeaveAccrualRuleDto {
   @Max(366)
   maxDaysPerYear?: number | null;
 
-  /** Report maximal du reliquat de l'année précédente ; null = pas de report. */
+  /**
+   * Report maximal du reliquat de l'année précédente (facultatif) : null avec le report
+   * activé = tout le reliquat ; sans carryOverEnabled (anciens clients), null = pas de report.
+   */
   @IsOptional()
   @ValidateIf((_, value) => value !== null)
   @IsNumber(DAYS)
   @Min(0)
   @Max(366)
   carryOverMaxDays?: number | null;
+
+  /** Report du reliquat sur l'année suivante activé. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsBoolean()
+  carryOverEnabled?: boolean | null;
+
+  /**
+   * Période de la date d'initialisation des soldes : false = comprise dans le solde initial
+   * (calcul à partir de la période suivante) ; true = prorata des jours restants.
+   */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsBoolean()
+  prorateOpeningPeriod?: boolean | null;
 
   /** Date limite d'utilisation du solde de l'année : jour (avec balanceDeadlineMonth) ; null = aucune. */
   @IsOptional()

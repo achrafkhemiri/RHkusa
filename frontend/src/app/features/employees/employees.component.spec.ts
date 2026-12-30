@@ -47,6 +47,49 @@ function yearsAgo(years: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** Date du jour (heure locale) au format AAAA-MM-JJ. */
+function todayLocal(): string {
+  const today = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+}
+
+/** Types de congé à solde : commun (personnalisé pour Kusa), propre à Kusa, propre à une autre entreprise. */
+const LEAVE_TYPES: NonNullable<EmployeeReferenceData['leaveTypes']> = [
+  {
+    id: 'lt-annual',
+    code: 'ANNUAL',
+    name: 'Congé annuel',
+    isActive: true,
+    accrualMethod: 'MONTHLY',
+    accrualDays: 1.5,
+    accrueAtPeriodStart: false,
+    prorateOpeningPeriod: false,
+    companyId: null,
+    companySettings: [{ companyId: 'co-kusa', name: 'Congé annuel Kusa', accrualDays: 2 }],
+  },
+  {
+    id: 'lt-sick',
+    code: 'SICK',
+    name: 'Congé maladie',
+    isActive: true,
+    accrualMethod: 'ANNUAL',
+    accrualDays: 3,
+    accrueAtPeriodStart: true,
+    companyId: 'co-kusa',
+  },
+  {
+    id: 'lt-other',
+    code: 'OTHER',
+    name: 'Congé d’une autre entreprise',
+    isActive: true,
+    accrualMethod: 'MANUAL',
+    accrualDays: 10,
+    accrueAtPeriodStart: true,
+    companyId: 'co-autre',
+  },
+];
+
 describe('EmployeesComponent — popup « Ajouter un employé » de l’organigramme', () => {
   let fixture: ComponentFixture<EmployeesComponent>;
   let http: HttpTestingController;
@@ -209,7 +252,7 @@ describe('EmployeesComponent — formulaire employé', () => {
     const steps = Array.from(
       (fixture.nativeElement as HTMLElement).querySelectorAll('.step-title'),
     ).map((step) => step.textContent?.trim());
-    expect(steps).toEqual(['Identité', 'Formation et compétences', 'Poste', 'Affectation', 'Fiches']);
+    expect(steps).toEqual(['Identité', 'Formation et compétences', 'Poste', 'Affectation', 'Soldes initiaux', 'Fiches']);
 
     const labels: string[] = [...labelsOf(form)];
     for (let step = 1; step < 4; step++) {
@@ -262,6 +305,12 @@ describe('EmployeesComponent — formulaire employé', () => {
       .filter(Boolean);
     expect(departments).toEqual(['Aucun — rattaché à l’entreprise (branche) seulement', 'Informatique', 'Ressources humaines']);
     expect((form.querySelector('.wizard-next') as HTMLButtonElement).textContent?.trim()).toBe('Suivant');
+
+    // Étape « Soldes initiaux » : date d'initialisation par défaut (aujourd'hui).
+    component.nextStep();
+    form = await render();
+    expect(form.textContent).toContain('Date d’initialisation des soldes');
+    expect((form.querySelector('#balance-start-date') as HTMLInputElement).value).toBe(todayLocal());
 
     // Étape facultative « Fiches » : rien d'obligatoire, l'employé peut être créé.
     component.nextStep();
@@ -502,6 +551,7 @@ describe('EmployeesComponent — formulaire employé', () => {
       directedBranchId: null,
       managedDepartmentId: null,
       ledTeamId: null,
+      balanceStartDate: todayLocal(),
     });
 
     request.flush({
@@ -517,6 +567,62 @@ describe('EmployeesComponent — formulaire employé', () => {
       username: 'bensalah.eloise',
       temporaryPassword: '123456789123',
       fullName: 'Éloïse Ben Salah',
+    });
+  });
+
+  describe('étape « Soldes initiaux »', () => {
+    const toBalanceStep = async () => {
+      component.referenceData.set({ ...REFERENCE_DATA, leaveTypes: LEAVE_TYPES });
+      fillValidForm();
+      component.goToStep(4);
+      answerIdentity();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return fixture.nativeElement as HTMLElement;
+    };
+    const typeIn = (form: HTMLElement, id: string, value: string) => {
+      const input = form.querySelector(`#opening-${id}`) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+
+    it('liste les types de l’entreprise (règle personnalisée comprise) et envoie les soldes saisis', async () => {
+      const form = await toBalanceStep();
+      expect(component.isBalanceStep()).toBeTrue();
+      const rows = Array.from(form.querySelectorAll('.opening-table tbody th')).map((cell) => cell.textContent?.trim());
+      expect(rows).toEqual(['Congé annuel Kusa', 'Congé maladie']);
+      expect(form.textContent).toContain('2 j / mois');
+
+      component.balanceStartDate.set('2026-06-23');
+      typeIn(form, 'lt-annual', '5');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      // Option A : juin compris, 6 mois × 2 j ensuite → 5 + 12 = 17 j au 31/12.
+      expect(form.textContent).toContain('+2 j le 31/07/2026');
+      expect(form.textContent).toContain('17 j estimés au 31/12/2026');
+
+      component.saveEmployee();
+      const request = http.expectOne((req) => req.method === 'POST' && req.url === `${API_URL}/employees`);
+      expect(request.request.body).toEqual(
+        jasmine.objectContaining({
+          balanceStartDate: '2026-06-23',
+          openingBalances: [{ leaveTypeId: 'lt-annual', days: 5 }],
+        }),
+      );
+    });
+
+    it('refuse une date avant l’embauche ou un solde invalide', async () => {
+      const form = await toBalanceStep();
+      component.balanceStartDate.set(yearsAgo(3));
+      component.nextStep();
+      expect(component.formError()).toContain('ne peut pas précéder la date d’embauche');
+
+      component.balanceStartDate.set(todayLocal());
+      typeIn(form, 'lt-sick', '-2');
+      component.saveEmployee();
+      http.expectNone((req) => req.method === 'POST' && req.url === `${API_URL}/employees`);
+      expect(component.formError()).toContain('Solde initial invalide pour « Congé maladie »');
+      expect(component.isBalanceStep()).toBeTrue();
     });
   });
 

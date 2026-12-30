@@ -12,7 +12,7 @@ import {
   LeaveTypeCompanySetting,
   LeavesApiService,
 } from '../../../core/leaves/leaves-api.service';
-import { accrualRuleLabel, deadlineLabel, formatDays, fullYearDays, MONTH_NAMES } from './leave-accrual-format';
+import { accrualRuleLabel, carriesOver, deadlineLabel, formatDays, fullYearDays, MONTH_NAMES } from './leave-accrual-format';
 import { previewCode } from '../../../shared/sequential-code';
 
 /**
@@ -107,9 +107,12 @@ export class LeaveTypeSettingsComponent {
       validators: [Validators.min(0), Validators.max(366)],
     }),
     carryOver: new FormControl(false, { nonNullable: true }),
+    /** Facultatif : vide = tout le reliquat est reporté. */
     carryOverMaxDays: new FormControl<number | null>(null, {
       validators: [Validators.min(0), Validators.max(366)],
     }),
+    /** Période de la date d'initialisation des soldes : comprise (false) ou au prorata (true). */
+    prorateOpeningPeriod: new FormControl(false, { nonNullable: true }),
     /** Date limite d'utilisation du solde restant de l'année. */
     hasDeadline: new FormControl(false, { nonNullable: true }),
     deadlineDay: new FormControl(31, { nonNullable: true }),
@@ -140,9 +143,18 @@ export class LeaveTypeSettingsComponent {
     if (!(days > 0)) return 'Indiquez le nombre de jours acquis (supérieur à 0).';
     if (value.accrualMethod === 'MONTHLY' && days > 31) return 'Un calcul mensuel ne peut pas dépasser 31 jours par mois.';
     if (value.hasCap && (value.maxDaysPerYear ?? -1) < 0) return 'Indiquez le plafond annuel.';
-    if (value.carryOver && (value.carryOverMaxDays ?? -1) < 0) return 'Indiquez le report maximal.';
+    if (value.carryOver && value.carryOverMaxDays !== null && value.carryOverMaxDays < 0) {
+      return 'Le report maximal ne peut pas être négatif.';
+    }
     return '';
   });
+
+  /** Exemple de l'option « au prorata » : 23/06 → 7/30 du droit mensuel. */
+  readonly openingExample = computed(() => Math.round(((7 / 30) * Number(this.formValue().accrualDays ?? 0)) * 100) / 100);
+
+  formatDaysOf(value: number | null | undefined): string {
+    return formatDays(Number(value ?? 0));
+  }
 
   /** Exemple : « 1,5 j chaque mois → 18 j sur une année complète ». */
   readonly preview = computed(() => {
@@ -153,7 +165,11 @@ export class LeaveTypeSettingsComponent {
       : `à la fin de chaque ${this.periodLabel()}`;
     const perPeriod = `${formatDays(rule.accrualDays)} ${timing}`;
     const year = `${formatDays(fullYearDays(rule))} sur une année complète`;
-    const carry = rule.carryOverMaxDays !== null ? ` + report max. ${formatDays(rule.carryOverMaxDays)}` : '';
+    const carry = !carriesOver(rule)
+      ? ''
+      : rule.carryOverMaxDays !== null
+        ? ` + report max. ${formatDays(rule.carryOverMaxDays)}`
+        : ' + report de tout le reliquat';
     return `${perPeriod} → ${year}${carry}.`;
   });
 
@@ -226,8 +242,9 @@ export class LeaveTypeSettingsComponent {
       prorateOnHire: type.prorateOnHire ?? true,
       hasCap: type.maxDaysPerYear !== null && type.maxDaysPerYear !== undefined,
       maxDaysPerYear: type.maxDaysPerYear ?? null,
-      carryOver: type.carryOverMaxDays !== null && type.carryOverMaxDays !== undefined,
+      carryOver: carriesOver({ carryOverEnabled: type.carryOverEnabled, carryOverMaxDays: type.carryOverMaxDays ?? null }),
       carryOverMaxDays: type.carryOverMaxDays ?? null,
+      prorateOpeningPeriod: type.prorateOpeningPeriod ?? false,
       hasDeadline: !!type.balanceDeadlineDay && !!type.balanceDeadlineMonth,
       deadlineDay: type.balanceDeadlineDay ?? 31,
       deadlineMonth: type.balanceDeadlineMonth ?? 12,
@@ -326,6 +343,8 @@ export class LeaveTypeSettingsComponent {
         prorateOnHire: true,
         maxDaysPerYear: null,
         carryOverMaxDays: null,
+        carryOverEnabled: false,
+        prorateOpeningPeriod: false,
       };
     }
     return {
@@ -334,7 +353,13 @@ export class LeaveTypeSettingsComponent {
       accrueAtPeriodStart: value.accrueAtPeriodStart,
       prorateOnHire: value.prorateOnHire,
       maxDaysPerYear: value.hasCap ? Number(value.maxDaysPerYear ?? 0) : null,
-      carryOverMaxDays: value.carryOver ? Number(value.carryOverMaxDays ?? 0) : null,
+      // Maximum facultatif : vide = tout le reliquat est reporté.
+      carryOverMaxDays:
+        value.carryOver && value.carryOverMaxDays !== null && String(value.carryOverMaxDays) !== ''
+          ? Number(value.carryOverMaxDays)
+          : null,
+      carryOverEnabled: value.carryOver,
+      prorateOpeningPeriod: value.prorateOpeningPeriod,
     };
   }
 
@@ -365,6 +390,7 @@ export class LeaveTypeSettingsComponent {
       maxDaysPerYear: null,
       carryOver: false,
       carryOverMaxDays: null,
+      prorateOpeningPeriod: false,
       hasDeadline: false,
       deadlineDay: 31,
       deadlineMonth: 12,

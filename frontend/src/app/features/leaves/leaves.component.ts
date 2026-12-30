@@ -1058,10 +1058,15 @@ export class LeavesComponent implements OnInit {
     return `${formatDays(type.accrualDays)} / ${type.accrualMethod === 'MONTHLY' ? 'mois' : 'an'}`;
   }
 
-  /** Détail d'un droit calculé : « 18 j acquis + 5 j reportés − 1 j ajustés » (vide s'il n'y a que l'acquis). */
+  /**
+   * Détail d'un droit calculé : « 5 j solde initial + 9 j acquis + 5 j reportés − 1 j ajustés »
+   * (vide s'il n'y a que l'acquis).
+   */
   balanceDetail(balance: LeaveBalance): string {
     if (!this.ruleLabel(balance.leaveType)) return '';
-    const parts = [`${formatDays(balance.accruedDays)} acquis`];
+    const parts = balance.openingDays
+      ? [`${formatDays(balance.openingDays)} solde initial`, `+ ${formatDays(balance.accruedDays)} acquis`]
+      : [`${formatDays(balance.accruedDays)} acquis`];
     if (balance.carriedOverDays) parts.push(`+ ${formatDays(balance.carriedOverDays)} reportés`);
     if (balance.adjustmentDays) {
       const sign = balance.adjustmentDays > 0 ? '+' : '−';
