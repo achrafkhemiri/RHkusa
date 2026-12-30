@@ -19,10 +19,10 @@ export const FALLBACK_RULE: ResignationRule = {
 
 /** Valeurs par défaut, selon le libellé du type de contrat (sans accents ni casse). */
 const DEFAULT_RULES: { match: RegExp; rule: ResignationRule }[] = [
-  // SIVP, stage : procédure finalisable dès le lendemain de la démission.
+  // SIVP, stage : aucun préavis, départ possible le jour même de la démission.
   {
     match: /\bsivp\b|\bstage\b|\bstagiaire\b/,
-    rule: { noticeDays: 1, handoverDays: 0 },
+    rule: { noticeDays: 0, handoverDays: 0 },
   },
   { match: /\bcdi\b/, rule: { noticeDays: 30, handoverDays: 15 } },
   { match: /\bcdd\b|karama/, rule: { noticeDays: 15, handoverDays: 7 } },

@@ -36,6 +36,7 @@ describe('ResignationsService', () => {
   const prisma = {
     employee: { findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn() },
     user: { update: jest.fn() },
+    employeeHistory: { create: jest.fn() },
     resignationRequest: {
       findFirst: jest.fn(),
       findMany: jest.fn(),
@@ -82,7 +83,7 @@ describe('ResignationsService', () => {
     service = moduleRef.get(ResignationsService);
   });
 
-  it('SIVP : la démission déposée prévoit le dernier jour dès le lendemain', async () => {
+  it('SIVP : sans préavis, le dernier jour peut être le jour même', async () => {
     prisma.employee.findUnique.mockResolvedValue(employee('SIVP'));
     prisma.resignationRequest.create.mockResolvedValue({
       id: 'res-1',
@@ -101,10 +102,10 @@ describe('ResignationsService', () => {
         data: expect.objectContaining({
           initiatedBy: 'EMPLOYEE',
           contractTypeLabel: 'SIVP',
-          noticeDays: 1,
+          noticeDays: 0,
           handoverDays: 0,
           noticeStartDate: day('2027-01-10'),
-          lastWorkingDay: day('2027-01-11'),
+          lastWorkingDay: day('2027-01-10'),
           handoverStartDate: null,
         }) as object,
       }),
@@ -304,5 +305,89 @@ describe('ResignationsService', () => {
     await expect(service.close('res-1', hr, {})).rejects.toThrow(
       'propre procédure',
     );
+  });
+
+  describe('réintégration', () => {
+    const inactive = {
+      id: 'emp-1',
+      status: 'INACTIVE',
+      firstName: 'Ala',
+      lastName: 'Test',
+      employeeNumber: 'EMP-0003',
+      userId: 'user-1',
+    };
+    const closed = {
+      id: 'res-9',
+      noticeStartDate: day('2026-12-30'),
+      lastWorkingDay: day('2026-12-30'),
+      closedAt: new Date('2026-12-30T10:00:00.000Z'),
+    };
+    const manager = actor('hr-1', ['employee.manage']);
+
+    it('réactive fiche et compte, trace la date de retour sur la démission et dans l’historique', async () => {
+      prisma.employee.findUnique.mockResolvedValue(inactive);
+      prisma.resignationRequest.findFirst.mockResolvedValue(closed);
+      Object.assign(prisma.resignationRequest, { update: jest.fn() });
+
+      await service.reinstate('emp-1', manager, {
+        returnDate: '2027-01-15',
+        reason: 'Réembauche',
+      });
+
+      expect(prisma.employee.update).toHaveBeenCalledWith({
+        where: { id: 'emp-1' },
+        data: { status: 'ACTIVE' },
+      });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { status: 'ACTIVE' },
+      });
+      expect(
+        (prisma.resignationRequest as unknown as { update: jest.Mock }).update,
+      ).toHaveBeenCalledWith({
+        where: { id: 'res-9' },
+        data: {
+          returnDate: day('2027-01-15'),
+          returnedById: 'hr-1',
+          returnNote: 'Réembauche',
+        },
+      });
+      expect(prisma.employeeHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: 'REINSTATED',
+          description: expect.stringContaining(
+            'Retour dans l’entreprise le 15/01/2027 — après la démission du 30/12/2026',
+          ) as string,
+        }) as object,
+      });
+    });
+
+    it('refuse une date de retour avant le dernier jour travaillé', async () => {
+      prisma.employee.findUnique.mockResolvedValue(inactive);
+      prisma.resignationRequest.findFirst.mockResolvedValue({
+        ...closed,
+        lastWorkingDay: day('2027-01-31'),
+      });
+      await expect(
+        service.reinstate('emp-1', manager, { returnDate: '2027-01-15' }),
+      ).rejects.toThrow('ne peut pas précéder le dernier jour');
+    });
+
+    it('la clôture d’une démission est tracée dans l’historique', async () => {
+      prisma.resignationRequest.findUnique.mockResolvedValue(notice);
+      prisma.resignationRequest.findUniqueOrThrow.mockResolvedValue({
+        ...notice,
+        status: 'CLOSED',
+      });
+      await service.close('res-1', hr, {});
+      expect(prisma.employeeHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: 'STATUS_CHANGED',
+          description: expect.stringContaining(
+            'Départ : démission du 01/01/2027, dernier jour le 31/01/2027',
+          ) as string,
+        }) as object,
+      });
+    });
   });
 });

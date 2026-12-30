@@ -73,6 +73,8 @@ enum EmployeeHistoryType {
   CONTRACT_DELETED
   DOCUMENT_UPLOADED
   DOCUMENT_DELETED
+  RESIGNATION
+  REINSTATED
 }
 
 enum NotificationType {
@@ -973,6 +975,10 @@ model ResignationRequest {
   closedAt            DateTime?
   closedById          String?
   closingNote         String?
+  // Retour de l'employé après la clôture (réintégration : fiche et compte réactivés)
+  returnDate          DateTime?
+  returnedById        String?
+  returnNote          String?
   employee            Employee             @relation(fields: [employeeId], references: [id])
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt

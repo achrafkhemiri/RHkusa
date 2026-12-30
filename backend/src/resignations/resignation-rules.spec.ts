@@ -9,7 +9,7 @@ const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 describe('resignation-rules', () => {
   it('applique les valeurs par défaut selon le type de contrat', () => {
     expect(ruleFor({ label: 'SIVP' })).toEqual({
-      noticeDays: 1,
+      noticeDays: 0,
       handoverDays: 0,
       configured: false,
     });
@@ -44,14 +44,14 @@ describe('resignation-rules', () => {
     ).toBe(5);
   });
 
-  it('SIVP : clôture possible dès le lendemain, sans passation', () => {
+  it('SIVP : départ le jour même, sans préavis ni passation', () => {
     expect(
       resignationSchedule(day('2027-01-10'), {
-        noticeDays: 1,
+        noticeDays: 0,
         handoverDays: 0,
       }),
     ).toEqual({
-      lastWorkingDay: day('2027-01-11'),
+      lastWorkingDay: day('2027-01-10'),
       handoverStartDate: null,
       handoverEndDate: null,
     });

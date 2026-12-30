@@ -8,6 +8,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import {
   ApprovalStepStatus,
+  EmployeeHistoryType,
   EmployeeStatus,
   NotificationType,
   Prisma,
@@ -38,6 +39,7 @@ import {
   ResignationDecision,
   ResignationNoteDto,
   ResignationRuleDto,
+  ReinstateEmployeeDto,
   ReviewResignationDto,
   StartResignationDto,
   UpdateResignationDto,
@@ -137,7 +139,7 @@ export class ResignationsService {
     const schedule = resignationSchedule(noticeStartDate, rule, desired);
     if (desired && desired < schedule.lastWorkingDay) {
       throw new BadRequestException(
-        `Avec votre contrat, le dernier jour est au plus tôt le ${dayLabel(schedule.lastWorkingDay)} (préavis de ${rule.noticeDays} jour(s)).`,
+        `Avec votre contrat, le dernier jour est au plus tôt le ${dayLabel(schedule.lastWorkingDay)} (préavis de ${rule.noticeDays} jour${rule.noticeDays > 1 ? 's' : ''}).`,
       );
     }
     const approvalSteps = await this.workflows.startFlow(
@@ -174,6 +176,12 @@ export class ResignationsService {
           entityId: request.id,
         },
         request.employee,
+      );
+      await this.history(
+        tx,
+        employee.id,
+        userId,
+        `Démission déposée le ${dayLabel(noticeStartDate)} (${employee.contractType?.label ?? 'contrat non précisé'}) — dernier jour prévu le ${dayLabel(schedule.lastWorkingDay)}`,
       );
       return request;
     });
@@ -275,7 +283,7 @@ export class ResignationsService {
     const schedule = resignationSchedule(noticeStartDate, rule, desired);
     if (desired && desired < schedule.lastWorkingDay) {
       throw new BadRequestException(
-        `Le dernier jour est au plus tôt le ${dayLabel(schedule.lastWorkingDay)} (préavis de ${rule.noticeDays} jour(s)).`,
+        `Le dernier jour est au plus tôt le ${dayLabel(schedule.lastWorkingDay)} (préavis de ${rule.noticeDays} jour${rule.noticeDays > 1 ? 's' : ''}).`,
       );
     }
     return this.prisma.$transaction(async (tx) => {
@@ -305,6 +313,12 @@ export class ResignationsService {
         message: `Les RH ont ouvert votre procédure de démission : dernier jour le ${dayLabel(schedule.lastWorkingDay)}.`,
         entityId: request.id,
       });
+      await this.history(
+        tx,
+        employee.id,
+        actor.id,
+        `Procédure de démission lancée par les RH : démission du ${dayLabel(noticeStartDate)} (${employee.contractType?.label ?? 'contrat non précisé'}), dernier jour le ${dayLabel(schedule.lastWorkingDay)}`,
+      );
       return request;
     });
   }
@@ -431,6 +445,14 @@ export class ResignationsService {
           : `Votre démission a été refusée${note ? ` (${note})` : ''}.`,
         entityId: id,
       });
+      await this.history(
+        tx,
+        request.employeeId,
+        actor.id,
+        approve
+          ? `Démission acceptée : préavis du ${dayLabel(request.noticeStartDate)} au ${dayLabel(schedule.lastWorkingDay)}`
+          : `Démission refusée${note ? ` (${note})` : ''}`,
+      );
       return tx.resignationRequest.findUniqueOrThrow({
         where: { id },
         include: requestInclude,
@@ -553,6 +575,12 @@ export class ResignationsService {
           message: `Votre dernier jour est fixé au ${dayLabel(lastWorkingDay)}.`,
           entityId: id,
         });
+        await this.history(
+          tx,
+          request.employeeId,
+          actor.id,
+          `Démission : dernier jour fixé au ${dayLabel(lastWorkingDay)} (au lieu du ${dayLabel(request.lastWorkingDay)})`,
+        );
       }
       return tx.resignationRequest.findUniqueOrThrow({
         where: { id },
@@ -590,6 +618,13 @@ export class ResignationsService {
           data: { status: UserStatus.INACTIVE },
         });
       }
+      await this.history(
+        tx,
+        request.employeeId,
+        actor.id,
+        `Départ : démission du ${dayLabel(request.noticeStartDate)}, dernier jour le ${dayLabel(request.lastWorkingDay)} — procédure clôturée, fiche et compte désactivés${dto.note?.trim() ? ` (${dto.note.trim()})` : ''}`,
+        EmployeeHistoryType.STATUS_CHANGED,
+      );
       return tx.resignationRequest.findUniqueOrThrow({
         where: { id },
         include: requestInclude,
@@ -645,12 +680,145 @@ export class ResignationsService {
           entityId: id,
         });
       }
+      await this.history(
+        tx,
+        request.employeeId,
+        actor.id,
+        isOwner
+          ? 'Démission retirée par l’employé'
+          : `Procédure de démission annulée par les RH${dto.note?.trim() ? ` (${dto.note.trim()})` : ''}`,
+      );
       return tx.resignationRequest.findUniqueOrThrow({
         where: { id },
         include: requestInclude,
       });
     });
     return (await this.present([saved], actor))[0];
+  }
+
+  // ─── Réintégration ──────────────────────────────────────────────────────────
+
+  /** Avant la réactivation d'une fiche : la dernière démission clôturée, sans retour enregistré. */
+  async reinstatement(employeeId: string, actor: AuthenticatedUser) {
+    const employee = await this.inactiveEmployee(employeeId, actor);
+    const resignation = await this.lastClosedResignation(employee.id);
+    return {
+      employee: {
+        id: employee.id,
+        firstName: employee.firstName,
+        lastName: employee.lastName,
+        employeeNumber: employee.employeeNumber,
+      },
+      resignation: resignation
+        ? {
+            id: resignation.id,
+            contractTypeLabel: resignation.contractTypeLabel,
+            reason: resignation.reason,
+            noticeStartDate: resignation.noticeStartDate,
+            lastWorkingDay: resignation.lastWorkingDay,
+            closedAt: resignation.closedAt,
+          }
+        : null,
+    };
+  }
+
+  /**
+   * Réactive la fiche et le compte d'un employé parti (après une démission ou une désactivation) :
+   * date de retour et motif sont tracés sur la démission et dans l'historique de l'employé.
+   */
+  async reinstate(
+    employeeId: string,
+    actor: AuthenticatedUser,
+    dto: ReinstateEmployeeDto,
+  ) {
+    const employee = await this.inactiveEmployee(employeeId, actor);
+    const resignation = await this.lastClosedResignation(employee.id);
+    const returnDate = dto.returnDate ? parseDay(dto.returnDate) : today();
+    if (resignation && returnDate < resignation.lastWorkingDay) {
+      throw new BadRequestException(
+        `La date de retour ne peut pas précéder le dernier jour travaillé (${dayLabel(resignation.lastWorkingDay)}).`,
+      );
+    }
+    const note = dto.reason?.trim() || null;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.employee.update({
+        where: { id: employee.id },
+        data: { status: EmployeeStatus.ACTIVE },
+      });
+      if (employee.userId) {
+        await tx.user.update({
+          where: { id: employee.userId },
+          data: { status: UserStatus.ACTIVE },
+        });
+      }
+      if (resignation) {
+        await tx.resignationRequest.update({
+          where: { id: resignation.id },
+          data: { returnDate, returnedById: actor.id, returnNote: note },
+        });
+      }
+      await this.history(
+        tx,
+        employee.id,
+        actor.id,
+        resignation
+          ? `Retour dans l’entreprise le ${dayLabel(returnDate)} — après la démission du ${dayLabel(resignation.noticeStartDate)} (dernier jour le ${dayLabel(resignation.lastWorkingDay)})${note ? ` : ${note}` : ''}`
+          : `Réactivation de la fiche : retour le ${dayLabel(returnDate)}${note ? ` : ${note}` : ''}`,
+        EmployeeHistoryType.REINSTATED,
+      );
+    });
+    return { id: employee.id, status: EmployeeStatus.ACTIVE, returnDate };
+  }
+
+  private async inactiveEmployee(employeeId: string, actor: AuthenticatedUser) {
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: {
+        id: true,
+        status: true,
+        firstName: true,
+        lastName: true,
+        employeeNumber: true,
+        ...placementSelect,
+      },
+    });
+    if (!employee) throw new NotFoundException('Employé introuvable.');
+    if (
+      !actor.permissions.includes('employee.manage') ||
+      !employeeInScope(scopeFor(actor, 'employee.manage'), employee)
+    ) {
+      throw new ForbiddenException(
+        'Cet employé n’est pas dans votre périmètre de gestion.',
+      );
+    }
+    if (employee.status === EmployeeStatus.ACTIVE) {
+      throw new ConflictException('Cette fiche est déjà active.');
+    }
+    return employee;
+  }
+
+  private lastClosedResignation(employeeId: string) {
+    return this.prisma.resignationRequest.findFirst({
+      where: {
+        employeeId,
+        status: ResignationStatus.CLOSED,
+        OR: [{ returnDate: null }, { returnDate: { isSet: false } }],
+      },
+      orderBy: { closedAt: 'desc' },
+    });
+  }
+
+  /** Trace dans l'historique professionnel de l'employé (onglet Historique du dossier). */
+  private history(
+    tx: Prisma.TransactionClient,
+    employeeId: string,
+    actorId: string,
+    description: string,
+    type: EmployeeHistoryType = EmployeeHistoryType.RESIGNATION,
+  ) {
+    return tx.employeeHistory.create({
+      data: { employeeId, actorId, type, description },
+    });
   }
 
   // ─── Configuration › Démissions ─────────────────────────────────────────────

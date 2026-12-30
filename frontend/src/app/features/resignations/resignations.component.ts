@@ -48,6 +48,63 @@ function planned(start: string, rule: { noticeDays: number; handoverDays: number
   return { earliest, last, handoverStart };
 }
 
+/** Explication de la procédure pour un type de contrat : déroulé et dates prévues. */
+export interface ProcedureExplanation {
+  title: string;
+  steps: string[];
+  note: string;
+}
+
+const frDay = (iso: string) => new Date(`${iso}T00:00:00.000Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC' });
+const days = (count: number) => `${count} jour${count > 1 ? 's' : ''}`;
+/** « d’un mois (30 jours) », « de 15 jours » */
+const ofNotice = (count: number) => (count === 30 ? 'd’un mois (30 jours)' : `de ${days(count)}`);
+
+export function explainProcedure(
+  contractType: string | null,
+  rule: { noticeDays: number; handoverDays: number; configured?: boolean },
+  start: string,
+  desired: string | undefined,
+  mode: 'employee' | 'hr',
+): ProcedureExplanation {
+  const plan = planned(start, rule, desired);
+  const contract = contractType ? `Contrat ${contractType}` : 'Type de contrat non renseigné';
+  const note = rule.configured
+    ? 'Durées fixées par l’entreprise pour ce type de contrat (Configuration › Démissions).'
+    : 'Durées par défaut pour ce type de contrat, réglables dans Configuration › Démissions.';
+  const validation =
+    mode === 'employee'
+      ? 'Votre démission est transmise à votre responsable pour validation.'
+      : 'La procédure démarre aussitôt, sans circuit de validation.';
+  if (rule.noticeDays === 0 && rule.handoverDays === 0) {
+    return {
+      title: `${contract} — sans préavis`,
+      steps: [
+        mode === 'employee'
+          ? 'Aucun préavis ni passation : vous pouvez quitter l’entreprise le jour même de votre démission.'
+          : 'Aucun préavis ni passation : l’employé peut quitter l’entreprise le jour même de sa démission.',
+        mode === 'employee'
+          ? 'Votre responsable approuve la demande et règle le solde (reste de salaire, congés…) : la procédure est alors terminée.'
+          : 'Réglez le solde (reste de salaire, congés…) puis clôturez la procédure.',
+      ],
+      note,
+    };
+  }
+  const steps = [
+    validation,
+    `Préavis ${ofNotice(rule.noticeDays)} à compter de la démission : du ${frDay(start)} au ${frDay(plan.last)}.`,
+  ];
+  if (rule.handoverDays > 0 && plan.handoverStart) {
+    steps.push(
+      `Passation des responsabilités pendant les ${days(rule.handoverDays)} de fin de préavis : du ${frDay(plan.handoverStart)} au ${frDay(plan.last)} (transmission des dossiers, formation du remplaçant).`,
+    );
+  } else {
+    steps.push('Pas de passation des responsabilités prévue pour ce contrat.');
+  }
+  steps.push(`Clôture définitive après le dernier jour, le ${frDay(plan.last)}.`);
+  return { title: `${contract} — préavis ${ofNotice(rule.noticeDays)}`, steps, note };
+}
+
 /**
  * « Démissions » : l'employé dépose sa démission (circuit Configuration › Workflows ›
  * Démissions) ou les RH lancent directement la procédure. Préavis et passation selon le
@@ -125,6 +182,11 @@ function planned(start: string, rule: { noticeDays: number; handoverDays: number
     @media (max-width: 640px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
     .info { align-items: flex-start; background: var(--surface-2); border: 1px solid var(--accent-line); border-radius: 0.65rem; color: var(--accent-text); display: flex; gap: 0.6rem; padding: 0.7rem 0.85rem; }
     .info p { color: var(--text-2); font-size: 0.84rem; line-height: 1.5; margin: 0; }
+    .procedure { background: var(--surface-2); border: 1px solid var(--accent-line); border-radius: 0.75rem; display: grid; gap: 0.55rem; padding: 0.85rem 1rem; }
+    .procedure h3 { align-items: center; color: var(--accent-text); display: flex; font-size: 0.92rem; gap: 0.5rem; margin: 0; }
+    .procedure h3 svg { fill: none; height: 1.15rem; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; width: 1.15rem; }
+    .procedure ol { color: var(--text-2); display: grid; font-size: 0.84rem; gap: 0.35rem; line-height: 1.45; margin: 0; padding-left: 1.2rem; }
+    .procedure small { color: var(--text-4); font-size: 0.75rem; }
     .info.is-warning { background: var(--warning-soft); border-color: var(--warning-line); color: var(--warning-text); }
     .request-footer { border-top: 1px solid var(--accent-line); display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: flex-end; padding-top: 1rem; }
     .request-footer .spacer { flex: 1; }
@@ -242,6 +304,7 @@ function planned(start: string, rule: { noticeDays: number; handoverDays: number
                     </td>
                     <td>{{ day(item.lastWorkingDay) }}
                       @if (item.readyToClose) { <span class="tag is-ready">À clôturer</span> }
+                      @if (item.returnDate) { <span class="tag is-ready">Revenu le {{ day(item.returnDate) }}</span> }
                     </td>
                     <td>
                       @if (item.handoverTasks.length) {
@@ -281,6 +344,18 @@ function planned(start: string, rule: { noticeDays: number; handoverDays: number
       </div>
     </ng-template>
 
+    <ng-template #procedureTpl let-explanation>
+      @if (explanation) {
+        <section class="procedure" aria-label="Déroulé de la procédure">
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M9 13h6M9 17h4" /></svg>{{ explanation.title }}</h3>
+          <ol>
+            @for (step of explanation.steps; track $index) { <li>{{ step }}</li> }
+          </ol>
+          <small>{{ explanation.note }}</small>
+        </section>
+      }
+    </ng-template>
+
     <ng-template #timelineTpl let-item>
       <ol class="timeline" aria-label="Étapes de la procédure">
         @for (step of timeline(item); track step.title; let index = $index) {
@@ -307,14 +382,7 @@ function planned(start: string, rule: { noticeDays: number; handoverDays: number
         @if (dialogError()) { <div class="notice notice-error" role="alert">{{ dialogError() }}</div> }
         @if (preview(); as info) {
           <div class="request-body">
-            <div class="info">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></svg>
-              <p>
-                Contrat : <strong>{{ info.contractType || 'non précisé' }}</strong>. {{ ruleText(info) }}.<br />
-                Dernier jour au plus tôt : <strong>{{ day(info.earliestLastDay) }}</strong>
-                @if (info.handoverStartDate) { (passation à partir du {{ day(info.handoverStartDate) }}) }.
-              </p>
-            </div>
+            <ng-container [ngTemplateOutlet]="procedureTpl" [ngTemplateOutletContext]="{ $implicit: employeeProcedure() }" />
             <label class="form-field" for="resignation-last-day">
               <span class="form-label">Dernier jour souhaité <small>(facultatif)</small></span>
               <input id="resignation-last-day" name="desiredLastDay" type="date" [min]="info.earliestLastDay.slice(0, 10)"
@@ -370,16 +438,8 @@ function planned(start: string, rule: { noticeDays: number; handoverDays: number
               <input id="resignation-start-last" name="startDesired" type="date" [min]="startPlan()?.earliest ?? ''" [ngModel]="startDesired()" (ngModelChange)="startDesired.set($event)" />
             </label>
           </div>
-          @if (selectedCandidate(); as candidate) {
-            @if (startPlan(); as plan) {
-              <div class="info">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></svg>
-                <p>
-                  Contrat : <strong>{{ candidate.contractType || 'non précisé' }}</strong>. {{ ruleText(candidate) }}.<br />
-                  Dernier jour : <strong>{{ day(plan.last) }}</strong>@if (plan.handoverStart) {, passation du {{ day(plan.handoverStart) }} au {{ day(plan.last) }}}.
-                </p>
-              </div>
-            }
+          @if (hrProcedure(); as explanation) {
+            <ng-container [ngTemplateOutlet]="procedureTpl" [ngTemplateOutletContext]="{ $implicit: explanation }" />
           }
           <label class="form-field" for="resignation-start-reason">
             <span class="form-label">Motif <em>*</em></span>
@@ -420,21 +480,24 @@ function planned(start: string, rule: { noticeDays: number; handoverDays: number
               @if (editable()) {
                 <div>
                   <p class="section-title">Dates</p>
-                  <div class="grid-3">
+                  <div [class]="hasHandover() ? 'grid-3' : 'grid-2'">
                     <label class="form-field" for="follow-last">
                       <span class="form-label">Dernier jour</span>
                       <input id="follow-last" name="lastWorkingDay" type="date" required [min]="item.noticeStartDate.slice(0, 10)" [ngModel]="editLast()" (ngModelChange)="editLast.set($event)" />
                     </label>
-                    <label class="form-field" for="follow-handover-start">
-                      <span class="form-label">Passation du</span>
-                      <input id="follow-handover-start" name="handoverStartDate" type="date" [ngModel]="editHandoverStart()" (ngModelChange)="editHandoverStart.set($event)" />
-                    </label>
-                    <label class="form-field" for="follow-handover-end">
-                      <span class="form-label">au</span>
-                      <input id="follow-handover-end" name="handoverEndDate" type="date" [ngModel]="editHandoverEnd()" (ngModelChange)="editHandoverEnd.set($event)" />
-                    </label>
+                    @if (hasHandover()) {
+                      <label class="form-field" for="follow-handover-start">
+                        <span class="form-label">Passation du</span>
+                        <input id="follow-handover-start" name="handoverStartDate" type="date" [ngModel]="editHandoverStart()" (ngModelChange)="editHandoverStart.set($event)" />
+                      </label>
+                      <label class="form-field" for="follow-handover-end">
+                        <span class="form-label">au</span>
+                        <input id="follow-handover-end" name="handoverEndDate" type="date" [ngModel]="editHandoverEnd()" (ngModelChange)="editHandoverEnd.set($event)" />
+                      </label>
+                    }
                   </div>
                 </div>
+                @if (hasHandover()) {
                 <label class="form-field" for="follow-successor">
                   <span class="form-label">Remplaçant <small>(reprend les responsabilités)</small></span>
                   <select id="follow-successor" name="successor" [ngModel]="editSuccessor()" (ngModelChange)="editSuccessor.set($event)">
@@ -444,6 +507,7 @@ function planned(start: string, rule: { noticeDays: number; handoverDays: number
                     }
                   </select>
                 </label>
+                }
               } @else {
                 <div class="info">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></svg>
@@ -457,7 +521,7 @@ function planned(start: string, rule: { noticeDays: number; handoverDays: number
               }
 
               <div>
-                <p class="section-title">Passation des responsabilités · {{ editTasksDone() }} / {{ editTasks().length }}</p>
+                <p class="section-title">{{ hasHandover() ? 'Passation des responsabilités' : 'Tâches de départ' }} · {{ editTasksDone() }} / {{ editTasks().length }}</p>
                 <ul class="tasks">
                   @for (task of editTasks(); track $index; let index = $index) {
                     <li [class.is-done]="task.done">
@@ -549,6 +613,18 @@ export class ResignationsComponent implements OnInit {
   readonly startDesired = signal('');
   readonly startReason = signal('');
   readonly selectedCandidate = computed(() => this.candidates().find((item) => item.id === this.startEmployeeId()) ?? null);
+  /** Déroulé expliqué à l'employé (démission déposée aujourd'hui). */
+  readonly employeeProcedure = computed(() => {
+    const info = this.preview();
+    return info ? explainProcedure(info.contractType, info, todayIso(), this.desiredLastDay() || undefined, 'employee') : null;
+  });
+  /** Déroulé expliqué aux RH pour l'employé choisi. */
+  readonly hrProcedure = computed(() => {
+    const candidate = this.selectedCandidate();
+    return candidate && this.startDate()
+      ? explainProcedure(candidate.contractType, candidate, this.startDate(), this.startDesired() || undefined, 'hr')
+      : null;
+  });
   readonly startPlan = computed(() => {
     const candidate = this.selectedCandidate();
     return candidate && this.startDate() ? planned(this.startDate(), candidate, this.startDesired() || undefined) : null;
@@ -562,6 +638,11 @@ export class ResignationsComponent implements OnInit {
   readonly editSuccessor = signal('');
   readonly editTasks = signal<HandoverTask[]>([]);
   readonly newTask = signal('');
+  /** Le contrat prévoit une passation : sinon, ses dates et le remplaçant sont masqués. */
+  readonly hasHandover = computed(() => {
+    const item = this.following();
+    return !!item && (item.handoverDays > 0 || !!item.handoverStartDate);
+  });
   readonly editable = computed(() => {
     const item = this.following();
     return !!item?.canManage && item.status === 'NOTICE';
@@ -692,7 +773,13 @@ export class ResignationsComponent implements OnInit {
         : { title: 'Passation des responsabilités', detail: `Aucune passation prévue pour ce contrat${tasks}.`, state: item.status === 'CLOSED' ? 'done' : 'upcoming' };
     const closing: TimelineStep =
       item.status === 'CLOSED'
-        ? { title: 'Clôture', detail: `Clôturée le ${this.day(item.closedAt)} : fiche et compte désactivés.`, state: 'done' }
+        ? {
+            title: 'Clôture',
+            detail: item.returnDate
+              ? `Clôturée le ${this.day(item.closedAt)} · retour dans l’entreprise le ${this.day(item.returnDate)}${item.returnNote ? ` (« ${item.returnNote} »)` : ''}.`
+              : `Clôturée le ${this.day(item.closedAt)} : fiche et compte désactivés.`,
+            state: 'done',
+          }
         : item.status === 'CANCELLED'
           ? { title: 'Clôture', detail: `Procédure annulée le ${this.day(item.closedAt)}${item.closingNote ? ` (« ${item.closingNote} »)` : ''}.`, state: 'stopped' }
           : { title: 'Clôture', detail: item.readyToClose ? 'Dernier jour atteint : la procédure peut être clôturée.' : `Prévue après le ${this.day(item.lastWorkingDay)}.`, state: item.readyToClose ? 'current' : 'upcoming' };
@@ -704,7 +791,8 @@ export class ResignationsComponent implements OnInit {
       },
       validation,
       notice,
-      handover,
+      // Contrat sans passation : l'étape n'apparaît pas.
+      ...(item.handoverDays > 0 || item.handoverStartDate ? [handover] : []),
       closing,
     ];
   }
