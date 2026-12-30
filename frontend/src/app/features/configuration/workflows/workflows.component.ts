@@ -33,6 +33,7 @@ const TABS: RequestTab[] = [
   { type: 'TRAINING', label: 'Formations', title: 'Formations', hasSubTypes: false },
   { type: 'CERTIFICATE', label: 'Attestations', title: 'Attestations', hasSubTypes: true },
   { type: 'ABSENCE', label: 'Absences', title: 'Absences de quelques heures', hasSubTypes: false },
+  { type: 'RESIGNATION', label: 'Démissions', title: 'Démissions déposées par les employés', hasSubTypes: false },
 ];
 
 /** Présentation d'une étape selon sa nature : couleur, icône et explication. */

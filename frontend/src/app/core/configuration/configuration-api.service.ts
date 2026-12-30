@@ -213,7 +213,7 @@ export interface SchedulePeople extends EventAudiences {
 
 // ─── Workflows de validation ───────────────────────────────────────────────
 
-export type WorkflowRequestType = 'LEAVE' | 'TRAINING' | 'CERTIFICATE' | 'ABSENCE';
+export type WorkflowRequestType = 'LEAVE' | 'TRAINING' | 'CERTIFICATE' | 'ABSENCE' | 'RESIGNATION';
 /**
  * Nature d'une étape : responsable du demandeur dans l'organigramme (LEADER), comptes
  * d'un rôle choisi (ROLE), administrateurs (ADMIN), ou ancien groupe RH (HR).

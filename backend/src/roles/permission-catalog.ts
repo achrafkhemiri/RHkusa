@@ -106,6 +106,21 @@ export const PERMISSION_MODULES: PermissionModule[] = [
         },
         migrateFrom: ['employee.manage'],
       },
+      {
+        key: 'resignation',
+        label: 'Démissions',
+        hint: 'Procédures de démission : préavis, passation et clôture',
+        read: {
+          code: 'resignation.read',
+          description: 'Voir les procédures de démission des employés',
+        },
+        manage: {
+          code: 'resignation.manage',
+          description:
+            'Lancer, suivre et clôturer les procédures de démission (dates, passation)',
+        },
+        migrateFrom: ['employee.manage'],
+      },
     ],
   },
   {
@@ -347,6 +362,10 @@ export const SELF_SERVICE_PERMISSIONS: PermissionEntry[] = [
   {
     code: 'certificate.request',
     description: 'Demander ses propres attestations',
+  },
+  {
+    code: 'resignation.request',
+    description: 'Déposer et suivre sa propre démission',
   },
   {
     code: 'project.read',

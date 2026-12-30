@@ -59,6 +59,7 @@ export const WORKFLOW_MANAGE_PERMISSIONS: Record<WorkflowRequestType, string> =
     TRAINING: 'training.manage',
     // Absences de quelques heures : validées comme les congés.
     ABSENCE: 'leave.manage',
+    RESIGNATION: 'resignation.manage',
   };
 
 export interface WorkflowChain {

@@ -99,6 +99,9 @@ enum NotificationType {
   // Fiches fonctionnelles : une fiche attribuée à l'employé, ou mise à jour
   JOB_SHEET_ASSIGNED
   JOB_SHEET_UPDATED
+  RESIGNATION_SUBMITTED
+  RESIGNATION_DECIDED
+  RESIGNATION_UPDATED
 }
 
 // Suivi d'une formation hors catalogue après son approbation
@@ -369,6 +372,7 @@ model Employee {
   absenceRequests     AbsenceRequest[]
   // Fiches fonctionnelles attribuées (historique compris : retirées = removedAt renseigné)
   jobSheetAssignments JobSheetAssignment[]
+  resignations        ResignationRequest[]
   leaveBalances       LeaveBalance[]
   contracts           EmploymentContract[]
   documents           EmployeeDocument[]
@@ -532,12 +536,16 @@ model Experience {
 
 // Type de contrat de l'employé (CDI, CDD, SIVP...)
 model ContractType {
-  id        String     @id @default(uuid()) @map("_id")
-  label     String     @unique
-  isActive  Boolean    @default(true)
-  employees Employee[]
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  id                      String     @id @default(uuid()) @map("_id")
+  label                   String     @unique
+  isActive                Boolean    @default(true)
+  // Démission (Configuration › Démissions) : préavis et passation, en jours calendaires ;
+  // vides = valeurs par défaut du type (SIVP : lendemain, CDI : un mois dont 15 jours de passation…)
+  resignationNoticeDays   Int?
+  resignationHandoverDays Int?
+  employees               Employee[]
+  createdAt               DateTime   @default(now())
+  updatedAt               DateTime   @updatedAt
 }
 
 // Qualification / spécialité d'un poste (ex. poste « Développeur » : Développeur Front-End, Full-Stack…).
@@ -909,6 +917,65 @@ model AbsenceRequest {
   reviewer        User?                @relation("AbsenceRequestReviewer", fields: [reviewerId], references: [id])
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
+}
+
+enum ResignationStatus {
+  // Démission déposée par l'employé, dans le circuit de validation
+  PENDING
+  // Préavis en cours (passation comprise), jusqu'au dernier jour travaillé
+  NOTICE
+  // Procédure close : fiche et compte de l'employé désactivés
+  CLOSED
+  REJECTED
+  CANCELLED
+}
+
+enum ResignationInitiator {
+  EMPLOYEE
+  HR
+}
+
+/// Tâche de passation des responsabilités (transmission des dossiers, restitution du matériel…).
+type HandoverTask {
+  id     String
+  label  String
+  done   Boolean   @default(false)
+  doneAt DateTime?
+}
+
+/// Procédure de démission : déposée par l'employé (circuit RESIGNATION) ou lancée par les RH.
+/// Préavis et passation selon le type de contrat, puis clôture définitive.
+model ResignationRequest {
+  id                  String               @id @default(uuid()) @map("_id")
+  employeeId          String
+  initiatedBy         ResignationInitiator
+  initiatedById       String
+  // Type de contrat et règles au moment du dépôt
+  contractTypeLabel   String?
+  noticeDays          Int
+  handoverDays        Int
+  reason              String
+  // Dernier jour souhaité par l'employé (au plus tôt, la fin du préavis)
+  desiredLastDay      DateTime?
+  // Dates de la procédure (minuit UTC), ajustables par les RH pendant le préavis
+  noticeStartDate     DateTime
+  lastWorkingDay      DateTime
+  handoverStartDate   DateTime?
+  handoverEndDate     DateTime?
+  successorEmployeeId String?
+  handoverTasks       HandoverTask[]
+  status              ResignationStatus    @default(PENDING)
+  approvalSteps       ApprovalStep[]
+  currentStep         Int                  @default(0)
+  reviewerId          String?
+  reviewerNote        String?
+  reviewedAt          DateTime?
+  closedAt            DateTime?
+  closedById          String?
+  closingNote         String?
+  employee            Employee             @relation(fields: [employeeId], references: [id])
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
 }
 
 model SalarySetting {
@@ -1572,6 +1639,7 @@ enum WorkflowRequestType {
   TRAINING
   CERTIFICATE
   ABSENCE
+  RESIGNATION
 }
 
 // Nature d'une étape : responsable désigné du demandeur (chef d'équipe, chef de département = MANAGER,

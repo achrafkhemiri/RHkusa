@@ -176,6 +176,7 @@ describe('toAuthenticatedUser', () => {
       'notification.read',
       'project.read',
       'project.self',
+      'resignation.request',
       'training.read',
     ]);
     expect(lead.permissions).not.toContain('leave.manage');

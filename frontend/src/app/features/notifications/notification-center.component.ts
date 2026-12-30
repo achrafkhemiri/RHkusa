@@ -55,6 +55,10 @@ export function notificationTarget(item: Pick<AppNotification, 'type' | 'entityI
     case 'ABSENCE_REQUEST_SUBMITTED':
     case 'ABSENCE_REQUEST_DECIDED':
       return { path: '/requests/absences', queryParams: focus };
+    case 'RESIGNATION_SUBMITTED':
+    case 'RESIGNATION_DECIDED':
+    case 'RESIGNATION_UPDATED':
+      return { path: '/requests/resignations', queryParams: focus };
     // Demandes de congé : soumise, décidée, annulée.
     default:
       return { path: '/requests/leaves', queryParams: focus };
