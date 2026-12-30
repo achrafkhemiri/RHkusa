@@ -106,7 +106,7 @@ const NAVIGATION: NavGroup[] = [
         path: '/requests',
         label: 'Gestion des demandes',
         icon: 'requests',
-        anyOf: ['leave.read', 'certificate.read', 'certificate.request'],
+        anyOf: ['leave.read', 'certificate.read', 'certificate.request', 'resignation.request', 'resignation.read'],
       },
       { path: '/projects', label: 'Projets', icon: 'projects', anyOf: ['project.read', 'project.self'] },
       { path: '/training', label: 'Formation', icon: 'training', anyOf: ['training.read'] },

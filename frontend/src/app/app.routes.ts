@@ -40,6 +40,15 @@ export const routes: Routes = [
           (module) => module.AbsenceRequestsComponent,
         ),
     },
+    {
+      label: 'Démissions',
+      path: 'resignations',
+      permission: 'resignation.request',
+      loadComponent: () =>
+        import('./features/resignations/resignations.component').then(
+          (module) => module.ResignationsComponent,
+        ),
+    },
   ]),
   sectionRoute('administration', [
     {
@@ -228,6 +237,15 @@ export const routes: Routes = [
       loadComponent: () =>
         import('./features/configuration/projects/project-rules.component').then(
           (module) => module.ProjectRulesComponent,
+        ),
+    },
+    {
+      label: 'Démissions',
+      path: 'resignations',
+      permission: 'config.manage',
+      loadComponent: () =>
+        import('./features/configuration/resignations/resignation-rules.component').then(
+          (module) => module.ResignationRulesComponent,
         ),
     },
     {
