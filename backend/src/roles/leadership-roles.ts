@@ -9,6 +9,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
  * sont alors ceux de son poste (ex. Développeur) + ceux de ces rôles.
  */
 export const LEADERSHIP_ROLES = [
+  { code: 'COMPANY_DIRECTOR', name: 'Directeur d’entreprise' },
   { code: 'BRANCH_DIRECTOR', name: 'Directeur de branche' },
   { code: 'DEPARTMENT_HEAD', name: 'Chef de département' },
   { code: 'TEAM_LEAD', name: 'Chef d’équipe' },
@@ -35,6 +36,7 @@ export function isLeadershipRole(code: string): boolean {
 
 /** Unités dirigées par l'employé (relations de la fiche). */
 export interface LeadershipLinks {
+  directedCompanies?: unknown[];
   directedBranches?: unknown[];
   managedDepartments?: unknown[];
   ledTeams?: unknown[];
@@ -46,6 +48,7 @@ export function leadershipCodesOf(
 ): LeadershipRoleCode[] {
   if (!employee) return [];
   const codes: LeadershipRoleCode[] = [];
+  if (employee.directedCompanies?.length) codes.push('COMPANY_DIRECTOR');
   if (employee.directedBranches?.length) codes.push('BRANCH_DIRECTOR');
   if (employee.managedDepartments?.length) codes.push('DEPARTMENT_HEAD');
   if (employee.ledTeams?.length) codes.push('TEAM_LEAD');

@@ -30,9 +30,21 @@ export interface RoleOption {
   name: string;
 }
 
+/** Postes de responsabilité : attribués en dirigeant une unité de l'organigramme. */
+export type LeadershipCode = 'COMPANY_DIRECTOR' | 'BRANCH_DIRECTOR' | 'DEPARTMENT_HEAD' | 'TEAM_LEAD';
+
+/**
+ * Permissions d'un responsable : fusionnées avec celles de son rôle d'origine (MERGE, défaut)
+ * ou remplacées par celles du poste (REPLACE). Son rôle d'origine est sauvegardé à la
+ * nomination et rétabli quand il ne dirige plus rien.
+ */
+export type LeadershipPermissionMode = 'MERGE' | 'REPLACE';
+
 export interface CompanyOption {
   id: string;
   name: string;
+  /** Directeur actuel de l'entreprise. */
+  directorEmployeeId?: string | null;
 }
 
 export interface BranchOption {
@@ -71,6 +83,8 @@ export interface EmployeeReferenceData {
   contractTypes: ReferenceValue[];
   qualifications: QualificationValue[];
   roles: RoleOption[];
+  /** Directeur d'entreprise, Directeur de branche, Chef de département, Chef d'équipe (dans cet ordre). */
+  leadershipPosts?: RoleOption[];
   companies: CompanyOption[];
   branches: BranchOption[];
   departments: DepartmentOption[];
@@ -165,6 +179,8 @@ export interface EmployeeRecord {
   qualification?: ReferenceValue | null;
   /** Spécialités du poste choisies (plusieurs possibles). */
   qualificationLinks?: { qualification: QualificationValue }[];
+  /** Mode des permissions quand il dirige une unité (vide = fusionnées). */
+  leadershipPermissionMode?: LeadershipPermissionMode | null;
   contracts?: EmploymentContract[];
   documents?: EmployeeDocument[];
   history?: EmployeeHistory[];
@@ -233,7 +249,8 @@ export interface EmployeePayload {
   degreeLevelId?: string | null;
   degreeNameId?: string | null;
   institutionId?: string | null;
-  roleId: string;
+  /** Poste (rôle) ; facultatif pour un responsable (rôle d'origine réglé plus tard). */
+  roleId?: string;
   skillDomainId?: string | null;
   skillCategoryIds?: string[];
   hiredAt: string;
@@ -246,10 +263,12 @@ export interface EmployeePayload {
   /** Obligatoire, sauf pour un directeur de branche. */
   departmentId: string | null;
   teamId?: string | null;
-  /** Responsabilités : branche, département et équipe dirigés (null = aucune). */
+  /** Responsabilités : entreprise, branche, département et équipe dirigés (null = aucune). */
+  directedCompanyId?: string | null;
   directedBranchId?: string | null;
   managedDepartmentId?: string | null;
   ledTeamId?: string | null;
+  leadershipPermissionMode?: LeadershipPermissionMode;
 }
 
 export type EmployeeUpdatePayload = Partial<EmployeePayload> & { status?: EmployeeStatus };

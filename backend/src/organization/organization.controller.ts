@@ -124,7 +124,7 @@ export class OrganizationController {
       'company',
       dto.companyId,
     );
-    return this.organizationService.createBranch(dto);
+    return this.organizationService.createBranch(dto, user.id);
   }
 
   @Post('departments')
@@ -165,7 +165,7 @@ export class OrganizationController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     await this.organizationService.assertManagesUnit(user, 'company', id);
-    return this.organizationService.updateCompany(id, dto);
+    return this.organizationService.updateCompany(id, dto, user.id);
   }
 
   @Delete('companies/:id')
@@ -186,7 +186,7 @@ export class OrganizationController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     await this.organizationService.assertManagesUnit(user, 'branch', id);
-    return this.organizationService.updateBranch(id, dto);
+    return this.organizationService.updateBranch(id, dto, user.id);
   }
 
   @Delete('branches/:id')
@@ -258,7 +258,7 @@ export class OrganizationController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     await this.organizationService.assertManagesUnit(user, 'team', id);
-    return this.organizationService.updateTeam(id, dto);
+    return this.organizationService.updateTeam(id, dto, user.id);
   }
 
   @Delete('teams/:id')
@@ -268,6 +268,6 @@ export class OrganizationController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     await this.organizationService.assertManagesUnit(user, 'team', id);
-    return this.organizationService.deleteTeam(id);
+    return this.organizationService.deleteTeam(id, user.id);
   }
 }

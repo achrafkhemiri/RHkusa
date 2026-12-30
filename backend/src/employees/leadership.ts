@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
- * Responsabilités d'un employé dans l'organigramme : directeur d'une branche, chef d'un
+ * Responsabilités d'un employé dans l'organigramme : directeur de l'entreprise, directeur d'une branche, chef d'un
  * département (manager) et chef d'une équipe. Elles sont indépendantes de son rattachement :
  * un chef peut aussi être membre d'une équipe, ou seulement chef / directeur.
  *
@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
  * Team.leadEmployeeId (ces deux derniers servent aux workflows de validation).
  */
 export interface Leadership {
+  companyId: string | null;
   branchId: string | null;
   departmentId: string | null;
   teamId: string | null;
@@ -18,6 +19,7 @@ export interface Leadership {
 
 /** Ce que la fiche demande : undefined = inchangé. */
 export interface LeadershipInput {
+  directedCompanyId?: string | null;
   directedBranchId?: string | null;
   managedDepartmentId?: string | null;
   ledTeamId?: string | null;
@@ -25,6 +27,7 @@ export interface LeadershipInput {
 
 /** Rattachement de la fiche (après fusion avec l'existant). */
 export interface Placement {
+  companyId?: string | null;
   branchId: string | null;
   departmentId: string | null;
   teamId: string | null;
@@ -33,6 +36,7 @@ export interface Placement {
 type Client = PrismaService | Prisma.TransactionClient;
 
 export const NO_LEADERSHIP: Leadership = {
+  companyId: null,
   branchId: null,
   departmentId: null,
   teamId: null,
@@ -40,6 +44,7 @@ export const NO_LEADERSHIP: Leadership = {
 
 export function leadershipRequested(input: LeadershipInput): boolean {
   return (
+    input.directedCompanyId !== undefined ||
     input.directedBranchId !== undefined ||
     input.managedDepartmentId !== undefined ||
     input.ledTeamId !== undefined
@@ -50,7 +55,11 @@ export async function currentLeadership(
   prisma: Client,
   employeeId: string,
 ): Promise<Leadership> {
-  const [branch, department, team] = await Promise.all([
+  const [company, branch, department, team] = await Promise.all([
+    prisma.company.findFirst({
+      where: { directorEmployeeId: employeeId },
+      select: { id: true },
+    }),
     prisma.branch.findFirst({
       where: { directorEmployeeId: employeeId },
       select: { id: true },
@@ -65,6 +74,7 @@ export async function currentLeadership(
     }),
   ]);
   return {
+    companyId: company?.id ?? null,
     branchId: branch?.id ?? null,
     departmentId: department?.id ?? null,
     teamId: team?.id ?? null,
@@ -83,6 +93,10 @@ export async function resolveLeadership(
   current: Leadership,
 ): Promise<Leadership> {
   const target: Leadership = {
+    companyId:
+      input.directedCompanyId !== undefined
+        ? input.directedCompanyId
+        : current.companyId,
     branchId:
       input.directedBranchId !== undefined
         ? input.directedBranchId
@@ -93,6 +107,19 @@ export async function resolveLeadership(
         : current.departmentId,
     teamId: input.ledTeamId !== undefined ? input.ledTeamId : current.teamId,
   };
+
+  if (
+    target.companyId &&
+    placement.companyId !== undefined &&
+    target.companyId !== placement.companyId
+  ) {
+    if (input.directedCompanyId !== undefined) {
+      throw new BadRequestException(
+        'Le directeur d’entreprise doit être rattaché à cette entreprise.',
+      );
+    }
+    target.companyId = null;
+  }
 
   if (target.branchId && target.branchId !== placement.branchId) {
     if (input.directedBranchId !== undefined) {
@@ -142,6 +169,20 @@ export async function applyLeadership(
   employeeId: string,
   target: Leadership,
 ): Promise<void> {
+  await transaction.company.updateMany({
+    where: {
+      directorEmployeeId: employeeId,
+      ...(target.companyId ? { id: { not: target.companyId } } : {}),
+    },
+    data: { directorEmployeeId: null },
+  });
+  if (target.companyId) {
+    await transaction.company.update({
+      where: { id: target.companyId },
+      data: { directorEmployeeId: employeeId },
+    });
+  }
+
   await transaction.branch.updateMany({
     where: {
       directorEmployeeId: employeeId,
@@ -187,6 +228,7 @@ export async function applyLeadership(
 
 export function sameLeadership(a: Leadership, b: Leadership): boolean {
   return (
+    a.companyId === b.companyId &&
     a.branchId === b.branchId &&
     a.departmentId === b.departmentId &&
     a.teamId === b.teamId

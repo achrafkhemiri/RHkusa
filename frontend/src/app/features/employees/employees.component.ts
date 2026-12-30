@@ -8,9 +8,18 @@ import {
   computed,
   effect,
   inject,
+  input,
+  output,
   signal,
   untracked,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { FocusTargetDirective, revealFocus } from '../../shared/focus-target';
+import {
+  OriginRoleAlertComponent,
+  OriginRoleHolder,
+  lacksOriginRole,
+} from '../../shared/origin-role-alert/origin-role-alert.component';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { FormErrorService } from '../../shared/form-error/form-error.service';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
@@ -53,8 +62,11 @@ import {
   EmploymentContract,
   EmploymentContractStatus,
   IdentityField,
+  LeadershipCode,
+  LeadershipPermissionMode,
   ReferenceKind,
   ReferenceValue,
+  RoleOption,
   SavedEmployee,
 } from '../../core/employees/employees-api.service';
 import {
@@ -98,7 +110,46 @@ type EmployeeFormControlName =
   | 'degreeLevelId' | 'degreeNameId' | 'institutionId' | 'roleId' | 'skillDomainId' | 'skillCategoryIds'
   | 'hiredAt' | 'experienceId' | 'contractTypeId' | 'qualificationIds'
   | 'companyId' | 'branchId' | 'departmentId' | 'teamId' | 'status'
-  | 'isBranchDirector' | 'isDepartmentManager' | 'isTeamLead' | 'teamMember';
+  | 'isCompanyDirector' | 'isBranchDirector' | 'isDepartmentManager' | 'isTeamLead' | 'teamMember' | 'post' | 'leadershipMode';
+
+/**
+ * Postes de responsabilité proposés dans la liste « Poste » (valeur « LEAD:<code> ») : chacun rend
+ * obligatoire l'unité qu'il dirige et coche la responsabilité correspondante.
+ */
+const LEADERSHIP_PREFIX = 'LEAD:';
+const LEADERSHIP_POSTS: readonly {
+  code: LeadershipCode;
+  label: string;
+  unit: 'companyId' | 'branchId' | 'departmentId' | 'teamId';
+  flag: 'isCompanyDirector' | 'isBranchDirector' | 'isDepartmentManager' | 'isTeamLead';
+  unitLabel: string;
+}[] = [
+  { code: 'COMPANY_DIRECTOR', label: 'Directeur d’entreprise', unit: 'companyId', flag: 'isCompanyDirector', unitLabel: 'l’entreprise' },
+  { code: 'BRANCH_DIRECTOR', label: 'Directeur de branche', unit: 'branchId', flag: 'isBranchDirector', unitLabel: 'la branche' },
+  { code: 'DEPARTMENT_HEAD', label: 'Chef de département', unit: 'departmentId', flag: 'isDepartmentManager', unitLabel: 'le département' },
+  { code: 'TEAM_LEAD', label: 'Chef d’équipe', unit: 'teamId', flag: 'isTeamLead', unitLabel: 'l’équipe' },
+];
+
+/** Code du poste de responsabilité choisi dans la liste « Poste », sinon null. */
+function leadershipCodeOf(post: string): LeadershipCode | null {
+  if (!post.startsWith(LEADERSHIP_PREFIX)) return null;
+  const code = post.slice(LEADERSHIP_PREFIX.length);
+  return LEADERSHIP_POSTS.some((item) => item.code === code) ? (code as LeadershipCode) : null;
+}
+
+/**
+ * Création depuis l'organigramme (popup) : affectation et poste imposés par le contexte,
+ * non modifiables.
+ */
+export interface EmployeePreset {
+  companyId: string;
+  /** Champs fournis (même null) : préremplis et verrouillés ; absents : libres. */
+  branchId?: string | null;
+  departmentId?: string | null;
+  teamId?: string | null;
+  /** Poste de responsabilité imposé ; absent : simple membre, poste au choix. */
+  leadership?: LeadershipCode | null;
+}
 
 type ProfileTab = 'overview' | 'contracts' | 'documents' | 'jobSheets' | 'history';
 
@@ -232,12 +283,18 @@ const EMPTY_EMPLOYEE_FORM = {
   branchId: '',
   departmentId: '',
   teamId: '',
+  isCompanyDirector: false,
   isBranchDirector: false,
   isDepartmentManager: false,
   isTeamLead: false,
   teamMember: true,
   status: 'ACTIVE' as EmployeeStatus,
+  post: '',
+  leadershipMode: 'MERGE' as LeadershipPermissionMode,
 };
+
+/** Champs imposés par la popup de l'organigramme. */
+const PRESET_CONTROLS = ['companyId', 'branchId', 'departmentId', 'teamId', 'post'] as const;
 
 /** Date du jour moins N années, au format AAAA-MM-JJ (bornes du champ date). */
 function isoDateYearsAgo(years: number): string {
@@ -299,14 +356,21 @@ import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component
   selector: 'app-employees',
   imports: [
     EmployeeJobSheetsComponent,
+    FocusTargetDirective,
     InterimDialogComponent,
     JobSheetPickerComponent,
+    NgTemplateOutlet,
+    OriginRoleAlertComponent,
     PaginatorComponent,
     PhotoCropperComponent,
     ReactiveFormsModule,
   ],
   styleUrls: ['./employee-form.css'],
   template: `
+    @if (preset()) {
+      <!-- Popup de l'organigramme : seul le formulaire de création est affiché. -->
+      <ng-container [ngTemplateOutlet]="employeeEditor" />
+    } @else {
     <section class="employees-page">
       <header class="page-heading">
         <div class="heading-copy">
@@ -375,498 +439,7 @@ import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component
     } @else {
       @if (canViewAll()) {
         @if (isManager()) {
-        <dialog #employeeDialog class="employee-dialog" aria-labelledby="employee-dialog-title" (click)="onEmployeeDialogBackdropClick($event)">
-        <section class="dialog-card wizard-card" id="employee-editor">
-          <header class="wizard-header">
-            <div>
-              <h2 id="employee-dialog-title">{{ editingEmployeeId() ? 'Modifier l’employé' : 'Ajouter un employé' }}</h2>
-              <p class="helper-text">
-                {{ editingEmployeeId() ? 'Modifiez les informations, étape par étape.' : 'Complétez les étapes pour créer l’employé et son compte.' }}
-              </p>
-            </div>
-            <div class="wizard-header-actions">
-              @if (editingEmployeeId()) {
-                <button class="danger" type="button" (click)="deleteEmployee()" [disabled]="saving()">Supprimer la fiche</button>
-              }
-              <button class="modal-close" type="button" (click)="closeEmployeeDialog()" aria-label="Fermer la fenêtre">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
-              </button>
-            </div>
-          </header>
-
-          <ol class="stepper" aria-label="Étapes du formulaire">
-            @for (step of formSteps; track step.title; let index = $index; let last = $last) {
-              <li class="stepper-item" [class.is-active]="currentStep() === index" [class.is-done]="index < currentStep()">
-                <button type="button" class="step-pill" (click)="goToStep(index)" [attr.aria-current]="currentStep() === index ? 'step' : null">
-                  <span class="step-number">
-                    @if (index < currentStep()) {
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" /></svg>
-                    } @else {
-                      {{ index + 1 }}
-                    }
-                  </span>
-                  <span class="step-title">{{ step.title }}</span>
-                </button>
-                @if (!last) { <span class="step-line" aria-hidden="true"></span> }
-              </li>
-            }
-          </ol>
-
-          <form class="employee-form" [formGroup]="employeeForm" (ngSubmit)="submitStep()" novalidate>
-            <div class="step-body">
-              @switch (currentStep()) {
-                @case (0) {
-                  <div class="form-grid">
-                    <div class="field field-wide photo-field">
-                      <span class="label-text">Photo</span>
-                      <div class="photo-picker">
-                        <div class="photo-preview" aria-hidden="true">
-                          @if (photoPreview()) {
-                            <img [src]="photoPreview()" alt="" />
-                          } @else {
-                            <span>{{ initials(employeeForm.controls.firstName.value || '?', employeeForm.controls.lastName.value || '') }}</span>
-                          }
-                        </div>
-                        <div class="photo-actions">
-                          <label class="button-like secondary">
-                            {{ photoPreview() ? 'Changer la photo' : 'Choisir une photo' }}
-                            <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onPhotoSelected($event)" hidden />
-                          </label>
-                          @if (photoPreview()) {
-                            <button type="button" class="secondary" (click)="adjustPhoto()">Ajuster</button>
-                            <button type="button" class="secondary" (click)="removePhoto()">Retirer</button>
-                          }
-                          @if (photoError()) {
-                            <small class="field-error">{{ photoError() }}</small>
-                          } @else {
-                            <small class="field-hint">PNG, JPEG ou WebP, 10 Mo maximum (facultative). Vous pourrez la recadrer avant de l’enregistrer.</small>
-                          }
-                        </div>
-                      </div>
-                      <app-photo-cropper (confirmed)="onPhotoCropped($event)" />
-                    </div>
-                    <div class="field">
-                      <label for="employee-last-name">Nom <span class="required">*</span></label>
-                      <input id="employee-last-name" formControlName="lastName" autocomplete="family-name" placeholder="Saisir le nom" />
-                      @if (fieldError('lastName'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-                    <div class="field">
-                      <label for="employee-first-name">Prénom <span class="required">*</span></label>
-                      <input id="employee-first-name" formControlName="firstName" autocomplete="given-name" placeholder="Saisir le prénom" />
-                      @if (fieldError('firstName'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-                    <div class="field">
-                      <label for="employee-username">Nom d’utilisateur @if (usernameRequired()) { <span class="required">*</span> }</label>
-                      <div class="input-with-action">
-                        <input id="employee-username" formControlName="username" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="nom.prenom" (input)="onUsernameTyped()" />
-                        <button class="secondary icon-button" type="button" (click)="regenerateUsername()" [disabled]="!canSuggestUsername()" title="Proposer à partir du nom et du prénom" aria-label="Proposer un nom d’utilisateur">
-                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.8-3L4 10m0-5v5h5m-5 3a8 8 0 0 0 14.8 3L20 14m0 5v-5h-5" /></svg>
-                        </button>
-                      </div>
-                      @if (fieldError('username'); as message) {
-                        <small class="field-error">{{ message }}</small>
-                      } @else {
-                        @switch (usernameState()) {
-                          @case ('checking') { <small class="field-hint">Vérification…</small> }
-                          @case ('available') { <small class="field-ok">Disponible</small> }
-                          @case ('taken') { <small class="field-error">Déjà utilisé</small> }
-                          @case ('invalid') { <small class="field-error">Minuscules, chiffres et . _ - uniquement</small> }
-                          @default { <small class="field-hint">Généré à partir du nom et du prénom</small> }
-                        }
-                      }
-                    </div>
-                    <div class="field">
-                      <label for="employee-birth-date">Date de naissance <span class="required">*</span></label>
-                      <input id="employee-birth-date" type="date" formControlName="birthDate" [max]="maxBirthDate" [min]="minBirthDate" />
-                      @if (fieldError('birthDate'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-                    <div class="field">
-                      <label for="employee-birth-place">Lieu de naissance</label>
-                      <input id="employee-birth-place" formControlName="birthPlace" maxlength="120" placeholder="Ex : Tunis" />
-                    </div>
-                    <div class="field">
-                      <label for="employee-gender">Sexe</label>
-                      <select id="employee-gender" formControlName="gender">
-                        <option value="">Non précisé</option>
-                        <option value="MALE">Masculin</option>
-                        <option value="FEMALE">Féminin</option>
-                      </select>
-                    </div>
-                    <div class="field">
-                      <label for="employee-nationality">Nationalité</label>
-                      <input id="employee-nationality" formControlName="nationality" maxlength="80" placeholder="Ex : Tunisienne" />
-                    </div>
-                    <div class="field">
-                      <label for="employee-marital-status">Situation familiale</label>
-                      <select id="employee-marital-status" formControlName="maritalStatus">
-                        <option value="">Non précisée</option>
-                        <option value="SINGLE">Célibataire</option>
-                        <option value="MARRIED">Marié(e)</option>
-                        <option value="DIVORCED">Divorcé(e)</option>
-                        <option value="WIDOWED">Veuf / veuve</option>
-                      </select>
-                    </div>
-                    <div class="field">
-                      <label for="employee-children">Nombre d’enfants</label>
-                      <input id="employee-children" type="number" min="0" max="30" formControlName="childrenCount" placeholder="0" />
-                      @if (fieldError('childrenCount'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-
-                    <p class="form-section-title field-wide">Pièces d’identité</p>
-                    <div class="field">
-                      <label for="employee-cin">CIN <span class="required">*</span></label>
-                      <input id="employee-cin" formControlName="cin" inputmode="numeric" maxlength="8" placeholder="00000000" (blur)="checkIdentityField('cin')" />
-                      @if (fieldError('cin'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-                    <div class="field">
-                      <label for="employee-cin-issued-at">CIN délivrée le</label>
-                      <input id="employee-cin-issued-at" type="date" formControlName="cinIssuedAt" [max]="today" />
-                      @if (fieldError('cinIssuedAt'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-                    <div class="field">
-                      <label for="employee-cin-issued-place">CIN délivrée à</label>
-                      <input id="employee-cin-issued-place" formControlName="cinIssuedPlace" maxlength="120" placeholder="Ex : Tunis" />
-                    </div>
-                    <div class="field">
-                      <label for="employee-passport">Numéro de passeport</label>
-                      <input id="employee-passport" formControlName="passportNumber" maxlength="20" placeholder="Ex : A1234567" />
-                      @if (fieldError('passportNumber'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-                    <div class="field">
-                      <label for="employee-passport-expires">Passeport valable jusqu’au</label>
-                      <input id="employee-passport-expires" type="date" formControlName="passportExpiresAt" />
-                    </div>
-
-                    <p class="form-section-title field-wide">Coordonnées</p>
-                    <div class="field">
-                      <label for="employee-address">Adresse <span class="required">*</span></label>
-                      <input id="employee-address" formControlName="address" autocomplete="street-address" placeholder="Saisir l’adresse" />
-                      @if (fieldError('address'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-                    <div class="field">
-                      <label for="employee-email">E-mail <span class="required">*</span></label>
-                      <input id="employee-email" type="email" formControlName="email" autocomplete="email" placeholder="exemple@domaine.com" (blur)="checkIdentityField('email')" />
-                      @if (fieldError('email'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-                    <div class="field">
-                      <label for="employee-phone">Téléphone <span class="required">*</span></label>
-                      <input id="employee-phone" type="tel" formControlName="phone" autocomplete="tel" placeholder="+216 XX XXX XXX" (blur)="checkIdentityField('phone')" />
-                      @if (fieldError('phone'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-                  </div>
-                }
-
-                @case (1) {
-                  <div class="form-grid">
-                    @for (item of educationFields; track item.control) {
-                      <div class="field">
-                        <label [for]="'employee-' + item.control">{{ item.label }}</label>
-                        <div class="input-with-action">
-                          <select [id]="'employee-' + item.control" [formControlName]="item.control">
-                            <option value="">{{ item.placeholder }}</option>
-                            @for (option of referenceList(item.kind); track option.id) {
-                              <option [value]="option.id">{{ option.label }}</option>
-                            }
-                          </select>
-                          <button class="secondary icon-button" type="button" (click)="startAddingValue(item.kind, item.control)" [attr.aria-label]="'Ajouter une valeur à la liste ' + item.label" title="Ajouter une valeur">+</button>
-                        </div>
-                      </div>
-                    }
-                    <div class="field">
-                      <label for="employee-skillDomainId">Domaine</label>
-                      <div class="input-with-action">
-                        <select id="employee-skillDomainId" formControlName="skillDomainId" (change)="onDomainChange()">
-                          <option value="">Sélectionner un domaine…</option>
-                          @for (domain of referenceData().skillDomains; track domain.id) {
-                            <option [value]="domain.id">{{ domain.label }}</option>
-                          }
-                        </select>
-                        <button class="secondary icon-button" type="button" (click)="startAddingValue('skillDomains', 'skillDomainId')" aria-label="Ajouter un domaine" title="Ajouter une valeur">+</button>
-                      </div>
-                    </div>
-                    <div class="field field-wide">
-                      <span class="label-text" id="employee-specialities-label">Spécialités</span>
-                      @if (!selectedDomainId()) {
-                        <p class="field-hint">Choisissez d’abord un domaine.</p>
-                      } @else {
-                        <div class="chip-list" role="group" aria-labelledby="employee-specialities-label">
-                          @for (category of domainCategories(); track category.id) {
-                            <label class="chip">
-                              <input type="checkbox" [checked]="selectedCategoryIds().includes(category.id)" (change)="toggleCategory(category.id, $event)" />
-                              <span>{{ category.label }}</span>
-                            </label>
-                          } @empty {
-                            <p class="field-hint">Aucune spécialité pour ce domaine.</p>
-                          }
-                          <button class="secondary chip-add" type="button" (click)="startAddingValue('skillCategories', 'skillCategoryIds')">+ Ajouter</button>
-                        </div>
-                      }
-                    </div>
-                  </div>
-                }
-
-                @case (2) {
-                  <div class="form-grid">
-                    <div class="field">
-                      <label for="employee-hired-at">Date d’embauche <span class="required">*</span></label>
-                      <input id="employee-hired-at" type="date" formControlName="hiredAt" />
-                      @if (fieldError('hiredAt'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-                    @for (item of professionalFields; track item.control) {
-                      <div class="field">
-                        <label [for]="'employee-' + item.control">{{ item.label }} @if (item.required) { <span class="required">*</span> }</label>
-                        <div class="input-with-action">
-                          <select [id]="'employee-' + item.control" [formControlName]="item.control">
-                            <option value="">{{ item.placeholder }}</option>
-                            @for (option of referenceList(item.kind); track option.id) {
-                              <option [value]="option.id">{{ option.label }}</option>
-                            }
-                          </select>
-                          <button class="secondary icon-button" type="button" (click)="startAddingValue(item.kind, item.control)" [attr.aria-label]="'Ajouter une valeur à la liste ' + item.label" title="Ajouter une valeur">+</button>
-                        </div>
-                        @if (fieldError(item.control); as message) { <small class="field-error">{{ message }}</small> }
-                      </div>
-                    }
-                    <div class="field">
-                      <label for="employee-role">Poste @if (roleRequired()) { <span class="required">*</span> }</label>
-                      <select id="employee-role" formControlName="roleId" (change)="onRoleChange()">
-                        <option value="">{{ roleRequired() ? 'Sélectionner un poste…' : 'Pas de compte de connexion' }}</option>
-                        @for (role of referenceData().roles; track role.id) {
-                          <option [value]="role.id">{{ role.name }}</option>
-                        }
-                      </select>
-                      @if (fieldError('roleId'); as message) {
-                        <small class="field-error">{{ message }}</small>
-                      } @else if (referenceData().roles.length === 0) {
-                        <small class="field-hint">Créez d’abord des postes dans « Rôles et permissions ».</small>
-                      } @else {
-                        <small class="field-hint">Les postes viennent de « Rôles et permissions » et définissent les accès de l’employé.</small>
-                      }
-                    </div>
-                    <div class="field">
-                      <label for="employee-salary">Salaire mensuel brut (TND)</label>
-                      <input id="employee-salary" type="number" min="0" step="0.001" formControlName="monthlyGrossSalary" placeholder="Ex : 1850.000" />
-                      @if (fieldError('monthlyGrossSalary'); as message) { <small class="field-error">{{ message }}</small> } @else { <small class="field-hint">Repris par la paie et les attestations.</small> }
-                    </div>
-                    <div class="field">
-                      <label for="employee-cnss">Numéro CNSS</label>
-                      <input id="employee-cnss" formControlName="cnssNumber" maxlength="20" placeholder="Ex : 12345678-01" />
-                      @if (fieldError('cnssNumber'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-                    <div class="field">
-                      <label for="employee-rib">RIB bancaire</label>
-                      <input id="employee-rib" formControlName="rib" inputmode="numeric" maxlength="20" placeholder="20 chiffres" />
-                      @if (fieldError('rib'); as message) { <small class="field-error">{{ message }}</small> }
-                    </div>
-                    <div class="field field-wide specialty-field">
-                      <span class="label-text" id="specialty-label">Spécialité du poste</span>
-                      @if (!selectedRoleId()) {
-                        <small class="field-hint">Choisissez d’abord le poste : ses spécialités s’afficheront ici.</small>
-                      } @else {
-                        <div class="specialty-box" role="group" aria-labelledby="specialty-label">
-                          <p class="specialty-group-title">Spécialités du poste « {{ selectedRoleName() }} » <span>· cochez une ou plusieurs</span></p>
-                          <div class="chip-list">
-                            @for (option of posteQualifications().own; track option.id) {
-                              <label class="chip">
-                                <input type="checkbox" [checked]="selectedQualificationIds().includes(option.id)" (change)="toggleSpecialty(option.id, $event)" />
-                                {{ option.label }}
-                              </label>
-                            }
-                            @for (suggestion of specialtySuggestions(); track suggestion) {
-                              <button type="button" class="chip chip-suggestion" (click)="addSpecialty(suggestion)" [disabled]="savingSpecialty()" [title]="'Ajouter « ' + suggestion + ' » à la liste du poste et la cocher'">
-                                <span aria-hidden="true">+</span> {{ suggestion }}
-                              </button>
-                            }
-                            @if (!posteQualifications().own.length && !specialtySuggestions().length) {
-                              <small class="field-hint">Aucune spécialité pour ce poste : ajoutez-en une ci-dessous.</small>
-                            }
-                          </div>
-
-                          <div class="input-with-action specialty-add">
-                            <input [value]="newSpecialty()" (input)="newSpecialty.set($any($event.target).value); specialtyError.set('')" (keydown.enter)="$event.preventDefault(); addSpecialty(newSpecialty())" placeholder="Nouvelle spécialité (ex : Développeur Mobile)…" aria-label="Nouvelle spécialité du poste" maxlength="120" />
-                            <button type="button" class="primary-small" (click)="addSpecialty(newSpecialty())" [disabled]="savingSpecialty()">{{ savingSpecialty() ? 'Ajout…' : 'Ajouter' }}</button>
-                          </div>
-                          @if (specialtyError()) { <small class="field-error">{{ specialtyError() }}</small> }
-                        </div>
-
-                        <div class="specialty-selected" aria-live="polite">
-                          <strong>Spécialités choisies ({{ selectedQualificationIds().length }})</strong>
-                          @if (selectedQualificationIds().length) {
-                            <div class="chip-list">
-                              @for (id of selectedQualificationIds(); track id; let first = $first) {
-                                <span class="selected-chip">
-                                  ✓ {{ specialtyLabel(id) }}@if (first && selectedQualificationIds().length > 1) { <em>principale</em> }
-                                  <button type="button" (click)="removeSpecialty(id)" [attr.aria-label]="'Retirer ' + specialtyLabel(id)">×</button>
-                                </span>
-                              }
-                            </div>
-                          } @else {
-                            <small class="field-hint">Aucune spécialité cochée. Elles seront proposées comme rôle de l’employé dans les projets.</small>
-                          }
-                        </div>
-                      }
-                    </div>
-                  </div>
-                }
-
-                @case (3) {
-                  <div class="form-grid">
-                    <div class="field">
-                      <label for="employee-company">Entreprise <span class="required">*</span></label>
-                      <select id="employee-company" formControlName="companyId" (change)="onCompanyChange()">
-                        <option value="">Sélectionner une entreprise…</option>
-                        @for (company of referenceData().companies; track company.id) {
-                          <option [value]="company.id">{{ company.name }}</option>
-                        }
-                      </select>
-                      @if (fieldError('companyId'); as message) { <small class="field-error">{{ message }}</small> } @else if (referenceData().companies.length === 0) { <small class="field-hint">Créez d’abord une entreprise dans « Organisation ».</small> }
-                    </div>
-                    <div class="field">
-                      <label for="employee-branch">Branche (optionnelle)</label>
-                      <select id="employee-branch" formControlName="branchId" (change)="onBranchChange()">
-                        <option value="">Sans branche</option>
-                        @for (branch of companyBranches(); track branch.id) {
-                          <option [value]="branch.id">{{ branch.name }}</option>
-                        }
-                      </select>
-                    </div>
-                    <div class="field">
-                      <label for="employee-department">Département (optionnel)</label>
-                      <select id="employee-department" formControlName="departmentId" (change)="onDepartmentChange()">
-                        <option value="">Aucun — rattaché à l’entreprise{{ selectedBranchId() ? ' (branche)' : '' }} seulement</option>
-                        @for (department of availableDepartments(); track department.id) {
-                          <option [value]="department.id">{{ department.name }}</option>
-                        }
-                      </select>
-                      @if (fieldError('departmentId'); as message) { <small class="field-error">{{ message }}</small> } @else if (selectedCompanyId() && availableDepartments().length === 0) { <small class="field-hint">Aucun département {{ selectedBranchId() ? 'dans cette branche' : 'sans branche' }} pour cette entreprise : l’employé peut être rattaché à l’entreprise seulement.</small> } @else if (!selectedDepartmentId()) { <small class="field-hint">Il pourra être placé plus tard, par exemple en le nommant chef d’un nouveau département.</small> }
-                    </div>
-                    <div class="field">
-                      <label for="employee-team">Équipe (optionnelle)</label>
-                      <select id="employee-team" formControlName="teamId" (change)="onTeamChange()">
-                        <option value="">Sans équipe</option>
-                        @for (team of departmentTeams(); track team.id) {
-                          <option [value]="team.id">{{ team.name }}</option>
-                        }
-                      </select>
-                      <small class="field-hint">L’employé apparaîtra automatiquement dans l’organigramme.</small>
-                    </div>
-                    <fieldset class="field field-wide leadership">
-                      <legend class="label-text">Responsabilités <span class="optional-tag">(facultatif)</span></legend>
-                      <p class="field-hint">Un employé peut être membre d’une équipe et chef ou directeur, ou seulement chef ou directeur.</p>
-
-                      <label class="leadership-option" [class.is-disabled]="!selectedBranch()">
-                        <input type="checkbox" formControlName="isBranchDirector" [attr.disabled]="selectedBranch() ? null : true" />
-                        <span>
-                          <strong>Directeur de branche</strong>
-                          @if (selectedBranch(); as branch) {
-                            <small>Dirige la branche « {{ branch.name }} »@if (otherHolder(branch.directorEmployeeId); as holder) { · remplace {{ holder }} }</small>
-                          } @else {
-                            <small>Choisissez d’abord une branche.</small>
-                          }
-                        </span>
-                      </label>
-
-                      <label class="leadership-option" [class.is-disabled]="!selectedDepartment()">
-                        <input type="checkbox" formControlName="isDepartmentManager" [attr.disabled]="selectedDepartment() ? null : true" />
-                        <span>
-                          <strong>Chef de département</strong>
-                          @if (selectedDepartment(); as department) {
-                            <small>Dirige le département « {{ department.name }} » et valide l’étape « Manager »@if (otherHolder(department.managerEmployeeId); as holder) { · remplace {{ holder }} }</small>
-                          } @else {
-                            <small>Choisissez d’abord un département.</small>
-                          }
-                        </span>
-                      </label>
-
-                      <label class="leadership-option" [class.is-disabled]="!selectedTeam()">
-                        <input type="checkbox" formControlName="isTeamLead" [attr.disabled]="selectedTeam() ? null : true" />
-                        <span>
-                          <strong>Chef d’équipe</strong>
-                          @if (selectedTeam(); as team) {
-                            <small>Dirige l’équipe « {{ team.name }} » et valide l’étape « Chef d’équipe »@if (otherHolder(team.leadEmployeeId); as holder) { · remplace {{ holder }} }</small>
-                          } @else {
-                            <small>Choisissez d’abord une équipe.</small>
-                          }
-                        </span>
-                      </label>
-                      @if (teamLead() && selectedTeam()) {
-                        <div class="membership-choice" role="radiogroup" aria-label="Place dans l’équipe">
-                          <label><input type="radio" formControlName="teamMember" [value]="true" /> Membre de l’équipe et chef</label>
-                          <label><input type="radio" formControlName="teamMember" [value]="false" /> Chef uniquement (ne fait pas partie de l’équipe)</label>
-                        </div>
-                      }
-                    </fieldset>
-                    @if (editingEmployeeId()) {
-                      <div class="field">
-                        <label for="employee-status">Statut de la fiche</label>
-                        <select id="employee-status" formControlName="status">
-                          <option value="ACTIVE">Actif</option>
-                          <option value="INACTIVE">Inactif</option>
-                        </select>
-                      </div>
-                    }
-                  </div>
-                }
-
-                @case (4) {
-                  @if (isJobSheetStep()) {
-                    <div class="job-sheet-step">
-                      <h3 class="form-section-title">Affectation des fiches <small>(facultatif)</small></h3>
-                      <p class="field-hint">
-                        Choisissez les fiches fonctionnelles de l’employé : elles lui seront attribuées dès la création.
-                        @if (wizardSuggestedCount()) {
-                          Les {{ wizardSuggestedCount() }} fiche(s) suggérée(s) d’après le poste, le département ou la fonction sont présélectionnées : vérifiez la sélection.
-                        }
-                        Vous pourrez aussi le faire plus tard depuis son dossier.
-                      </p>
-                      <app-job-sheet-picker [sheets]="wizardSheets()" [target]="wizardTarget()" [(selected)]="wizardSheetIds" />
-                    </div>
-                  }
-                }
-              }
-
-              @if (addingValue(); as adding) {
-                <div class="add-value-panel" role="group" aria-labelledby="add-value-title">
-                  <h3 id="add-value-title">Nouvelle valeur · {{ referenceKindLabel(adding.kind) }}</h3>
-                  @if (adding.kind === 'skillCategories') {
-                    <p class="field-hint">Elle sera ajoutée au domaine sélectionné.</p>
-                  }
-                  <div class="input-with-action">
-                    <input id="add-value-input" [value]="newValueLabel()" (input)="newValueLabel.set($any($event.target).value)" (keydown.enter)="$event.preventDefault(); saveNewValue()" placeholder="Ex : Nouvelle valeur…" />
-                    <button type="button" class="primary-small" (click)="saveNewValue()" [disabled]="newValueLabel().trim().length < 2 || savingValue()">Ajouter</button>
-                    <button type="button" class="secondary" (click)="cancelAddingValue()">Annuler</button>
-                  </div>
-                  @if (addValueError()) {
-                    <small class="field-error">{{ addValueError() }}</small>
-                  } @else if (duplicateValue(); as existing) {
-                    <small class="field-hint" role="status">« {{ existing.label }} » existe déjà dans cette liste : « Ajouter » la sélectionnera.</small>
-                  }
-                </div>
-              }
-            </div>
-
-            @if (formError()) {
-              <p class="notice error wizard-error" role="alert">{{ formError() }}</p>
-            }
-
-            <div class="wizard-actions">
-              <button class="wizard-button wizard-cancel" type="button" (click)="closeEmployeeDialog()">Annuler</button>
-              <button class="wizard-button wizard-previous" type="button" (click)="previousStep()" [disabled]="currentStep() === 0 || saving()">Précédent</button>
-              <button class="wizard-button wizard-next" type="submit" [disabled]="saving() || identityChecking()">
-                @if (identityChecking()) {
-                  Vérification…
-                } @else if (!isLastStep()) {
-                  Suivant
-                } @else if (saving()) {
-                  Enregistrement…
-                } @else {
-                  {{ editingEmployeeId() ? 'Enregistrer' : 'Créer l’employé' }}
-                }
-              </button>
-            </div>
-          </form>
-        </section>
-        </dialog>
+          <ng-container [ngTemplateOutlet]="employeeEditor" />
         }
 
         <section class="panel directory-card" id="employee-directory">
@@ -904,7 +477,7 @@ import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component
                 </thead>
                 <tbody>
                   @for (employee of employeesPager.items(); track employee.id) {
-                    <tr>
+                    <tr [appFocusTarget]="employee.id">
                       <td><span class="employee-code">{{ employee.employeeNumber }}</span></td>
                       <td><div class="employee-identity"><span class="employee-copy"><strong>{{ employee.firstName }} {{ employee.lastName }}</strong><small>{{ employee.email || 'E-mail non renseigné' }}</small></span></div></td>
                       <td>{{ roleName(employee) }}</td>
@@ -1243,6 +816,560 @@ import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component
       <app-interim-dialog [employee]="target" [colleagues]="employees()" (saved)="onInterimsSaved(target, $event)" (closed)="interimFor.set(null)" />
     }
     </section>
+    }
+        <ng-template #employeeEditor>
+        <dialog #employeeDialog class="employee-dialog" aria-labelledby="employee-dialog-title" (click)="onEmployeeDialogBackdropClick($event)" (close)="onEmployeeDialogClosed()">
+        <section class="dialog-card wizard-card" id="employee-editor">
+          <header class="wizard-header">
+            <div>
+              <h2 id="employee-dialog-title">{{ editingEmployeeId() ? 'Modifier l’employé' : 'Ajouter un employé' }}</h2>
+              <p class="helper-text">
+                {{ editingEmployeeId() ? 'Modifiez les informations, étape par étape.' : 'Complétez les étapes pour créer l’employé et son compte.' }}
+              </p>
+            </div>
+            <div class="wizard-header-actions">
+              @if (editingEmployeeId()) {
+                <button class="danger" type="button" (click)="deleteEmployee()" [disabled]="saving()">Supprimer la fiche</button>
+              }
+              <button class="modal-close" type="button" (click)="closeEmployeeDialog()" aria-label="Fermer la fenêtre">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+              </button>
+            </div>
+          </header>
+
+          <ol class="stepper" aria-label="Étapes du formulaire">
+            @for (step of formSteps; track step.title; let index = $index; let last = $last) {
+              <li class="stepper-item" [class.is-active]="currentStep() === index" [class.is-done]="index < currentStep()">
+                <button type="button" class="step-pill" (click)="goToStep(index)" [attr.aria-current]="currentStep() === index ? 'step' : null">
+                  <span class="step-number">
+                    @if (index < currentStep()) {
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" /></svg>
+                    } @else {
+                      {{ index + 1 }}
+                    }
+                  </span>
+                  <span class="step-title">{{ step.title }}</span>
+                </button>
+                @if (!last) { <span class="step-line" aria-hidden="true"></span> }
+              </li>
+            }
+          </ol>
+
+          <form class="employee-form" [formGroup]="employeeForm" (ngSubmit)="submitStep()" novalidate>
+            <div class="step-body">
+              @switch (currentStep()) {
+                @case (0) {
+                  <div class="form-grid">
+                    <div class="field field-wide photo-field">
+                      <span class="label-text">Photo</span>
+                      <div class="photo-picker">
+                        <div class="photo-preview" aria-hidden="true">
+                          @if (photoPreview()) {
+                            <img [src]="photoPreview()" alt="" />
+                          } @else {
+                            <span>{{ initials(employeeForm.controls.firstName.value || '?', employeeForm.controls.lastName.value || '') }}</span>
+                          }
+                        </div>
+                        <div class="photo-actions">
+                          <label class="button-like secondary">
+                            {{ photoPreview() ? 'Changer la photo' : 'Choisir une photo' }}
+                            <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onPhotoSelected($event)" hidden />
+                          </label>
+                          @if (photoPreview()) {
+                            <button type="button" class="secondary" (click)="adjustPhoto()">Ajuster</button>
+                            <button type="button" class="secondary" (click)="removePhoto()">Retirer</button>
+                          }
+                          @if (photoError()) {
+                            <small class="field-error">{{ photoError() }}</small>
+                          } @else {
+                            <small class="field-hint">PNG, JPEG ou WebP, 10 Mo maximum (facultative). Vous pourrez la recadrer avant de l’enregistrer.</small>
+                          }
+                        </div>
+                      </div>
+                      <app-photo-cropper (confirmed)="onPhotoCropped($event)" />
+                    </div>
+                    <div class="field">
+                      <label for="employee-last-name">Nom <span class="required">*</span></label>
+                      <input id="employee-last-name" formControlName="lastName" autocomplete="family-name" placeholder="Saisir le nom" />
+                      @if (fieldError('lastName'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-first-name">Prénom <span class="required">*</span></label>
+                      <input id="employee-first-name" formControlName="firstName" autocomplete="given-name" placeholder="Saisir le prénom" />
+                      @if (fieldError('firstName'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-username">Nom d’utilisateur @if (usernameRequired()) { <span class="required">*</span> }</label>
+                      <div class="input-with-action">
+                        <input id="employee-username" formControlName="username" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="nom.prenom" (input)="onUsernameTyped()" />
+                        <button class="secondary icon-button" type="button" (click)="regenerateUsername()" [disabled]="!canSuggestUsername()" title="Proposer à partir du nom et du prénom" aria-label="Proposer un nom d’utilisateur">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.8-3L4 10m0-5v5h5m-5 3a8 8 0 0 0 14.8 3L20 14m0 5v-5h-5" /></svg>
+                        </button>
+                      </div>
+                      @if (fieldError('username'); as message) {
+                        <small class="field-error">{{ message }}</small>
+                      } @else {
+                        @switch (usernameState()) {
+                          @case ('checking') { <small class="field-hint">Vérification…</small> }
+                          @case ('available') { <small class="field-ok">Disponible</small> }
+                          @case ('taken') { <small class="field-error">Déjà utilisé</small> }
+                          @case ('invalid') { <small class="field-error">Minuscules, chiffres et . _ - uniquement</small> }
+                          @default { <small class="field-hint">Généré à partir du nom et du prénom</small> }
+                        }
+                      }
+                    </div>
+                    <div class="field">
+                      <label for="employee-birth-date">Date de naissance <span class="required">*</span></label>
+                      <input id="employee-birth-date" type="date" formControlName="birthDate" [max]="maxBirthDate" [min]="minBirthDate" />
+                      @if (fieldError('birthDate'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-birth-place">Lieu de naissance</label>
+                      <input id="employee-birth-place" formControlName="birthPlace" maxlength="120" placeholder="Ex : Tunis" />
+                    </div>
+                    <div class="field">
+                      <label for="employee-gender">Sexe</label>
+                      <select id="employee-gender" formControlName="gender">
+                        <option value="">Non précisé</option>
+                        <option value="MALE">Masculin</option>
+                        <option value="FEMALE">Féminin</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="employee-nationality">Nationalité</label>
+                      <input id="employee-nationality" formControlName="nationality" maxlength="80" placeholder="Ex : Tunisienne" />
+                    </div>
+                    <div class="field">
+                      <label for="employee-marital-status">Situation familiale</label>
+                      <select id="employee-marital-status" formControlName="maritalStatus">
+                        <option value="">Non précisée</option>
+                        <option value="SINGLE">Célibataire</option>
+                        <option value="MARRIED">Marié(e)</option>
+                        <option value="DIVORCED">Divorcé(e)</option>
+                        <option value="WIDOWED">Veuf / veuve</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="employee-children">Nombre d’enfants</label>
+                      <input id="employee-children" type="number" min="0" max="30" formControlName="childrenCount" placeholder="0" />
+                      @if (fieldError('childrenCount'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+
+                    <p class="form-section-title field-wide">Pièces d’identité</p>
+                    <div class="field">
+                      <label for="employee-cin">CIN <span class="required">*</span></label>
+                      <input id="employee-cin" formControlName="cin" inputmode="numeric" maxlength="8" placeholder="00000000" (blur)="checkIdentityField('cin')" />
+                      @if (fieldError('cin'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-cin-issued-at">CIN délivrée le</label>
+                      <input id="employee-cin-issued-at" type="date" formControlName="cinIssuedAt" [max]="today" />
+                      @if (fieldError('cinIssuedAt'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-cin-issued-place">CIN délivrée à</label>
+                      <input id="employee-cin-issued-place" formControlName="cinIssuedPlace" maxlength="120" placeholder="Ex : Tunis" />
+                    </div>
+                    <div class="field">
+                      <label for="employee-passport">Numéro de passeport</label>
+                      <input id="employee-passport" formControlName="passportNumber" maxlength="20" placeholder="Ex : A1234567" />
+                      @if (fieldError('passportNumber'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-passport-expires">Passeport valable jusqu’au</label>
+                      <input id="employee-passport-expires" type="date" formControlName="passportExpiresAt" />
+                    </div>
+
+                    <p class="form-section-title field-wide">Coordonnées</p>
+                    <div class="field">
+                      <label for="employee-address">Adresse <span class="required">*</span></label>
+                      <input id="employee-address" formControlName="address" autocomplete="street-address" placeholder="Saisir l’adresse" />
+                      @if (fieldError('address'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-email">E-mail <span class="required">*</span></label>
+                      <input id="employee-email" type="email" formControlName="email" autocomplete="email" placeholder="exemple@domaine.com" (blur)="checkIdentityField('email')" />
+                      @if (fieldError('email'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-phone">Téléphone <span class="required">*</span></label>
+                      <input id="employee-phone" type="tel" formControlName="phone" autocomplete="tel" placeholder="+216 XX XXX XXX" (blur)="checkIdentityField('phone')" />
+                      @if (fieldError('phone'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                  </div>
+                }
+
+                @case (1) {
+                  <div class="form-grid">
+                    @for (item of educationFields; track item.control) {
+                      <div class="field">
+                        <label [for]="'employee-' + item.control">{{ item.label }}</label>
+                        <div class="input-with-action">
+                          <select [id]="'employee-' + item.control" [formControlName]="item.control">
+                            <option value="">{{ item.placeholder }}</option>
+                            @for (option of referenceList(item.kind); track option.id) {
+                              <option [value]="option.id">{{ option.label }}</option>
+                            }
+                          </select>
+                          <button class="secondary icon-button" type="button" (click)="startAddingValue(item.kind, item.control)" [attr.aria-label]="'Ajouter une valeur à la liste ' + item.label" title="Ajouter une valeur">+</button>
+                        </div>
+                      </div>
+                    }
+                    <div class="field">
+                      <label for="employee-skillDomainId">Domaine</label>
+                      <div class="input-with-action">
+                        <select id="employee-skillDomainId" formControlName="skillDomainId" (change)="onDomainChange()">
+                          <option value="">Sélectionner un domaine…</option>
+                          @for (domain of referenceData().skillDomains; track domain.id) {
+                            <option [value]="domain.id">{{ domain.label }}</option>
+                          }
+                        </select>
+                        <button class="secondary icon-button" type="button" (click)="startAddingValue('skillDomains', 'skillDomainId')" aria-label="Ajouter un domaine" title="Ajouter une valeur">+</button>
+                      </div>
+                    </div>
+                    <div class="field field-wide">
+                      <span class="label-text" id="employee-specialities-label">Spécialités</span>
+                      @if (!selectedDomainId()) {
+                        <p class="field-hint">Choisissez d’abord un domaine.</p>
+                      } @else {
+                        <div class="chip-list" role="group" aria-labelledby="employee-specialities-label">
+                          @for (category of domainCategories(); track category.id) {
+                            <label class="chip">
+                              <input type="checkbox" [checked]="selectedCategoryIds().includes(category.id)" (change)="toggleCategory(category.id, $event)" />
+                              <span>{{ category.label }}</span>
+                            </label>
+                          } @empty {
+                            <p class="field-hint">Aucune spécialité pour ce domaine.</p>
+                          }
+                          <button class="secondary chip-add" type="button" (click)="startAddingValue('skillCategories', 'skillCategoryIds')">+ Ajouter</button>
+                        </div>
+                      }
+                    </div>
+                  </div>
+                }
+
+                @case (2) {
+                  <div class="form-grid">
+                    <div class="field">
+                      <label for="employee-hired-at">Date d’embauche <span class="required">*</span></label>
+                      <input id="employee-hired-at" type="date" formControlName="hiredAt" />
+                      @if (fieldError('hiredAt'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    @for (item of professionalFields; track item.control) {
+                      <div class="field">
+                        <label [for]="'employee-' + item.control">{{ item.label }} @if (item.required) { <span class="required">*</span> }</label>
+                        <div class="input-with-action">
+                          <select [id]="'employee-' + item.control" [formControlName]="item.control">
+                            <option value="">{{ item.placeholder }}</option>
+                            @for (option of referenceList(item.kind); track option.id) {
+                              <option [value]="option.id">{{ option.label }}</option>
+                            }
+                          </select>
+                          <button class="secondary icon-button" type="button" (click)="startAddingValue(item.kind, item.control)" [attr.aria-label]="'Ajouter une valeur à la liste ' + item.label" title="Ajouter une valeur">+</button>
+                        </div>
+                        @if (fieldError(item.control); as message) { <small class="field-error">{{ message }}</small> }
+                      </div>
+                    }
+                    <div class="field">
+                      <label for="employee-post">Poste @if (roleRequired() || postLeadership()) { <span class="required">*</span> }</label>
+                      <select id="employee-post" formControlName="post" (change)="onPostChange()">
+                        <option value="">{{ roleRequired() ? 'Sélectionner un poste…' : 'Pas de compte de connexion' }}</option>
+                        <optgroup label="Postes">
+                          @for (role of referenceData().roles; track role.id) {
+                            <option [value]="role.id">{{ role.name }}</option>
+                          }
+                        </optgroup>
+                        <optgroup label="Responsabilités">
+                          @for (post of leadershipPostOptions(); track post.value) {
+                            <option [value]="post.value">{{ post.label }}</option>
+                          }
+                        </optgroup>
+                      </select>
+                      @if (!postLeadership() && fieldError('roleId'); as message) {
+                        <small class="field-error">{{ message }}</small>
+                      } @else if (postLeadershipInfo(); as info) {
+                        <small class="field-hint">{{ info.label }} : {{ info.unitLabel }} dirigé{{ info.code === 'DEPARTMENT_HEAD' ? '' : 'e' }} devient obligatoire à l’étape « Affectation ».</small>
+                      } @else if (referenceData().roles.length === 0) {
+                        <small class="field-hint">Créez d’abord des postes dans « Rôles et permissions ».</small>
+                      } @else {
+                        <small class="field-hint">Les postes viennent de « Rôles et permissions » et définissent les accès de l’employé.</small>
+                      }
+                    </div>
+                    @if (postLeadership()) {
+                      <div class="field">
+                        <label for="employee-role">Rôle d’origine <span class="optional-tag">(facultatif)</span></label>
+                        <select id="employee-role" formControlName="roleId" (change)="onRoleChange()">
+                          <option value="">Aucun pour le moment</option>
+                          @for (role of referenceData().roles; track role.id) {
+                            <option [value]="role.id">{{ role.name }}</option>
+                          }
+                        </select>
+                        @if (fieldError('roleId'); as message) {
+                          <small class="field-error">{{ message }}</small>
+                        } @else {
+                          <small class="field-hint">Son rôle habituel (ex. Développeur) : sauvegardé à la nomination et rétabli quand il quitte le poste. Sans rôle d’origine, il faudra lui en attribuer un avant de le remplacer.</small>
+                        }
+                      </div>
+                    }
+                    <div class="field">
+                      <label for="employee-salary">Salaire mensuel brut (TND)</label>
+                      <input id="employee-salary" type="number" min="0" step="0.001" formControlName="monthlyGrossSalary" placeholder="Ex : 1850.000" />
+                      @if (fieldError('monthlyGrossSalary'); as message) { <small class="field-error">{{ message }}</small> } @else { <small class="field-hint">Repris par la paie et les attestations.</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-cnss">Numéro CNSS</label>
+                      <input id="employee-cnss" formControlName="cnssNumber" maxlength="20" placeholder="Ex : 12345678-01" />
+                      @if (fieldError('cnssNumber'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-rib">RIB bancaire</label>
+                      <input id="employee-rib" formControlName="rib" inputmode="numeric" maxlength="20" placeholder="20 chiffres" />
+                      @if (fieldError('rib'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field field-wide specialty-field">
+                      <span class="label-text" id="specialty-label">Spécialité du poste</span>
+                      @if (!selectedRoleId()) {
+                        <small class="field-hint">Choisissez d’abord le poste : ses spécialités s’afficheront ici.</small>
+                      } @else {
+                        <div class="specialty-box" role="group" aria-labelledby="specialty-label">
+                          <p class="specialty-group-title">Spécialités du poste « {{ selectedRoleName() }} » <span>· cochez une ou plusieurs</span></p>
+                          <div class="chip-list">
+                            @for (option of posteQualifications().own; track option.id) {
+                              <label class="chip">
+                                <input type="checkbox" [checked]="selectedQualificationIds().includes(option.id)" (change)="toggleSpecialty(option.id, $event)" />
+                                {{ option.label }}
+                              </label>
+                            }
+                            @for (suggestion of specialtySuggestions(); track suggestion) {
+                              <button type="button" class="chip chip-suggestion" (click)="addSpecialty(suggestion)" [disabled]="savingSpecialty()" [title]="'Ajouter « ' + suggestion + ' » à la liste du poste et la cocher'">
+                                <span aria-hidden="true">+</span> {{ suggestion }}
+                              </button>
+                            }
+                            @if (!posteQualifications().own.length && !specialtySuggestions().length) {
+                              <small class="field-hint">Aucune spécialité pour ce poste : ajoutez-en une ci-dessous.</small>
+                            }
+                          </div>
+
+                          <div class="input-with-action specialty-add">
+                            <input [value]="newSpecialty()" (input)="newSpecialty.set($any($event.target).value); specialtyError.set('')" (keydown.enter)="$event.preventDefault(); addSpecialty(newSpecialty())" placeholder="Nouvelle spécialité (ex : Développeur Mobile)…" aria-label="Nouvelle spécialité du poste" maxlength="120" />
+                            <button type="button" class="primary-small" (click)="addSpecialty(newSpecialty())" [disabled]="savingSpecialty()">{{ savingSpecialty() ? 'Ajout…' : 'Ajouter' }}</button>
+                          </div>
+                          @if (specialtyError()) { <small class="field-error">{{ specialtyError() }}</small> }
+                        </div>
+
+                        <div class="specialty-selected" aria-live="polite">
+                          <strong>Spécialités choisies ({{ selectedQualificationIds().length }})</strong>
+                          @if (selectedQualificationIds().length) {
+                            <div class="chip-list">
+                              @for (id of selectedQualificationIds(); track id; let first = $first) {
+                                <span class="selected-chip">
+                                  ✓ {{ specialtyLabel(id) }}@if (first && selectedQualificationIds().length > 1) { <em>principale</em> }
+                                  <button type="button" (click)="removeSpecialty(id)" [attr.aria-label]="'Retirer ' + specialtyLabel(id)">×</button>
+                                </span>
+                              }
+                            </div>
+                          } @else {
+                            <small class="field-hint">Aucune spécialité cochée. Elles seront proposées comme rôle de l’employé dans les projets.</small>
+                          }
+                        </div>
+                      }
+                    </div>
+                  </div>
+                }
+
+                @case (3) {
+                  <div class="form-grid">
+                    <div class="field">
+                      <label for="employee-company">Entreprise <span class="required">*</span></label>
+                      <select id="employee-company" formControlName="companyId" (change)="onCompanyChange()">
+                        <option value="">Sélectionner une entreprise…</option>
+                        @for (company of referenceData().companies; track company.id) {
+                          <option [value]="company.id">{{ company.name }}</option>
+                        }
+                      </select>
+                      @if (fieldError('companyId'); as message) { <small class="field-error">{{ message }}</small> } @else if (referenceData().companies.length === 0) { <small class="field-hint">Créez d’abord une entreprise dans « Organisation ».</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-branch">Branche@if (postLeadership() === 'BRANCH_DIRECTOR') {&nbsp;<span class="required">*</span> } @else { (optionnelle)}</label>
+                      <select id="employee-branch" formControlName="branchId" (change)="onBranchChange()">
+                        <option value="">{{ postLeadership() === 'BRANCH_DIRECTOR' ? 'Sélectionner la branche dirigée…' : 'Sans branche' }}</option>
+                        @for (branch of companyBranches(); track branch.id) {
+                          <option [value]="branch.id">{{ branch.name }}</option>
+                        }
+                      </select>
+                      @if (fieldError('branchId'); as message) { <small class="field-error">{{ message }}</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-department">Département@if (postLeadership() === 'DEPARTMENT_HEAD') {&nbsp;<span class="required">*</span> } @else { (optionnel)}</label>
+                      <select id="employee-department" formControlName="departmentId" (change)="onDepartmentChange()">
+                        <option value="">Aucun — rattaché à l’entreprise{{ selectedBranchId() ? ' (branche)' : '' }} seulement</option>
+                        @for (department of availableDepartments(); track department.id) {
+                          <option [value]="department.id">{{ department.name }}</option>
+                        }
+                      </select>
+                      @if (fieldError('departmentId'); as message) { <small class="field-error">{{ message }}</small> } @else if (selectedCompanyId() && availableDepartments().length === 0) { <small class="field-hint">Aucun département {{ selectedBranchId() ? 'dans cette branche' : 'sans branche' }} pour cette entreprise : l’employé peut être rattaché à l’entreprise seulement.</small> } @else if (!selectedDepartmentId()) { <small class="field-hint">Il pourra être placé plus tard, par exemple en le nommant chef d’un nouveau département.</small> }
+                    </div>
+                    <div class="field">
+                      <label for="employee-team">Équipe@if (postLeadership() === 'TEAM_LEAD') {&nbsp;<span class="required">*</span> } @else { (optionnelle)}</label>
+                      <select id="employee-team" formControlName="teamId" (change)="onTeamChange()">
+                        <option value="">{{ postLeadership() === 'TEAM_LEAD' ? 'Sélectionner l’équipe dirigée…' : 'Sans équipe' }}</option>
+                        @for (team of departmentTeams(); track team.id) {
+                          <option [value]="team.id">{{ team.name }}</option>
+                        }
+                      </select>
+                      @if (fieldError('teamId'); as message) { <small class="field-error">{{ message }}</small> } @else { <small class="field-hint">L’employé apparaîtra automatiquement dans l’organigramme.</small> }
+                    </div>
+                    <fieldset class="field field-wide leadership">
+                      <legend class="label-text">Responsabilités <span class="optional-tag">(facultatif)</span></legend>
+                      <p class="field-hint">Un employé peut être membre d’une équipe et chef ou directeur, ou seulement chef ou directeur.</p>
+
+                      <label class="leadership-option" [class.is-disabled]="!selectedCompany()">
+                        <input type="checkbox" formControlName="isCompanyDirector" [attr.disabled]="selectedCompany() && postLeadership() !== 'COMPANY_DIRECTOR' ? null : true" />
+                        <span>
+                          <strong>Directeur d’entreprise</strong>
+                          @if (selectedCompany(); as company) {
+                            <small>Dirige l’entreprise « {{ company.name }} »@if (otherHolder(company.directorEmployeeId); as holder) { · remplace {{ holder }} }</small>
+                          } @else {
+                            <small>Choisissez d’abord une entreprise.</small>
+                          }
+                        </span>
+                      </label>
+
+                      <label class="leadership-option" [class.is-disabled]="!selectedBranch()">
+                        <input type="checkbox" formControlName="isBranchDirector" [attr.disabled]="selectedBranch() && postLeadership() !== 'BRANCH_DIRECTOR' ? null : true" />
+                        <span>
+                          <strong>Directeur de branche</strong>
+                          @if (selectedBranch(); as branch) {
+                            <small>Dirige la branche « {{ branch.name }} »@if (otherHolder(branch.directorEmployeeId); as holder) { · remplace {{ holder }} }</small>
+                          } @else {
+                            <small>Choisissez d’abord une branche.</small>
+                          }
+                        </span>
+                      </label>
+
+                      <label class="leadership-option" [class.is-disabled]="!selectedDepartment()">
+                        <input type="checkbox" formControlName="isDepartmentManager" [attr.disabled]="selectedDepartment() && postLeadership() !== 'DEPARTMENT_HEAD' ? null : true" />
+                        <span>
+                          <strong>Chef de département</strong>
+                          @if (selectedDepartment(); as department) {
+                            <small>Dirige le département « {{ department.name }} » et valide l’étape « Manager »@if (otherHolder(department.managerEmployeeId); as holder) { · remplace {{ holder }} }</small>
+                          } @else {
+                            <small>Choisissez d’abord un département.</small>
+                          }
+                        </span>
+                      </label>
+
+                      <label class="leadership-option" [class.is-disabled]="!selectedTeam()">
+                        <input type="checkbox" formControlName="isTeamLead" [attr.disabled]="selectedTeam() && postLeadership() !== 'TEAM_LEAD' ? null : true" />
+                        <span>
+                          <strong>Chef d’équipe</strong>
+                          @if (selectedTeam(); as team) {
+                            <small>Dirige l’équipe « {{ team.name }} » et valide l’étape « Chef d’équipe »@if (otherHolder(team.leadEmployeeId); as holder) { · remplace {{ holder }} }</small>
+                          } @else {
+                            <small>Choisissez d’abord une équipe.</small>
+                          }
+                        </span>
+                      </label>
+                      @if (teamLead() && selectedTeam()) {
+                        <div class="membership-choice" role="radiogroup" aria-label="Place dans l’équipe">
+                          <label><input type="radio" formControlName="teamMember" [value]="true" /> Membre de l’équipe et chef</label>
+                          <label><input type="radio" formControlName="teamMember" [value]="false" /> Chef uniquement (ne fait pas partie de l’équipe)</label>
+                        </div>
+                      }
+                      @if (anyLeadership()) {
+                        <div class="permission-mode" role="radiogroup" aria-labelledby="permission-mode-label">
+                          <span class="label-text" id="permission-mode-label">Permissions du responsable</span>
+                          <label class="leadership-option">
+                            <input type="radio" formControlName="leadershipMode" value="MERGE" />
+                            <span>
+                              <strong>Fusionner les permissions</strong>
+                              <small>Il garde les permissions de son rôle d’origine{{ selectedRoleName() ? ' « ' + selectedRoleName() + ' »' : '' }} et reçoit en plus celles du poste.</small>
+                            </span>
+                          </label>
+                          <label class="leadership-option">
+                            <input type="radio" formControlName="leadershipMode" value="REPLACE" />
+                            <span>
+                              <strong>Remplacer les permissions</strong>
+                              <small>Seules les permissions du poste comptent tant qu’il dirige.</small>
+                            </span>
+                          </label>
+                          <small class="field-hint">Son rôle d’origine et ses permissions sont sauvegardés à la nomination et rétablis automatiquement, tels quels, quand il quitte le poste.</small>
+                        </div>
+                      }
+                    </fieldset>
+                    @if (editingEmployeeId()) {
+                      <div class="field">
+                        <label for="employee-status">Statut de la fiche</label>
+                        <select id="employee-status" formControlName="status">
+                          <option value="ACTIVE">Actif</option>
+                          <option value="INACTIVE">Inactif</option>
+                        </select>
+                      </div>
+                    }
+                  </div>
+                }
+
+                @case (4) {
+                  @if (isJobSheetStep()) {
+                    <div class="job-sheet-step">
+                      <h3 class="form-section-title">Affectation des fiches <small>(facultatif)</small></h3>
+                      <p class="field-hint">
+                        Choisissez les fiches fonctionnelles de l’employé : elles lui seront attribuées dès la création.
+                        @if (wizardSuggestedCount()) {
+                          Les {{ wizardSuggestedCount() }} fiche(s) suggérée(s) d’après le poste, le département ou la fonction sont présélectionnées : vérifiez la sélection.
+                        }
+                        Vous pourrez aussi le faire plus tard depuis son dossier.
+                      </p>
+                      <app-job-sheet-picker [sheets]="wizardSheets()" [target]="wizardTarget()" [(selected)]="wizardSheetIds" />
+                    </div>
+                  }
+                }
+              }
+
+              @if (addingValue(); as adding) {
+                <div class="add-value-panel" role="group" aria-labelledby="add-value-title">
+                  <h3 id="add-value-title">Nouvelle valeur · {{ referenceKindLabel(adding.kind) }}</h3>
+                  @if (adding.kind === 'skillCategories') {
+                    <p class="field-hint">Elle sera ajoutée au domaine sélectionné.</p>
+                  }
+                  <div class="input-with-action">
+                    <input id="add-value-input" [value]="newValueLabel()" (input)="newValueLabel.set($any($event.target).value)" (keydown.enter)="$event.preventDefault(); saveNewValue()" placeholder="Ex : Nouvelle valeur…" />
+                    <button type="button" class="primary-small" (click)="saveNewValue()" [disabled]="newValueLabel().trim().length < 2 || savingValue()">Ajouter</button>
+                    <button type="button" class="secondary" (click)="cancelAddingValue()">Annuler</button>
+                  </div>
+                  @if (addValueError()) {
+                    <small class="field-error">{{ addValueError() }}</small>
+                  } @else if (duplicateValue(); as existing) {
+                    <small class="field-hint" role="status">« {{ existing.label }} » existe déjà dans cette liste : « Ajouter » la sélectionnera.</small>
+                  }
+                </div>
+              }
+            </div>
+
+            @if (formError()) {
+              <p class="notice error wizard-error" role="alert">{{ formError() }}</p>
+            }
+
+            <div class="wizard-actions">
+              <button class="wizard-button wizard-cancel" type="button" (click)="closeEmployeeDialog()">Annuler</button>
+              <button class="wizard-button wizard-previous" type="button" (click)="previousStep()" [disabled]="currentStep() === 0 || saving()">Précédent</button>
+              <button class="wizard-button wizard-next" type="submit" [disabled]="saving() || identityChecking()">
+                @if (identityChecking()) {
+                  Vérification…
+                } @else if (!isLastStep()) {
+                  Suivant
+                } @else if (saving()) {
+                  Enregistrement…
+                } @else {
+                  {{ editingEmployeeId() ? 'Enregistrer' : 'Créer l’employé' }}
+                }
+              </button>
+            </div>
+          </form>
+        </section>
+        </dialog>
+        <app-origin-role-alert [holder]="originAlert()" (closed)="originAlert.set(null)" />
+        </ng-template>
   `,
   styles: `
     .action-icon.has-interim { color: var(--accent-text); }
@@ -1663,7 +1790,28 @@ import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component
 export class EmployeesComponent implements OnInit {
   /** Pagination du tableau (employés). */
   readonly employeesPager = pager(() => this.filteredEmployees());
+  /**
+   * Lien « /employees?focus=<id> » (ex. alerte « rôle d'origine manquant ») : affiche la page de
+   * l'annuaire qui contient l'employé ; la ligne défile jusqu'à l'écran et est mise en surbrillance.
+   */
+  readonly revealEmployee = revealFocus((id) => {
+    if (this.preset()) return;
+    this.closeEmployeeDialog();
+    const match = (employee: EmployeeRecord) => employee.id === id;
+    if (this.employeesPager.reveal(match)) return;
+    // Masqué par la recherche ou le filtre de statut : on les retire.
+    if (untracked(() => this.employees().some(match))) {
+      untracked(() => this.clearFilters());
+      this.employeesPager.reveal(match);
+    }
+  });
   @ViewChild('employeeDialog') private employeeDialog?: ElementRef<HTMLDialogElement>;
+  /** Popup de l'organigramme : création avec affectation et poste imposés. */
+  readonly preset = input<EmployeePreset | null>(null);
+  /** Employé créé depuis la popup (avec ses identifiants de connexion). */
+  readonly created = output<SavedEmployee>();
+  /** Popup fermée (après création ou annulation). */
+  readonly closed = output<void>();
   @ViewChild('profileDialog') private profileDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild(PhotoCropperComponent) private photoCropper?: PhotoCropperComponent;
 
@@ -1800,12 +1948,20 @@ export class EmployeesComponent implements OnInit {
       departmentId: new FormControl('', { nonNullable: true }),
       teamId: new FormControl('', { nonNullable: true }),
       // Responsabilités : indépendantes du rattachement (un chef peut aussi être membre d'une équipe).
+      isCompanyDirector: new FormControl(false, { nonNullable: true }),
       isBranchDirector: new FormControl(false, { nonNullable: true }),
       isDepartmentManager: new FormControl(false, { nonNullable: true }),
       isTeamLead: new FormControl(false, { nonNullable: true }),
       /** Chef d'équipe : membre de l'équipe (true) ou chef uniquement (false). */
       teamMember: new FormControl(true, { nonNullable: true }),
       status: new FormControl<EmployeeStatus>('ACTIVE', { nonNullable: true }),
+      /**
+       * Liste « Poste » affichée : un poste (= roleId) ou une responsabilité (« LEAD:<code> »).
+       * Pour une responsabilité, roleId reste son rôle d'origine (choisi à part).
+       */
+      post: new FormControl('', { nonNullable: true }),
+      /** Responsable : permissions du rôle d'origine fusionnées ou remplacées. */
+      leadershipMode: new FormControl<LeadershipPermissionMode>('MERGE', { nonNullable: true }),
     },
     { validators: hiredAfterBirthValidator },
   );
@@ -1839,11 +1995,11 @@ export class EmployeesComponent implements OnInit {
     },
     {
       title: 'Poste',
-      controls: ['hiredAt', 'experienceId', 'contractTypeId', 'roleId', 'monthlyGrossSalary', 'cnssNumber', 'rib', 'qualificationIds'],
+      controls: ['hiredAt', 'experienceId', 'contractTypeId', 'post', 'roleId', 'monthlyGrossSalary', 'cnssNumber', 'rib', 'qualificationIds'],
     },
     {
       title: 'Affectation',
-      controls: ['companyId', 'branchId', 'departmentId', 'teamId', 'isBranchDirector', 'isDepartmentManager', 'isTeamLead', 'teamMember', 'status'],
+      controls: ['companyId', 'branchId', 'departmentId', 'teamId', 'isCompanyDirector', 'isBranchDirector', 'isDepartmentManager', 'isTeamLead', 'teamMember', 'leadershipMode', 'status'],
     },
   ];
   /** Étape facultative « Fiches » : à la création, pour qui peut attribuer des fiches. */
@@ -1941,8 +2097,36 @@ export class EmployeesComponent implements OnInit {
 
   readonly selectedTeamId = toSignal(this.employeeForm.controls.teamId.valueChanges, { initialValue: '' });
   readonly teamLead = toSignal(this.employeeForm.controls.isTeamLead.valueChanges, { initialValue: false });
+  private readonly companyDirector = toSignal(this.employeeForm.controls.isCompanyDirector.valueChanges, { initialValue: false });
+  private readonly branchDirector = toSignal(this.employeeForm.controls.isBranchDirector.valueChanges, { initialValue: false });
+  private readonly departmentManager = toSignal(this.employeeForm.controls.isDepartmentManager.valueChanges, { initialValue: false });
+  /** Il dirige au moins une unité : le mode des permissions est proposé. */
+  readonly anyLeadership = computed(
+    () => this.companyDirector() || this.branchDirector() || this.departmentManager() || this.teamLead(),
+  );
+  /** Responsable remplacé sans rôle d'origine : alerte avant l'enregistrement. */
+  readonly originAlert = signal<OriginRoleHolder | null>(null);
+  private accountRequired = true;
+
+  /** Poste choisi dans la liste ; responsabilité (Directeur / Chef) le cas échéant. */
+  private readonly selectedPost = toSignal(this.employeeForm.controls.post.valueChanges, { initialValue: '' });
+  readonly postLeadership = computed(() => leadershipCodeOf(this.selectedPost()));
+  readonly postLeadershipInfo = computed(() => {
+    const code = this.postLeadership();
+    const info = LEADERSHIP_POSTS.find((item) => item.code === code);
+    return info ? { ...info, label: this.leadershipPostName(info.code) } : null;
+  });
+  /** Responsabilités de la liste « Poste » (noms réglés dans « Rôles et permissions »). */
+  readonly leadershipPostOptions = computed(() =>
+    LEADERSHIP_POSTS.map((item) => ({ value: LEADERSHIP_PREFIX + item.code, label: this.leadershipPostName(item.code) })),
+  );
+  /** Responsabilité imposée par la liste « Poste » (sa case est cochée et verrouillée). */
+  private forcedLeadership: LeadershipCode | null = null;
 
   /** Unités sélectionnées dans l'affectation, que l'employé peut diriger. */
+  readonly selectedCompany = computed(
+    () => this.referenceData().companies.find((company) => company.id === this.selectedCompanyId()) ?? null,
+  );
   readonly selectedBranch = computed(() =>
     this.referenceData().branches.find((branch) => branch.id === this.selectedBranchId()) ?? null,
   );
@@ -1982,6 +2166,11 @@ export class EmployeesComponent implements OnInit {
 
   ngOnInit(): void {
     this.setupUsernameAutomation();
+    // Un poste choisi (hors responsabilité) est le rôle de l'employé : la liste « Poste » le suit.
+    this.employeeForm.controls.roleId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((roleId) => {
+      const post = this.employeeForm.controls.post;
+      if (!leadershipCodeOf(post.value) && post.value !== roleId) post.setValue(roleId);
+    });
     this.load();
   }
 
@@ -2029,7 +2218,13 @@ export class EmployeesComponent implements OnInit {
       error: () => this.error.set('Impossible de charger les employés et les listes du formulaire.'),
       complete: () => {
         this.loading.set(false);
-        this.openCreationFromLink();
+        const preset = this.preset();
+        if (preset) {
+          // La fenêtre de la popup est déjà rendue (elle ne dépend pas du chargement).
+          this.openPreset(preset);
+        } else {
+          this.openCreationFromLink();
+        }
       },
     });
   }
@@ -2115,8 +2310,11 @@ export class EmployeesComponent implements OnInit {
     this.selectedEmployee.set(null);
     this.usernameEdited = false;
     this.usernameState.set('idle');
+    this.unlockPreset();
     this.employeeForm.reset(EMPTY_EMPLOYEE_FORM);
+    this.forcedLeadership = null;
     this.applyAccountValidators(true);
+    this.applyPostRules();
     this.currentStep.set(0);
     this.cancelAddingValue();
     this.formError.set('');
@@ -2173,6 +2371,27 @@ export class EmployeesComponent implements OnInit {
     const ledTeam = reference.teams.find(
       (team) => team.leadEmployeeId === employee.id && team.departmentId === employee.departmentId,
     );
+    const isCompanyDirector = reference.companies.some(
+      (company) => company.directorEmployeeId === employee.id && company.id === employee.companyId,
+    );
+    const isBranchDirector = reference.branches.some(
+      (branch) => branch.directorEmployeeId === employee.id && branch.id === employee.branchId,
+    );
+    const isDepartmentManager = reference.departments.some(
+      (department) => department.managerEmployeeId === employee.id && department.id === employee.departmentId,
+    );
+    const roleId = employee.user?.roles[0]?.role.id ?? '';
+    // Liste « Poste » : sa responsabilité principale s'il dirige (branche, puis département, puis équipe).
+    const leadership: LeadershipCode | null = isCompanyDirector
+      ? 'COMPANY_DIRECTOR'
+      : isBranchDirector
+      ? 'BRANCH_DIRECTOR'
+      : isDepartmentManager
+        ? 'DEPARTMENT_HEAD'
+        : ledTeam
+          ? 'TEAM_LEAD'
+          : null;
+    this.unlockPreset();
     this.employeeForm.reset({
       lastName: employee.lastName,
       firstName: employee.firstName,
@@ -2201,13 +2420,12 @@ export class EmployeesComponent implements OnInit {
       departmentId: employee.departmentId ?? '',
       // Chef d'équipe sans en être membre : l'équipe dirigée reste sélectionnée.
       teamId: employee.teamId ?? ledTeam?.id ?? '',
-      isBranchDirector: reference.branches.some(
-        (branch) => branch.directorEmployeeId === employee.id && branch.id === employee.branchId,
-      ),
-      isDepartmentManager: reference.departments.some(
-        (department) => department.managerEmployeeId === employee.id && department.id === employee.departmentId,
-      ),
+      isCompanyDirector,
+      isBranchDirector,
+      isDepartmentManager,
       isTeamLead: Boolean(ledTeam),
+      post: leadership ? LEADERSHIP_PREFIX + leadership : roleId,
+      leadershipMode: employee.leadershipPermissionMode ?? 'MERGE',
       teamMember: !ledTeam || employee.teamId === ledTeam.id,
       gender: employee.gender ?? '',
       birthPlace: employee.birthPlace ?? '',
@@ -2223,7 +2441,9 @@ export class EmployeesComponent implements OnInit {
       monthlyGrossSalary: employee.salarySettings?.[0] ? employee.salarySettings[0].monthlyGrossSalaryMillimes / 1000 : '',
       status: employee.status,
     });
+    this.forcedLeadership = null;
     this.applyAccountValidators(hasAccount);
+    this.applyPostRules();
     this.currentStep.set(0);
     this.cancelAddingValue();
     this.formError.set('');
@@ -2245,6 +2465,12 @@ export class EmployeesComponent implements OnInit {
     }
 
     const value = this.employeeForm.getRawValue();
+    // Un responsable remplacé sans rôle d'origine perdrait toutes ses permissions.
+    const unprotected = this.replacedWithoutOriginRole(value);
+    if (unprotected) {
+      this.originAlert.set(unprotected);
+      return;
+    }
     const ledTeamId = value.isTeamLead && value.teamId ? value.teamId : null;
     const fields = {
       lastName: value.lastName.trim(),
@@ -2280,9 +2506,17 @@ export class EmployeesComponent implements OnInit {
       departmentId: value.departmentId || null,
       // Chef d'équipe uniquement : il dirige l'équipe sans en être membre.
       teamId: ledTeamId && !value.teamMember ? null : value.teamId || null,
+      directedCompanyId: value.isCompanyDirector && value.companyId ? value.companyId : null,
       directedBranchId: value.isBranchDirector && value.branchId ? value.branchId : null,
       managedDepartmentId: value.isDepartmentManager && value.departmentId ? value.departmentId : null,
       ledTeamId,
+      // Nommé responsable : ses permissions sont fusionnées ou remplacées (rôle d'origine sauvegardé).
+      ...((value.isCompanyDirector && value.companyId) ||
+      (value.isBranchDirector && value.branchId) ||
+      (value.isDepartmentManager && value.departmentId) ||
+      ledTeamId
+        ? { leadershipPermissionMode: value.leadershipMode }
+        : {}),
     };
     const username = value.username.trim().toLowerCase();
     const currentId = this.editingEmployeeId();
@@ -2303,7 +2537,8 @@ export class EmployeesComponent implements OnInit {
       const sheetIds = this.showJobSheetStep() ? this.wizardSheetIds() : [];
       const payload: EmployeeCreatePayload = {
         ...fields,
-        roleId: value.roleId,
+        // Facultatif pour un responsable : son rôle d'origine peut être réglé plus tard.
+        ...(value.roleId ? { roleId: value.roleId } : {}),
         ...(username ? { username } : {}),
         ...(sheetIds.length ? { jobSheetIds: sheetIds } : {}),
       };
@@ -2315,6 +2550,13 @@ export class EmployeesComponent implements OnInit {
     request.subscribe({
       next: (employee) => {
         this.saving.set(false);
+        if (this.preset()) {
+          // Popup de l'organigramme : la page parente affiche les identifiants et se met à jour.
+          this.savePhoto(employee, hadPhoto).pipe(catchError(() => of(null))).subscribe();
+          this.created.emit(employee);
+          this.closeEmployeeDialog();
+          return;
+        }
         // La photo suit la fiche : en cas d'échec, la fiche reste enregistrée.
         this.savePhoto(employee, hadPhoto).subscribe({
           next: () => this.load(employee.id),
@@ -2588,6 +2830,7 @@ export class EmployeesComponent implements OnInit {
 
   /** Rôle et nom d'utilisateur : obligatoires à la création et pour une fiche qui a un compte. */
   private applyAccountValidators(required: boolean): void {
+    this.accountRequired = required;
     const { roleId, username } = this.employeeForm.controls;
     roleId.setValidators(required ? [Validators.required] : []);
     username.setValidators([
@@ -2603,20 +2846,135 @@ export class EmployeesComponent implements OnInit {
 
   onCompanyChange(): void {
     this.employeeForm.patchValue({
-      branchId: '', departmentId: '', teamId: '', isBranchDirector: false, isDepartmentManager: false, isTeamLead: false,
+      branchId: '', departmentId: '', teamId: '', isCompanyDirector: false, isBranchDirector: false, isDepartmentManager: false, isTeamLead: false,
     });
+    this.applyPostRules();
   }
 
   onBranchChange(): void {
     this.employeeForm.patchValue({ departmentId: '', teamId: '', isBranchDirector: false, isDepartmentManager: false, isTeamLead: false });
+    this.applyPostRules();
   }
 
   onDepartmentChange(): void {
     this.employeeForm.patchValue({ teamId: '', isDepartmentManager: false, isTeamLead: false });
+    this.applyPostRules();
   }
 
   onTeamChange(): void {
     this.employeeForm.patchValue({ isTeamLead: false, teamMember: true });
+    this.applyPostRules();
+  }
+
+  // ─── Poste : postes et responsabilités (Directeur / Chef) ──────────────────
+
+  /** Nom d'une responsabilité, tel que réglé dans « Rôles et permissions ». */
+  private leadershipPostName(code: LeadershipCode): string {
+    const posts: RoleOption[] = this.referenceData().leadershipPosts ?? [];
+    return posts.find((post) => post.code === code)?.name ?? LEADERSHIP_POSTS.find((item) => item.code === code)!.label;
+  }
+
+  /**
+   * Choix dans la liste « Poste » : un poste devient le rôle de l'employé ; une responsabilité
+   * garde son rôle d'origine, rend obligatoire l'unité dirigée et coche la responsabilité.
+   */
+  onPostChange(): void {
+    const post = this.employeeForm.controls.post.value;
+    if (!leadershipCodeOf(post)) {
+      this.employeeForm.controls.roleId.setValue(post);
+      this.onRoleChange();
+    }
+    this.applyPostRules();
+  }
+
+  /** Règles du poste choisi : unité obligatoire et responsabilité cochée (mises à jour à chaque changement). */
+  private applyPostRules(): void {
+    const controls = this.employeeForm.controls;
+    const code = leadershipCodeOf(controls.post.value);
+    if (this.forcedLeadership && this.forcedLeadership !== code) {
+      // Il ne prend plus ce poste : la responsabilité qu'il imposait est retirée.
+      const previous = LEADERSHIP_POSTS.find((item) => item.code === this.forcedLeadership)!;
+      controls[previous.flag].setValue(false);
+    }
+    this.forcedLeadership = code;
+    // Rôle d'origine facultatif pour un responsable ; poste obligatoire sinon (compte requis).
+    controls.roleId.setValidators(this.accountRequired && !code ? [Validators.required] : []);
+    controls.roleId.updateValueAndValidity({ emitEvent: false });
+    for (const item of LEADERSHIP_POSTS) {
+      const unit = controls[item.unit];
+      // L'entreprise est toujours obligatoire.
+      if (item.unit !== 'companyId') {
+        unit.setValidators(item.code === code ? [Validators.required] : []);
+        unit.updateValueAndValidity({ emitEvent: false });
+      }
+      if (item.code === code && unit.value && !controls[item.flag].value) {
+        controls[item.flag].setValue(true);
+      }
+    }
+  }
+
+  /** Popup de l'organigramme : affectation et poste préremplis, puis verrouillés. */
+  private openPreset(preset: EmployeePreset): void {
+    this.newEmployee();
+    this.employeeForm.patchValue({
+      companyId: preset.companyId,
+      branchId: preset.branchId ?? '',
+      departmentId: preset.departmentId ?? '',
+      teamId: preset.teamId ?? '',
+      ...(preset.leadership ? { post: LEADERSHIP_PREFIX + preset.leadership } : {}),
+    });
+    this.applyPostRules();
+    // Verrouille l'affectation donnée par le contexte (et le poste de responsabilité imposé).
+    const locked: (typeof PRESET_CONTROLS)[number][] = [
+      'companyId',
+      ...(preset.branchId !== undefined ? (['branchId'] as const) : []),
+      ...(preset.departmentId !== undefined ? (['departmentId'] as const) : []),
+      ...(preset.teamId !== undefined ? (['teamId'] as const) : []),
+      ...(preset.leadership ? (['post'] as const) : []),
+    ];
+    for (const name of locked) {
+      this.employeeForm.controls[name].disable({ emitEvent: false });
+    }
+  }
+
+  /** Titulaire remplacé par cette nomination qui n'a pas de rôle d'origine (sinon null). */
+  private replacedWithoutOriginRole(value: ReturnType<typeof this.employeeForm.getRawValue>): OriginRoleHolder | null {
+    const reference = this.referenceData();
+    const targets: { holderId?: string | null; title: string }[] = [];
+    const company = reference.companies.find((item) => item.id === value.companyId);
+    if (value.isCompanyDirector && company) {
+      targets.push({ holderId: company.directorEmployeeId, title: `directeur de l’entreprise « ${company.name} »` });
+    }
+    const branch = reference.branches.find((item) => item.id === value.branchId);
+    if (value.isBranchDirector && branch) {
+      targets.push({ holderId: branch.directorEmployeeId, title: `directeur de la branche « ${branch.name} »` });
+    }
+    const department = reference.departments.find((item) => item.id === value.departmentId);
+    if (value.isDepartmentManager && department) {
+      targets.push({ holderId: department.managerEmployeeId, title: `chef du département « ${department.name} »` });
+    }
+    const team = reference.teams.find((item) => item.id === value.teamId);
+    if (value.isTeamLead && team) {
+      targets.push({ holderId: team.leadEmployeeId, title: `chef de l’équipe « ${team.name} »` });
+    }
+    for (const target of targets) {
+      if (!target.holderId || target.holderId === this.editingEmployeeId()) continue;
+      const holder = this.employees().find((employee) => employee.id === target.holderId);
+      if (holder && lacksOriginRole(holder)) {
+        return { id: holder.id, name: `${holder.firstName} ${holder.lastName}`, title: target.title };
+      }
+    }
+    return null;
+  }
+
+  private unlockPreset(): void {
+    for (const name of PRESET_CONTROLS) {
+      this.employeeForm.controls[name].enable({ emitEvent: false });
+    }
+  }
+
+  onEmployeeDialogClosed(): void {
+    if (this.preset()) this.closed.emit();
   }
 
   /** Responsabilités de l'employé dans l'organigramme (ex. Chef de l'équipe « Paie »). */
@@ -2821,6 +3179,10 @@ export class EmployeesComponent implements OnInit {
     }
     const errors = control.errors ?? {};
     if (typeof errors['taken'] === 'string') return errors['taken'];
+    const leadership = this.postLeadershipInfo();
+    if (errors['required'] && leadership?.unit === name) {
+      return `Obligatoire pour un poste de ${leadership.label.toLocaleLowerCase()} : choisissez ${leadership.unitLabel} dirigé${name === 'departmentId' ? '' : 'e'}`;
+    }
     if (errors['required']) return 'Ce champ est obligatoire';
     if (errors['email']) return 'Adresse e-mail invalide';
     if (errors['age']) return `L’employé doit avoir entre ${MIN_AGE} et ${MAX_AGE} ans`;

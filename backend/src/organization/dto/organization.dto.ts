@@ -1,5 +1,7 @@
 import { Transform } from 'class-transformer';
+import { LeadershipPermissionMode } from '@prisma/client';
 import {
+  IsEnum,
   IsOptional,
   IsString,
   IsUUID,
@@ -64,6 +66,20 @@ export class CreateBranchDto {
   @IsString()
   @MaxLength(300)
   address?: string | null;
+
+  /**
+   * Directeur de branche (facultatif) : un employé actif de l'entreprise. Il est
+   * automatiquement rattaché à la nouvelle branche.
+   */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsUUID('4')
+  directorEmployeeId?: string | null;
+
+  /** Permissions du responsable nommé : fusionnées avec son rôle d'origine (défaut) ou remplacées. */
+  @IsOptional()
+  @IsEnum(LeadershipPermissionMode)
+  leadershipPermissionMode?: LeadershipPermissionMode;
 }
 
 export class CreateDepartmentDto {
@@ -90,6 +106,11 @@ export class CreateDepartmentDto {
   @ValidateIf((_, value) => value !== null)
   @IsUUID('4')
   managerEmployeeId?: string | null;
+
+  /** Permissions du responsable nommé : fusionnées avec son rôle d'origine (défaut) ou remplacées. */
+  @IsOptional()
+  @IsEnum(LeadershipPermissionMode)
+  leadershipPermissionMode?: LeadershipPermissionMode;
 }
 
 export class CreateTeamDto {
@@ -110,6 +131,11 @@ export class CreateTeamDto {
   @ValidateIf((_, value) => value !== null)
   @IsUUID('4')
   leadEmployeeId?: string | null;
+
+  /** Permissions du responsable nommé : fusionnées avec son rôle d'origine (défaut) ou remplacées. */
+  @IsOptional()
+  @IsEnum(LeadershipPermissionMode)
+  leadershipPermissionMode?: LeadershipPermissionMode;
 }
 
 /** Rattache un employé existant (de la même entreprise) à un département ou à une équipe. */
@@ -145,6 +171,17 @@ export class UpdateCompanyDto {
   @IsString()
   @MaxLength(30)
   phone?: string | null;
+
+  /** Directeur d'entreprise : un employé actif de l'entreprise ; null pour retirer. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsUUID('4')
+  directorEmployeeId?: string | null;
+
+  /** Permissions du responsable nommé : fusionnées avec son rôle d'origine (défaut) ou remplacées. */
+  @IsOptional()
+  @IsEnum(LeadershipPermissionMode)
+  leadershipPermissionMode?: LeadershipPermissionMode;
 }
 
 export class UpdateBranchDto {
@@ -162,11 +199,19 @@ export class UpdateBranchDto {
   @MaxLength(300)
   address?: string | null;
 
-  /** Directeur (employé rattaché à la branche) ; null pour retirer. */
+  /**
+   * Directeur : un employé actif de l'entreprise, rattaché automatiquement à la branche ;
+   * null pour retirer.
+   */
   @IsOptional()
   @ValidateIf((_, value) => value !== null)
   @IsUUID('4')
   directorEmployeeId?: string | null;
+
+  /** Permissions du responsable nommé : fusionnées avec son rôle d'origine (défaut) ou remplacées. */
+  @IsOptional()
+  @IsEnum(LeadershipPermissionMode)
+  leadershipPermissionMode?: LeadershipPermissionMode;
 }
 
 export class UpdateDepartmentDto {
@@ -185,6 +230,11 @@ export class UpdateDepartmentDto {
   @ValidateIf((_, value) => value !== null)
   @IsUUID('4')
   managerEmployeeId?: string | null;
+
+  /** Permissions du responsable nommé : fusionnées avec son rôle d'origine (défaut) ou remplacées. */
+  @IsOptional()
+  @IsEnum(LeadershipPermissionMode)
+  leadershipPermissionMode?: LeadershipPermissionMode;
 }
 
 export class UpdateTeamDto {
@@ -200,4 +250,9 @@ export class UpdateTeamDto {
   @ValidateIf((_, value) => value !== null)
   @IsUUID('4')
   leadEmployeeId?: string | null;
+
+  /** Permissions du responsable nommé : fusionnées avec son rôle d'origine (défaut) ou remplacées. */
+  @IsOptional()
+  @IsEnum(LeadershipPermissionMode)
+  leadershipPermissionMode?: LeadershipPermissionMode;
 }

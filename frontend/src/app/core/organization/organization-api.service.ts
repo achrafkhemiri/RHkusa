@@ -2,11 +2,14 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
+import type { LeadershipPermissionMode } from '../employees/employees-api.service';
 
 /** Hiérarchie : Entreprise -> (Branche facultative) -> Département -> Équipe -> employés. */
 export interface Company {
   id: string;
   name: string;
+  /** Directeur de l'entreprise (rôle « Directeur d'entreprise »). */
+  directorEmployeeId?: string | null;
   /** Matricule fiscal normalisé (ex. 1234567A/A/M/000). */
   taxId?: string | null;
   address?: string | null;
@@ -58,6 +61,8 @@ export interface Employee {
   teamId?: string | null;
   /** Poste = rôle du compte de l'employé. */
   user?: { roles: { role: { id: string; code: string; name: string } }[] } | null;
+  /** Responsable : permissions fusionnées (défaut) ou remplacées par celles du poste. */
+  leadershipPermissionMode?: LeadershipPermissionMode | null;
 }
 
 /** Projet actif rattaché à une entreprise (cartes « Entreprises »). */
@@ -86,12 +91,18 @@ export interface CompanyPayload {
   taxId: string;
   address?: string | null;
   phone?: string | null;
+  /** Directeur d'entreprise (modification seulement) ; null pour retirer. */
+  directorEmployeeId?: string | null;
+  leadershipPermissionMode?: LeadershipPermissionMode;
 }
 
 export interface BranchPayload {
   companyId: string;
   name: string;
   address?: string | null;
+  /** Directeur (facultatif) : employé actif de l'entreprise, rattaché automatiquement à la branche. */
+  directorEmployeeId?: string | null;
+  leadershipPermissionMode?: LeadershipPermissionMode;
 }
 
 export interface DepartmentPayload {
@@ -100,6 +111,7 @@ export interface DepartmentPayload {
   name: string;
   /** Chef (facultatif) : employé actif de l'entreprise, rattaché automatiquement au département. */
   managerEmployeeId?: string | null;
+  leadershipPermissionMode?: LeadershipPermissionMode;
 }
 
 export interface TeamPayload {
@@ -107,6 +119,7 @@ export interface TeamPayload {
   name: string;
   /** Chef d'équipe facultatif : rattaché automatiquement à la nouvelle équipe. */
   leadEmployeeId?: string | null;
+  leadershipPermissionMode?: LeadershipPermissionMode;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -140,19 +153,27 @@ export class OrganizationApiService {
 
   updateBranch(
     id: string,
-    payload: { name?: string; address?: string | null; directorEmployeeId?: string | null },
+    payload: {
+      name?: string;
+      address?: string | null;
+      directorEmployeeId?: string | null;
+      leadershipPermissionMode?: LeadershipPermissionMode;
+    },
   ): Observable<Branch> {
     return this.http.patch<Branch>(`${this.baseUrl}/branches/${id}`, payload);
   }
 
   updateDepartment(
     id: string,
-    payload: { name: string; managerEmployeeId?: string | null },
+    payload: { name: string; managerEmployeeId?: string | null; leadershipPermissionMode?: LeadershipPermissionMode },
   ): Observable<Department> {
     return this.http.patch<Department>(`${this.baseUrl}/departments/${id}`, payload);
   }
 
-  updateTeam(id: string, payload: { name: string; leadEmployeeId?: string | null }): Observable<Team> {
+  updateTeam(
+    id: string,
+    payload: { name: string; leadEmployeeId?: string | null; leadershipPermissionMode?: LeadershipPermissionMode },
+  ): Observable<Team> {
     return this.http.patch<Team>(`${this.baseUrl}/teams/${id}`, payload);
   }
 

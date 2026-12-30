@@ -5,6 +5,7 @@ import {
   SELF_SERVICE_CODES,
   withImpliedPermissions,
 } from '../roles/permission-catalog';
+import { ADMIN_ROLE_CODE } from '../configuration/configuration.permissions';
 import { AuthenticatedUser } from './auth.types';
 import {
   buildUserAccess,
@@ -35,7 +36,10 @@ export const userAccessInclude = {
           department: { select: { branchId: true } },
         },
       },
+      // Responsable : permissions du rôle d'origine fusionnées (défaut) ou remplacées.
+      leadershipPermissionMode: true,
       // Unités dirigées : rôles de responsabilité et leur périmètre.
+      directedCompanies: { select: { id: true } },
       directedBranches: { select: { id: true, companyId: true } },
       managedDepartments: {
         select: { id: true, companyId: true, branchId: true },
@@ -119,16 +123,25 @@ export function toAuthenticatedUser(
   if (hasEmployee) {
     EMPLOYEE_SELF_SERVICE_PERMISSIONS.forEach((code) => permissions.add(code));
   }
+  // Responsable en mode « Remplacer » : tant qu'il dirige, seuls comptent les rôles du poste
+  // (le rôle d'origine reste attribué et reprend effet dès qu'il ne dirige plus rien).
+  // Le super administrateur n'est jamais mis de côté.
+  const replaceOrigin =
+    leadershipRoles.length > 0 &&
+    user.employee?.leadershipPermissionMode === 'REPLACE';
+  const ownRoles = replaceOrigin
+    ? user.roles.filter(({ role }) => role.code === ADMIN_ROLE_CODE)
+    : user.roles;
   const allRoles = [
-    ...user.roles.map(({ role }) => role),
+    ...ownRoles.map(({ role }) => role),
     ...leadershipRoles.filter(
-      (leadership) => !user.roles.some(({ role }) => role.id === leadership.id),
+      (leadership) => !ownRoles.some(({ role }) => role.id === leadership.id),
     ),
   ];
   // Permissions en plus propres à la personne pour un rôle attribué : elles s'ajoutent à
   // celles du rôle et suivent son périmètre (seules celles du catalogue réglable comptent).
   const extras = new Map(
-    user.roles.map((link) => [
+    ownRoles.map((link) => [
       link.role.id,
       (link.extraPermissions ?? []).filter((code) =>
         PERSONAL_EXTRA_CODES.has(code),
@@ -146,7 +159,7 @@ export function toAuthenticatedUser(
   const leadershipIds = new Set(leadershipRoles.map((role) => role.id));
   // Périmètre propre à la personne pour un rôle attribué : il remplace celui du rôle.
   const ownScopes = new Map(
-    user.roles
+    ownRoles
       .filter(({ dataScope }) => !!dataScope)
       .map(({ role, dataScope }) => [role.id, dataScope]),
   );
@@ -194,6 +207,14 @@ function leadershipAnchors(
 ): ScopeAnchor[] {
   if (!employee) return [];
   switch (code) {
+    case 'COMPANY_DIRECTOR':
+      return (employee.directedCompanies ?? []).map((company) => ({
+        companyId: company.id,
+        branchId: null,
+        departmentId: null,
+        teamId: null,
+        minLevel: DataScope.COMPANY,
+      }));
     case 'BRANCH_DIRECTOR':
       return (employee.directedBranches ?? []).map((branch) => ({
         companyId: branch.companyId,

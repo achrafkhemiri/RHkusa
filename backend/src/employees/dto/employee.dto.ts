@@ -1,4 +1,8 @@
-import { EmploymentContractStatus, EmployeeStatus } from '@prisma/client';
+import {
+  EmploymentContractStatus,
+  EmployeeStatus,
+  LeadershipPermissionMode,
+} from '@prisma/client';
 import {
   ArrayUnique,
   IsArray,
@@ -169,8 +173,10 @@ export class CreateEmployeeDto extends EmployeeExtraFieldsDto {
   institutionId?: string | null;
 
   // ── Compte : le poste de l'employé est un rôle créé dans « Rôles et permissions » ──
+  // Facultatif pour un responsable (directeur, chef) : son rôle d'origine peut être réglé plus tard.
+  @IsOptional()
   @IsUUID('4')
-  roleId!: string;
+  roleId?: string;
 
   // ── Compétences ──
   @IsOptional()
@@ -233,6 +239,11 @@ export class CreateEmployeeDto extends EmployeeExtraFieldsDto {
   teamId?: string | null;
 
   // ── Responsabilités (indépendantes du rattachement ; null pour retirer) ──
+  /** Entreprise dirigée (directeur d'entreprise) : celle de la fiche. */
+  @IsOptional()
+  @IsUUID('4')
+  directedCompanyId?: string | null;
+
   /** Branche dirigée : celle de la fiche. */
   @IsOptional()
   @IsUUID('4')
@@ -247,6 +258,11 @@ export class CreateEmployeeDto extends EmployeeExtraFieldsDto {
   @IsOptional()
   @IsUUID('4')
   ledTeamId?: string | null;
+
+  /** Responsable : permissions du rôle d'origine fusionnées avec celles du poste (défaut) ou remplacées. */
+  @IsOptional()
+  @IsEnum(LeadershipPermissionMode)
+  leadershipPermissionMode?: LeadershipPermissionMode;
 
   /** Facultatif : généré automatiquement (EMP-0001, EMP-0002...). */
   @IsOptional()
@@ -383,6 +399,11 @@ export class UpdateEmployeeDto extends EmployeeExtraFieldsDto {
   teamId?: string | null;
 
   // ── Responsabilités (indépendantes du rattachement ; null pour retirer) ──
+  /** Entreprise dirigée (directeur d'entreprise) : celle de la fiche. */
+  @IsOptional()
+  @IsUUID('4')
+  directedCompanyId?: string | null;
+
   /** Branche dirigée : celle de la fiche. */
   @IsOptional()
   @IsUUID('4')
@@ -397,6 +418,11 @@ export class UpdateEmployeeDto extends EmployeeExtraFieldsDto {
   @IsOptional()
   @IsUUID('4')
   ledTeamId?: string | null;
+
+  /** Responsable : permissions du rôle d'origine fusionnées avec celles du poste (défaut) ou remplacées. */
+  @IsOptional()
+  @IsEnum(LeadershipPermissionMode)
+  leadershipPermissionMode?: LeadershipPermissionMode;
 
   @IsOptional()
   @IsEnum(EmployeeStatus)

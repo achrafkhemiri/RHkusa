@@ -262,6 +262,49 @@ describe('fusion poste + responsabilité', () => {
   });
 });
 
+describe('mode « Remplacer » des permissions du responsable', () => {
+  const developer = (mode: 'MERGE' | 'REPLACE' | null) => ({
+    ...userWithRole('Développeur', ['project.read', 'task.update']),
+    employee: { status: 'ACTIVE' as const, leadershipPermissionMode: mode },
+  });
+  const lead = [
+    leadershipRole('TEAM_LEAD', 'Chef d’équipe', ['leave.approve']),
+  ];
+
+  it('tant qu’il dirige, seules comptent les permissions du poste', () => {
+    const user = toAuthenticatedUser(developer('REPLACE'), lead);
+    expect(user.roleNames).toEqual(['Chef d’équipe']);
+    expect(user.permissions).toContain('leave.approve');
+    expect(user.permissions).not.toContain('task.update');
+  });
+
+  it('sans mode choisi, les permissions sont fusionnées', () => {
+    const user = toAuthenticatedUser(developer(null), lead);
+    expect(user.permissions).toEqual(
+      expect.arrayContaining(['task.update', 'leave.approve']),
+    );
+  });
+
+  it('dès qu’il ne dirige plus, son rôle d’origine reprend effet', () => {
+    const user = toAuthenticatedUser(developer('REPLACE'), []);
+    expect(user.roleNames).toEqual(['Développeur']);
+    expect(user.permissions).toContain('task.update');
+  });
+
+  it('garde toujours le rôle super administrateur', () => {
+    const admin = {
+      ...userWithRole('Admin', ['config.manage']),
+      employee: {
+        status: 'ACTIVE' as const,
+        leadershipPermissionMode: 'REPLACE' as const,
+      },
+    };
+    const user = toAuthenticatedUser(admin, lead);
+    expect(user.roleNames).toEqual(['Admin', 'Chef d’équipe']);
+    expect(user.permissions).toContain('config.manage');
+  });
+});
+
 describe('loadLeadershipRoles', () => {
   const prisma = () => ({
     role: { findMany: jest.fn().mockResolvedValue([]) },

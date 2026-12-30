@@ -295,114 +295,124 @@ model RolePermission {
 }
 
 model Employee {
-  id                  String                  @id @default(uuid()) @map("_id")
-  employeeNumber      String                  @unique
+  id                       String                    @id @default(uuid()) @map("_id")
+  employeeNumber           String                    @unique
   // ── Informations personnelles ──
-  firstName           String
-  lastName            String
-  birthDate           DateTime?
-  cin                 String?
-  email               String?
-  phone               String?
-  address             String?
-  status              EmployeeStatus          @default(ACTIVE)
+  firstName                String
+  lastName                 String
+  birthDate                DateTime?
+  cin                      String?
+  email                    String?
+  phone                    String?
+  address                  String?
+  status                   EmployeeStatus            @default(ACTIVE)
   // ── Identité complémentaire ──
-  gender              String? // MALE | FEMALE
-  birthPlace          String?
-  nationality         String?
-  maritalStatus       String? // SINGLE | MARRIED | DIVORCED | WIDOWED
-  childrenCount       Int?
-  cinIssuedAt         DateTime?
-  cinIssuedPlace      String?
-  passportNumber      String?
-  passportExpiresAt   DateTime?
+  gender                   String? // MALE | FEMALE
+  birthPlace               String?
+  nationality              String?
+  maritalStatus            String? // SINGLE | MARRIED | DIVORCED | WIDOWED
+  childrenCount            Int?
+  cinIssuedAt              DateTime?
+  cinIssuedPlace           String?
+  passportNumber           String?
+  passportExpiresAt        DateTime?
   // Photo stockée dans storage/employee-photos
-  photoStorageKey     String?
-  photoMimeType       String?
-  photoUpdatedAt      DateTime?
+  photoStorageKey          String?
+  photoMimeType            String?
+  photoUpdatedAt           DateTime?
   // ── Administratif ──
-  cnssNumber          String?
-  rib                 String?
+  cnssNumber               String?
+  rib                      String?
   // ── Formation ──
-  degreeLevelId       String?
-  degreeNameId        String?
-  institutionId       String?
+  degreeLevelId            String?
+  degreeNameId             String?
+  institutionId            String?
   // ── Compétences ──
-  skillDomainId       String?
+  skillDomainId            String?
   // ── Informations professionnelles ──
-  hiredAt             DateTime?
-  experienceId        String?
-  contractTypeId      String?
-  qualificationId     String?
-  userId              String?                 @unique
+  hiredAt                  DateTime?
+  experienceId             String?
+  contractTypeId           String?
+  qualificationId          String?
+  userId                   String?                   @unique
   // ── Affectation : entreprise > branche (facultative) > département > équipe ──
-  companyId           String?
-  branchId            String?
-  departmentId        String?
-  teamId              String?
+  companyId                String?
+  branchId                 String?
+  departmentId             String?
+  teamId                   String?
   // Horaire spécifique de l'employé (WorkSchedule.isSpecific) ; vide = horaire de son entreprise
-  workScheduleId      String?
+  workScheduleId           String?
   // Ancien format (un seul intérimaire) : converti en binôme InterimLink au démarrage, puis vidé
-  interimEmployeeId   String?
+  interimEmployeeId        String?
   // Binômes d'intérim (réciproques) : une relation par paire, côté A ou côté B
-  interimLinksA       InterimLink[]           @relation("InterimLinkA")
-  interimLinksB       InterimLink[]           @relation("InterimLinkB")
-  user                User?                   @relation(fields: [userId], references: [id])
-  degreeLevel         DegreeLevel?            @relation(fields: [degreeLevelId], references: [id])
-  degreeName          DegreeName?             @relation(fields: [degreeNameId], references: [id])
-  institution         Institution?            @relation(fields: [institutionId], references: [id])
-  skillDomain         SkillDomain?            @relation(fields: [skillDomainId], references: [id])
-  experience          Experience?             @relation(fields: [experienceId], references: [id])
-  contractType        ContractType?           @relation(fields: [contractTypeId], references: [id])
-  qualification       Qualification?          @relation(fields: [qualificationId], references: [id])
-  company             Company?                @relation(fields: [companyId], references: [id])
-  branch              Branch?                 @relation("EmployeeBranch", fields: [branchId], references: [id])
-  department          Department?             @relation("EmployeeDepartment", fields: [departmentId], references: [id])
-  team                Team?                   @relation("EmployeeTeam", fields: [teamId], references: [id])
+  interimLinksA            InterimLink[]             @relation("InterimLinkA")
+  interimLinksB            InterimLink[]             @relation("InterimLinkB")
+  user                     User?                     @relation(fields: [userId], references: [id])
+  degreeLevel              DegreeLevel?              @relation(fields: [degreeLevelId], references: [id])
+  degreeName               DegreeName?               @relation(fields: [degreeNameId], references: [id])
+  institution              Institution?              @relation(fields: [institutionId], references: [id])
+  skillDomain              SkillDomain?              @relation(fields: [skillDomainId], references: [id])
+  experience               Experience?               @relation(fields: [experienceId], references: [id])
+  contractType             ContractType?             @relation(fields: [contractTypeId], references: [id])
+  qualification            Qualification?            @relation(fields: [qualificationId], references: [id])
+  company                  Company?                  @relation("EmployeeCompany", fields: [companyId], references: [id])
+  branch                   Branch?                   @relation("EmployeeBranch", fields: [branchId], references: [id])
+  department               Department?               @relation("EmployeeDepartment", fields: [departmentId], references: [id])
+  team                     Team?                     @relation("EmployeeTeam", fields: [teamId], references: [id])
   // Unités dirigées (Branch.directorEmployeeId, Department.managerEmployeeId, Team.leadEmployeeId) :
   // elles donnent les permissions des rôles « Directeur de branche », « Chef de département », « Chef d'équipe ».
-  directedBranches    Branch[]                @relation("BranchDirector")
-  managedDepartments  Department[]            @relation("DepartmentManager")
-  ledTeams            Team[]                  @relation("TeamLead")
-  skillCategories     EmployeeSkillCategory[]
+  directedCompanies        Company[]                 @relation("CompanyDirector")
+  directedBranches         Branch[]                  @relation("BranchDirector")
+  managedDepartments       Department[]              @relation("DepartmentManager")
+  ledTeams                 Team[]                    @relation("TeamLead")
+  // Responsable (directeur, chef) : permissions de son rôle d'origine fusionnées avec celles
+  // du poste (MERGE, ou absent) ou suspendues tant qu'il dirige (REPLACE). Le rôle d'origine
+  // n'est jamais retiré : il reprend effet dès que l'employé ne dirige plus rien.
+  leadershipPermissionMode LeadershipPermissionMode?
+  // Sauvegarde du rôle d'origine et de ses permissions, prise à la nomination ; effacée au départ.
+  leadershipBackup         LeadershipBackup?
+  skillCategories          EmployeeSkillCategory[]
   // Spécialités du poste (plusieurs possibles) ; qualificationId garde la première (principale).
-  qualificationLinks  EmployeeQualification[]
-  leaveRequests       LeaveRequest[]
-  certificateRequests CertificateRequest[]
-  absenceRequests     AbsenceRequest[]
+  qualificationLinks       EmployeeQualification[]
+  leaveRequests            LeaveRequest[]
+  certificateRequests      CertificateRequest[]
+  absenceRequests          AbsenceRequest[]
   // Fiches fonctionnelles attribuées (historique compris : retirées = removedAt renseigné)
-  jobSheetAssignments JobSheetAssignment[]
-  resignations        ResignationRequest[]
-  leaveBalances       LeaveBalance[]
-  contracts           EmploymentContract[]
-  documents           EmployeeDocument[]
-  history             EmployeeHistory[]
-  salarySettings      SalarySetting[]
-  payrollEntries      PayrollEntry[]
-  projectMemberships  ProjectMember[]
-  assignedTasks       ProjectTask[]
-  createdAt           DateTime                @default(now())
-  updatedAt           DateTime                @updatedAt
+  jobSheetAssignments      JobSheetAssignment[]
+  resignations             ResignationRequest[]
+  leaveBalances            LeaveBalance[]
+  contracts                EmploymentContract[]
+  documents                EmployeeDocument[]
+  history                  EmployeeHistory[]
+  salarySettings           SalarySetting[]
+  payrollEntries           PayrollEntry[]
+  projectMemberships       ProjectMember[]
+  assignedTasks            ProjectTask[]
+  createdAt                DateTime                  @default(now())
+  updatedAt                DateTime                  @updatedAt
 }
 
 model Company {
-  id              String           @id @default(uuid()) @map("_id")
-  name            String
+  id                 String           @id @default(uuid()) @map("_id")
+  name               String
   // Matricule fiscal (ex. 1234567A/A/M/000), unique quand il est renseigné (vérifié par le service)
-  taxId           String?
-  address         String?
-  phone           String?
+  taxId              String?
+  address            String?
+  phone              String?
   // Logo stocké dans storage/company-logos
-  logoStorageKey  String?
-  logoMimeType    String?
-  logoUpdatedAt   DateTime?
-  branches        Branch[]
-  departments     Department[]
-  employees       Employee[]
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-  projects        Project[]
-  courseAudiences CourseAudience[]
+  logoStorageKey     String?
+  logoMimeType       String?
+  logoUpdatedAt      DateTime?
+  // Directeur de l'entreprise (employé de l'entreprise) : rôle « Directeur d'entreprise »
+  directorEmployeeId String?
+  director           Employee?        @relation("CompanyDirector", fields: [directorEmployeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  branches           Branch[]
+  departments        Department[]
+  employees          Employee[]       @relation("EmployeeCompany")
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  projects           Project[]
+  courseAudiences    CourseAudience[]
 }
 
 /// Facultative : un département peut dépendre directement de l'entreprise.
@@ -725,6 +735,30 @@ model InterimLink {
 
   @@unique([employeeAId, employeeBId])
   @@index([employeeBId])
+}
+
+enum LeadershipPermissionMode {
+  // Garde les permissions de son rôle et ajoute celles du poste de responsable
+  MERGE
+  // Seulement les permissions du poste de responsable (le rôle d'origine est mis de côté)
+  REPLACE
+}
+
+/// Sauvegarde du rôle d'origine d'un responsable (à sa nomination).
+type LeadershipBackup {
+  roles   LeadershipRoleSnapshot[]
+  mode    LeadershipPermissionMode
+  savedAt DateTime
+}
+
+/// Un rôle d'origine et ses permissions au moment de la nomination.
+type LeadershipRoleSnapshot {
+  roleId           String
+  roleCode         String
+  roleName         String
+  // Permissions du rôle, puis permissions propres à la personne pour ce rôle
+  permissions      String[]
+  extraPermissions String[]
 }
 
 enum JobSheetStatus {

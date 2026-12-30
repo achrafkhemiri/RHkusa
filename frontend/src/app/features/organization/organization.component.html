@@ -25,6 +25,21 @@
   @if (success()) {
     <div class="notice success" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" /></svg><span>{{ success() }}</span></div>
   }
+  @if (createdHead(); as head) {
+    @if (head.username) {
+      <section class="head-account" role="status" aria-labelledby="head-account-title">
+        <div>
+          <h2 id="head-account-title">Compte créé pour {{ head.fullName }} ({{ head.outcome }})</h2>
+          <p>Transmettez ces identifiants à l’employé : il devra choisir son propre mot de passe à sa première connexion.</p>
+          <dl>
+            <div><dt>Nom d’utilisateur</dt><dd><code>{{ head.username }}</code></dd></div>
+            <div><dt>Mot de passe par défaut</dt><dd><code>{{ head.temporaryPassword }}</code></dd></div>
+          </dl>
+        </div>
+        <button class="button button-quiet button-small" type="button" (click)="createdHead.set(null)">Fermer</button>
+      </section>
+    }
+  }
 
   <section class="summary-grid" aria-label="Résumé de l’organisation">
     <article class="summary-card"><span class="summary-icon icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20h16M6 20V7l6-3 6 3v13M9 9h.01M15 9h.01M9 12h.01M15 12h.01M10 20v-4h4v4" /></svg></span><div class="summary-content"><span class="summary-label">Entreprises</span><strong>{{ loading() ? '—' : companies().length }}</strong></div></article>
@@ -173,6 +188,7 @@
               <div class="node-copy">
                 <span class="node-kind">Entreprise</span>
                 <strong>{{ company.name }}</strong>
+                @if (responsibleName(company.directorEmployeeId); as director) { <small>Directeur d’entreprise : {{ director }}</small> }
                 @if (company.taxId || company.address || company.phone) {
                   <small>{{ company.taxId ? 'MF ' + company.taxId : '' }}{{ company.taxId && (company.address || company.phone) ? ' · ' : '' }}{{ company.address }}{{ company.address && company.phone ? ' · ' : '' }}{{ company.phone }}</small>
                 }
@@ -180,8 +196,10 @@
               </div>
               @if (canManage()) {
                 <div class="node-actions">
+                  <button class="action-icon is-add" type="button" (click)="addMember('company', company)" [attr.aria-label]="'Ajouter un employé à l’entreprise ' + company.name" title="Ajouter un employé à l’entreprise"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2" /><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5" /><path d="M15.5 5.2a3 3 0 0 1 0 5.6M19 11v6M16 14h6" /></svg></button>
                   <button class="action-icon is-add" type="button" (click)="openCreate('branch', { companyId: company.id })" [attr.aria-label]="'Ajouter une branche à ' + company.name" title="Ajouter une branche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 21s-5-4.4-5-8.5a5 5 0 0 1 10 0c0 4.1-5 8.5-5 8.5Z" /><circle cx="10" cy="12.5" r="1.7" /><path d="M19 3v6M16 6h6" /></svg></button>
                   <button class="action-icon is-add" type="button" (click)="openCreate('department', { companyId: company.id, branchId: null })" [attr.aria-label]="'Ajouter un département à ' + company.name" title="Ajouter un département"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="6" height="6" rx="1.5" /><rect x="3" y="14" width="6" height="6" rx="1.5" /><rect x="13" y="14" width="6" height="6" rx="1.5" /><path d="M16 3v7M12.5 6.5h7" /></svg></button>
+                  <button class="action-icon is-add" type="button" (click)="openNewHead('company', company)" [attr.aria-label]="'Ajouter un nouvel employé, directeur de l’entreprise ' + company.name" title="Ajouter un employé (nouveau directeur d’entreprise)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.2" /><path d="M4 20v-1.2A4.8 4.8 0 0 1 8.8 14h2.4M18 13v7M14.5 16.5h7M7.5 4.2 10 2.5l2.5 1.7" /></svg></button>
                   <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'company', item: company, name: company.name }" />
                 </div>
               }
@@ -202,7 +220,9 @@
                     <div class="node-copy"><span class="node-kind">Branche</span><strong>{{ branch.name }}</strong>@if (responsibleName(branch.directorEmployeeId); as director) { <small>Directeur : {{ director }}</small> }@if (branch.address) { <small>{{ branch.address }}</small> }@if (isCollapsed('branch', branch.id)) { <span class="node-summary">{{ nodeSummary('branch', branch.id) }}</span> }</div>
                     @if (canManage()) {
                       <div class="node-actions">
+                        <button class="action-icon is-add" type="button" (click)="addMember('branch', branch)" [attr.aria-label]="'Ajouter un employé à la branche ' + branch.name" title="Ajouter un employé à la branche"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2" /><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5" /><path d="M15.5 5.2a3 3 0 0 1 0 5.6M19 11v6M16 14h6" /></svg></button>
                         <button class="action-icon is-add" type="button" (click)="openCreate('department', { companyId: company.id, branchId: branch.id })" [attr.aria-label]="'Ajouter un département à ' + branch.name" title="Ajouter un département"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="6" height="6" rx="1.5" /><rect x="3" y="14" width="6" height="6" rx="1.5" /><rect x="13" y="14" width="6" height="6" rx="1.5" /><path d="M16 3v7M12.5 6.5h7" /></svg></button>
+                        <button class="action-icon is-add" type="button" (click)="openNewHead('branch', branch)" [attr.aria-label]="'Ajouter un nouvel employé, directeur de la branche ' + branch.name" title="Ajouter un employé (nouveau directeur de branche)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.2" /><path d="M4 20v-1.2A4.8 4.8 0 0 1 8.8 14h2.4M18 13v7M14.5 16.5h7M7.5 4.2 10 2.5l2.5 1.7" /></svg></button>
                         <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'branch', item: branch, name: branch.name }" />
                       </div>
                     }
@@ -244,6 +264,7 @@
         @if (canManage()) {
           <div class="node-actions">
             <button class="action-icon is-add" type="button" (click)="openAssign('department', department)" [attr.aria-label]="'Ajouter un employé au département ' + department.name" title="Ajouter un employé au département"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+            <button class="action-icon is-add" type="button" (click)="openNewHead('department', department)" [attr.aria-label]="'Ajouter un nouvel employé, chef du département ' + department.name" title="Ajouter un employé (nouveau chef de département)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.2" /><path d="M4 20v-1.2A4.8 4.8 0 0 1 8.8 14h2.4M18 13v7M14.5 16.5h7M7.5 4.2 10 2.5l2.5 1.7" /></svg></button>
             <button class="action-icon is-add" type="button" (click)="openCreate('team', { departmentId: department.id })" [attr.aria-label]="'Ajouter une équipe à ' + department.name" title="Ajouter une équipe"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" /><path d="M3 20v-1.2a4.2 4.2 0 0 1 4.2-4.2h3.6a4.2 4.2 0 0 1 4.2 4.2V20M19 8v6M16 11h6" /></svg></button>
             <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'department', item: department, name: department.name }" />
           </div>
@@ -265,6 +286,7 @@
               @if (canManage()) {
                 <div class="node-actions">
                   <button class="action-icon is-add" type="button" (click)="openAssign('team', team)" [attr.aria-label]="'Ajouter un employé à l’équipe ' + team.name" title="Ajouter un employé à l’équipe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+                  <button class="action-icon is-add" type="button" (click)="openNewHead('team', team)" [attr.aria-label]="'Ajouter un nouvel employé, chef de l’équipe ' + team.name" title="Ajouter un employé (nouveau chef d’équipe)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.2" /><path d="M4 20v-1.2A4.8 4.8 0 0 1 8.8 14h2.4M18 13v7M14.5 16.5h7M7.5 4.2 10 2.5l2.5 1.7" /></svg></button>
                   <ng-container *ngTemplateOutlet="editDelete; context: { kind: 'team', item: team, name: team.name }" />
                 </div>
               }
@@ -394,7 +416,7 @@
                 <label for="entity-responsible">
                   Chef de département <span>(facultatif · valide les demandes, voir Configuration › Workflows)</span>
                 </label>
-                <select class="field-control" id="entity-responsible" formControlName="responsibleId">
+                <select class="field-control" id="entity-responsible" formControlName="responsibleId" (change)="onResponsibleChange()">
                   <option value="">Aucun pour le moment</option>
                   @for (group of departmentManagerGroups(state); track group.label) {
                     <optgroup [label]="group.label">
@@ -418,7 +440,7 @@
                 <label for="entity-responsible">
                   Chef d’équipe <span>(facultatif · valide les demandes, voir Configuration › Workflows)</span>
                 </label>
-                <select class="field-control" id="entity-responsible" formControlName="responsibleId">
+                <select class="field-control" id="entity-responsible" formControlName="responsibleId" (change)="onResponsibleChange()">
                   <option value="">Aucun pour le moment</option>
                   @for (group of teamLeadGroups(state); track group.label) {
                     <optgroup [label]="group.label">
@@ -437,24 +459,40 @@
                 }
               </div>
             }
-            @if ((state.kind === 'branch' || state.kind === 'team') && state.mode === 'edit') {
+            @if (state.kind === 'branch' || (state.kind === 'company' && state.mode === 'edit') || (state.kind === 'team' && state.mode === 'edit')) {
               <div class="field">
                 <label for="entity-responsible">
-                  {{ state.kind === 'branch' ? 'Directeur' : state.kind === 'team' ? 'Chef d’équipe' : 'Chef de département' }}
-                  @if (state.kind !== 'branch') { <span>(valide les demandes, voir Configuration › Workflows)</span> }
+                  {{ state.kind === 'company' ? 'Directeur d’entreprise' : state.kind === 'branch' ? 'Directeur de branche' : 'Chef d’équipe' }}
+                  @if (state.kind === 'team') { <span>(valide les demandes, voir Configuration › Workflows)</span> } @else { <span>(facultatif)</span> }
                 </label>
-                <select class="field-control" id="entity-responsible" formControlName="responsibleId">
-                  <option value="">Aucun</option>
+                <select class="field-control" id="entity-responsible" formControlName="responsibleId" (change)="onResponsibleChange()">
+                  <option value="">{{ state.mode === 'create' ? 'Aucun pour le moment' : 'Aucun' }}</option>
                   @for (employee of responsibleCandidates(state); track employee.id) {
                     <option [value]="employee.id">{{ employee.firstName }} {{ employee.lastName }} · {{ employee.employeeNumber }}</option>
                   }
                 </select>
                 @if (responsibleCandidates(state).length === 0) {
-                  <span class="field-hint">Aucun employé actif n’est encore rattaché {{ state.kind === 'team' ? 'à cette équipe' : state.kind === 'branch' ? 'à cette branche' : 'à ce département' }}.</span>
+                  <span class="field-hint">{{ state.kind === 'team' ? 'Aucun employé actif n’est encore rattaché à cette équipe.' : 'Aucun employé actif dans cette entreprise : créez-le avec « Créer et ajouter un employé ».' }}</span>
+                } @else if (state.kind === 'branch') {
+                  <span class="field-hint">Tous les employés actifs de l’entreprise sont proposés ; le directeur choisi sera rattaché à cette branche.</span>
                 } @else {
                   <span class="field-hint">Vous pouvez aussi le définir depuis la fiche de l’employé (étape Affectation).</span>
                 }
               </div>
+            }
+            @if (entityValue().responsibleId) {
+              <fieldset class="field permission-mode">
+                <legend>Permissions du responsable</legend>
+                <label class="mode-option">
+                  <input type="radio" formControlName="leadershipMode" value="MERGE" />
+                  <span><strong>Fusionner les permissions</strong><small>Il garde celles de son rôle d’origine et reçoit en plus celles du poste.</small></span>
+                </label>
+                <label class="mode-option">
+                  <input type="radio" formControlName="leadershipMode" value="REPLACE" />
+                  <span><strong>Remplacer les permissions</strong><small>Seules les permissions du poste comptent tant qu’il dirige.</small></span>
+                </label>
+                <span class="field-hint">Son rôle d’origine est sauvegardé à la nomination et rétabli automatiquement quand il quitte le poste ; un responsable remplacé retrouve le sien.</span>
+              </fieldset>
             }
             @if (state.kind === 'company' || state.kind === 'branch') {
               <div class="field">
@@ -474,6 +512,9 @@
             }
             <div class="form-actions">
               <button class="button button-quiet" type="button" (click)="closeEntityDialog()">Annuler</button>
+              @if (state.mode === 'create') {
+                <button class="button button-outline" type="button" (click)="saveEntity(true)" [disabled]="saving() || !!nameConflict() || !!taxIdConflict()" title="Crée l’élément, puis ouvre le formulaire d’un nouvel employé qui en devient le responsable">Créer et ajouter un employé ({{ state.kind === 'company' || state.kind === 'branch' ? 'directeur' : 'chef' }})</button>
+              }
               <button class="button button-primary" type="submit" [disabled]="saving() || !!nameConflict() || !!taxIdConflict()">{{ saving() ? 'Enregistrement…' : state.mode === 'edit' ? 'Enregistrer' : 'Ajouter' }}</button>
             </div>
           </form>
@@ -511,8 +552,12 @@
               } @else if (assignGroups(state).length === 0) {
                 <span class="field-hint">Aucun autre employé actif dans cette entreprise.</span>
               } @else {
-                <span class="field-hint">Employés actifs de l’entreprise. Pour un nouveau collaborateur, <a routerLink="/employees" [queryParams]="{ nouveau: 1 }">créez d’abord sa fiche</a>.</span>
+                <span class="field-hint">Employés actifs de l’entreprise.</span>
               }
+            </div>
+            <div class="new-member">
+              <span>Nouveau collaborateur ?</span>
+              <button class="button button-outline button-small" type="button" (click)="createNewMember()">+ Créer un nouvel employé</button>
             </div>
 
             @if (assignError()) {
@@ -527,5 +572,10 @@
       }
     </dialog>
 
+  }
+  <app-origin-role-alert [holder]="originAlert()" (closed)="originAlert.set(null)" />
+  @if (employeePreset(); as preset) {
+    <!-- Popup « Ajouter un employé » : formulaire de création, affectation et poste imposés. -->
+    <app-employees [preset]="preset" (created)="onHeadCreated($event)" (closed)="employeePreset.set(null)" />
   }
 </main>

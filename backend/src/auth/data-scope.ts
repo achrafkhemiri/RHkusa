@@ -38,6 +38,7 @@ export const LEADERSHIP_DATA_SCOPES: Readonly<Record<string, DataScope>> = {
   TEAM_LEAD: DataScope.TEAM,
   DEPARTMENT_HEAD: DataScope.DEPARTMENT,
   BRANCH_DIRECTOR: DataScope.BRANCH,
+  COMPANY_DIRECTOR: DataScope.COMPANY,
 };
 
 /** Unités couvertes par une permission (ou un rôle) ; `all` = toute l'organisation. */

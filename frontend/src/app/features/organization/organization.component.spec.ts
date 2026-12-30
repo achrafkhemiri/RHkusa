@@ -310,6 +310,8 @@ describe('OrganizationComponent', () => {
       branchId: null,
       name: 'Achats',
       managerEmployeeId: 'emp-4',
+      // Chef nommé : permissions fusionnées par défaut.
+      leadershipPermissionMode: 'MERGE',
     });
   });
 
@@ -326,6 +328,141 @@ describe('OrganizationComponent', () => {
     expect(request.request.body).toEqual({ employeeId: proposed[0].id });
     request.flush({});
     http.expectOne(`${BASE}/org-chart`).flush(chart());
+  });
+
+  it('nomme le chef en mode « Remplacer » : le mode choisi est envoyé', () => {
+    component.openCreate('team', { departmentId: 'dep-rh' });
+    const state = component.entityDialogState()!;
+    const proposed = component.teamLeadGroups(state).flatMap((group) => group.employees);
+    component.entityForm.controls.name.setValue('Recrutement');
+    component.entityForm.controls.responsibleId.setValue(proposed[0].id);
+    component.onResponsibleChange();
+    expect(component.entityForm.controls.leadershipMode.value).toBe('MERGE');
+    component.entityForm.controls.leadershipMode.setValue('REPLACE');
+    component.saveEntity();
+    expect(http.expectOne(`${BASE}/teams`).request.body).toEqual(
+      jasmine.objectContaining({ leadEmployeeId: proposed[0].id, leadershipPermissionMode: 'REPLACE' }),
+    );
+  });
+
+  it('« Créer et ajouter un employé (chef) » : crée l’équipe sans chef puis ouvre la popup préremplie', () => {
+    component.openCreate('team', { departmentId: 'dep-rh' });
+    component.entityForm.controls.name.setValue('Recrutement');
+    component.saveEntity(true);
+    const request = http.expectOne(`${BASE}/teams`);
+    expect(request.request.body).toEqual({ departmentId: 'dep-rh', name: 'Recrutement', leadEmployeeId: null });
+    request.flush({ id: 'team-recrutement', name: 'Recrutement', departmentId: 'dep-rh' });
+    http.expectOne(`${BASE}/org-chart`).flush(chart());
+
+    const department = component.departments().find((item) => item.id === 'dep-rh')!;
+    expect(component.employeePreset()).toEqual({
+      companyId: department.companyId,
+      branchId: department.branchId ?? null,
+      departmentId: 'dep-rh',
+      teamId: 'team-recrutement',
+      leadership: 'TEAM_LEAD',
+    });
+
+    component.onHeadCreated({
+      id: 'emp-new',
+      employeeNumber: 'EMP-0042',
+      firstName: 'Lina',
+      lastName: 'Gharbi',
+      status: 'ACTIVE',
+      account: { username: 'gharbi.lina', temporaryPassword: 'Kusa@2026' },
+    });
+    expect(component.createdHead()).toEqual(
+      jasmine.objectContaining({
+        fullName: 'Lina Gharbi',
+        username: 'gharbi.lina',
+        outcome: 'nommé chef de l’équipe « Recrutement »',
+      }),
+    );
+    http.expectOne(`${BASE}/org-chart`).flush(chart());
+  });
+
+  it('fenêtre « Ajouter un employé » : crée directement un nouveau collaborateur, déjà affecté', () => {
+    const team = component.teams().find((item) => item.id === 'team-paie')!;
+    component.openAssign('team', team);
+    component.createNewMember();
+    expect(component.assignState()).toBeNull();
+    expect(component.employeePreset()).toEqual({
+      companyId: 'co-kusa',
+      branchId: null,
+      departmentId: 'dep-rh',
+      teamId: 'team-paie',
+    });
+  });
+
+  it('« Ajouter un employé » à l’entreprise ou à la branche : popup de création déjà rattachée', () => {
+    component.addMember('company', component.companies()[0]);
+    expect(component.employeePreset()).toEqual({ companyId: 'co-kusa' });
+    const branch = component.branches().find((item) => item.id === 'br-sfax')!;
+    component.addMember('branch', branch);
+    expect(component.employeePreset()).toEqual({ companyId: 'co-kusa', branchId: 'br-sfax' });
+  });
+
+  it('bouton « Ajouter un employé (directeur) » d’une branche et d’une entreprise', () => {
+    const branch = component.branches().find((item) => item.id === 'br-sfax')!;
+    component.openNewHead('branch', branch);
+    expect(component.employeePreset()).toEqual({
+      companyId: 'co-kusa',
+      branchId: 'br-sfax',
+      leadership: 'BRANCH_DIRECTOR',
+    });
+    const company = component.companies()[0];
+    component.openNewHead('company', company);
+    expect(component.employeePreset()).toEqual({ companyId: 'co-kusa', leadership: 'COMPANY_DIRECTOR' });
+  });
+
+  it('nomme le directeur d’entreprise depuis la fenêtre de modification', () => {
+    component.editCompany(component.companies()[0]);
+    component.entityForm.controls.responsibleId.setValue('emp-2');
+    component.saveEntity();
+    expect(http.expectOne(`${BASE}/companies/co-kusa`).request.body).toEqual(
+      jasmine.objectContaining({ directorEmployeeId: 'emp-2', leadershipPermissionMode: 'MERGE' }),
+    );
+  });
+
+  it('alerte si le chef remplacé n’a pas de rôle d’origine, avec un lien vers sa fiche', () => {
+    const data = chart();
+    data.departments[0].managerEmployeeId = 'emp-2';
+    data.employees[1].user = { roles: [] };
+    component.departments.set(data.departments);
+    component.employees.set(data.employees);
+
+    component.editDepartment(data.departments[0]);
+    component.entityForm.controls.responsibleId.setValue('emp-1');
+    component.saveEntity();
+    http.expectNone(`${BASE}/departments/dep-rh`);
+    expect(component.originAlert()).toEqual({
+      id: 'emp-2',
+      name: 'Sami Gharbi',
+      title: 'chef du département « Ressources humaines »',
+    });
+
+    // Un chef désactivé n'a plus de droits : il peut être remplacé.
+    component.originAlert.set(null);
+    component.employees.set(data.employees.map((item) => (item.id === 'emp-2' ? { ...item, status: 'INACTIVE' as const } : item)));
+    component.saveEntity();
+    expect(component.originAlert()).toBeNull();
+    http.expectOne(`${BASE}/departments/dep-rh`);
+    component.employees.set(data.employees);
+    component.editDepartment(data.departments[0]);
+
+    // Même contrôle avant de créer un nouveau chef depuis l'organigramme.
+    component.originAlert.set(null);
+    component.openNewHead('department', data.departments[0]);
+    expect(component.employeePreset()).toBeNull();
+    expect(component.originAlert()?.id).toBe('emp-2');
+  });
+
+  it('bouton « Ajouter un employé (chef) » d’un département : poste Chef de département', () => {
+    const department = component.departments().find((item) => item.id === 'dep-rh')!;
+    component.openNewHead('department', department);
+    expect(component.employeePreset()).toEqual(
+      jasmine.objectContaining({ departmentId: 'dep-rh', teamId: null, leadership: 'DEPARTMENT_HEAD' }),
+    );
   });
 
   it('crée une équipe dans un département', () => {
@@ -350,6 +487,7 @@ describe('OrganizationComponent', () => {
       departmentId: 'dep-rh',
       name: 'Recrutement',
       leadEmployeeId: proposed[0].id,
+      leadershipPermissionMode: 'MERGE',
     });
   });
 

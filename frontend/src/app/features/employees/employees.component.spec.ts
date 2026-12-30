@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { API_URL } from '../../core/api';
 import { AuthService } from '../../core/auth/auth.service';
 import { EmployeeReferenceData } from '../../core/employees/employees-api.service';
@@ -46,6 +46,90 @@ function yearsAgo(years: number): string {
   date.setFullYear(date.getFullYear() - years);
   return date.toISOString().slice(0, 10);
 }
+
+describe('EmployeesComponent — popup « Ajouter un employé » de l’organigramme', () => {
+  let fixture: ComponentFixture<EmployeesComponent>;
+  let http: HttpTestingController;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [EmployeesComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: AuthService, useValue: { hasPermission: () => true } },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(EmployeesComponent);
+    http = TestBed.inject(HttpTestingController);
+    fixture.componentRef.setInput('preset', {
+      companyId: 'co-kusa',
+      branchId: 'br-tunis',
+      departmentId: 'dep-it',
+      teamId: 'team-dev',
+      leadership: 'TEAM_LEAD',
+    });
+    fixture.detectChanges();
+    http.expectOne(`${API_URL}/employees`).flush([]);
+    http.expectOne(`${API_URL}/employees/reference-data`).flush(REFERENCE_DATA);
+    await fixture.whenStable();
+    fixture.detectChanges();
+  });
+
+  afterEach(() => http.match(() => true));
+
+  it('affiche seulement le formulaire, préremplit et verrouille l’affectation et le poste', () => {
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('.employees-page')).toBeNull();
+    expect(element.querySelector('dialog.employee-dialog')).not.toBeNull();
+
+    const controls = fixture.componentInstance.employeeForm.controls;
+    for (const name of ['companyId', 'branchId', 'departmentId', 'teamId', 'post'] as const) {
+      expect(controls[name].disabled).withContext(name).toBeTrue();
+    }
+    expect(controls.post.value).toBe('LEAD:TEAM_LEAD');
+    expect(controls.teamId.value).toBe('team-dev');
+    expect(controls.isTeamLead.value).toBeTrue();
+  });
+
+  it('enregistre depuis la popup et prévient l’organigramme', () => {
+    const component = fixture.componentInstance;
+    const created: unknown[] = [];
+    component.created.subscribe((employee) => created.push(employee));
+    component.employeeForm.patchValue({
+      lastName: 'Ben Salah',
+      firstName: 'Éloïse',
+      username: 'bensalah.eloise',
+      birthDate: yearsAgo(30),
+      cin: '12345678',
+      address: '10 rue de Carthage, Tunis',
+      email: 'eloise@example.com',
+      phone: '+216 22 333 444',
+      roleId: 'role-employee',
+      hiredAt: yearsAgo(2),
+      experienceId: 'exp-junior',
+      contractTypeId: 'ct-cdi',
+    });
+    component.saveEmployee();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === `${API_URL}/employees`);
+    expect(request.request.body).toEqual(
+      jasmine.objectContaining({
+        companyId: 'co-kusa',
+        branchId: 'br-tunis',
+        departmentId: 'dep-it',
+        teamId: 'team-dev',
+        ledTeamId: 'team-dev',
+        roleId: 'role-employee',
+        leadershipPermissionMode: 'MERGE',
+      }),
+    );
+    request.flush({ id: 'emp-1', employeeNumber: 'EMP-0001', firstName: 'Éloïse', lastName: 'Ben Salah', status: 'ACTIVE' });
+    expect(created.length).toBe(1);
+  });
+});
 
 describe('EmployeesComponent — formulaire employé', () => {
   let fixture: ComponentFixture<EmployeesComponent>;
@@ -414,6 +498,7 @@ describe('EmployeesComponent — formulaire employé', () => {
       branchId: 'br-tunis',
       departmentId: 'dep-it',
       teamId: 'team-dev',
+      directedCompanyId: null,
       directedBranchId: null,
       managedDepartmentId: null,
       ledTeamId: null,
@@ -455,6 +540,166 @@ describe('EmployeesComponent — formulaire employé', () => {
     expect(request.request.body).toEqual(
       jasmine.objectContaining({ teamId: 'team-dev', departmentId: 'dep-it', managedDepartmentId: 'dep-it', ledTeamId: null }),
     );
+  });
+
+  it('le poste « Chef d’équipe » rend l’équipe obligatoire et coche la responsabilité, en direct', () => {
+    fillValidForm();
+    const controls = component.employeeForm.controls;
+    controls.post.setValue('LEAD:TEAM_LEAD');
+    component.onPostChange();
+
+    // Le rôle d'origine est conservé ; l'équipe devient obligatoire.
+    expect(controls.roleId.value).toBe('role-employee');
+    expect(controls.teamId.hasError('required')).toBeTrue();
+    expect(component.stepError(3)).not.toBe('');
+    controls.teamId.markAsTouched();
+    expect(component.fieldError('teamId')).toContain('choisissez l’équipe dirigée');
+
+    controls.teamId.setValue('team-dev');
+    component.onTeamChange();
+    expect(controls.isTeamLead.value).toBeTrue();
+    expect(component.stepError(3)).toBe('');
+
+    // Retour à un poste ordinaire : l'équipe redevient facultative et la responsabilité est retirée.
+    controls.post.setValue('role-employee');
+    component.onPostChange();
+    expect(controls.isTeamLead.value).toBeFalse();
+    expect(controls.teamId.hasError('required')).toBeFalse();
+  });
+
+  it('directeur de branche : branche obligatoire ; département obligatoire pour un chef de département', () => {
+    fillValidForm();
+    const controls = component.employeeForm.controls;
+    controls.post.setValue('LEAD:BRANCH_DIRECTOR');
+    component.onPostChange();
+    expect(controls.isBranchDirector.value).toBeTrue();
+    controls.branchId.setValue('');
+    component.onBranchChange();
+    expect(controls.branchId.hasError('required')).toBeTrue();
+    expect(controls.isBranchDirector.value).toBeFalse();
+
+    controls.post.setValue('LEAD:DEPARTMENT_HEAD');
+    component.onPostChange();
+    expect(controls.branchId.hasError('required')).toBeFalse();
+    expect(controls.departmentId.hasError('required')).toBeTrue();
+  });
+
+  it('nomme un directeur de branche en mode « Remplacer » : le mode est envoyé avec son rôle d’origine', () => {
+    fillValidForm();
+    component.employeeForm.controls.post.setValue('LEAD:BRANCH_DIRECTOR');
+    component.onPostChange();
+    component.employeeForm.controls.leadershipMode.setValue('REPLACE');
+    component.saveEmployee();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === `${API_URL}/employees`);
+    expect(request.request.body).toEqual(
+      jasmine.objectContaining({
+        roleId: 'role-employee',
+        directedBranchId: 'br-tunis',
+        leadershipPermissionMode: 'REPLACE',
+      }),
+    );
+  });
+
+  it('rôle d’origine facultatif pour un responsable : la fiche est envoyée sans rôle', () => {
+    fillValidForm();
+    const controls = component.employeeForm.controls;
+    controls.post.setValue('LEAD:COMPANY_DIRECTOR');
+    component.onPostChange();
+    controls.roleId.setValue('');
+    expect(controls.roleId.valid).toBeTrue();
+    expect(controls.isCompanyDirector.value).toBeTrue();
+    component.saveEmployee();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === `${API_URL}/employees`);
+    expect(request.request.body.roleId).toBeUndefined();
+    expect(request.request.body).toEqual(jasmine.objectContaining({ directedCompanyId: 'co-kusa' }));
+
+    // Poste ordinaire : redevient obligatoire.
+    controls.post.setValue('');
+    component.onPostChange();
+    expect(controls.roleId.hasError('required')).toBeTrue();
+  });
+
+  it('lien « ?focus=<id> » de l’alerte : retire les filtres pour montrer l’employé dans l’annuaire', async () => {
+    const employee = {
+      id: 'emp-old',
+      employeeNumber: 'EMP-0001',
+      firstName: 'Ali',
+      lastName: 'Mansour',
+      status: 'ACTIVE' as const,
+    };
+    component.employees.set([employee]);
+    component.search.set('introuvable');
+    expect(component.employeesPager.items()).toEqual([]);
+
+    await TestBed.inject(Router).navigate([], { queryParams: { focus: 'emp-old' } });
+    await fixture.whenStable();
+    expect(component.search()).toBe('');
+    expect(component.employeesPager.items().map((item) => item.id)).toEqual(['emp-old']);
+  });
+
+  it('alerte avant de remplacer un directeur qui n’a pas de rôle d’origine', () => {
+    component.referenceData.set({
+      ...REFERENCE_DATA,
+      companies: [{ id: 'co-kusa', name: 'Kusa', directorEmployeeId: 'emp-old' }],
+    });
+    component.employees.set([
+      {
+        id: 'emp-old',
+        employeeNumber: 'EMP-0001',
+        firstName: 'Ali',
+        lastName: 'Mansour',
+        status: 'ACTIVE',
+        user: { id: 'u', email: 'a@b.c', username: 'mansour.ali', status: 'ACTIVE', roles: [] },
+      },
+    ]);
+    fillValidForm();
+    component.employeeForm.controls.post.setValue('LEAD:COMPANY_DIRECTOR');
+    component.onPostChange();
+    component.saveEmployee();
+
+    http.expectNone((req) => req.method === 'POST' && req.url === `${API_URL}/employees`);
+    expect(component.originAlert()).toEqual({
+      id: 'emp-old',
+      name: 'Ali Mansour',
+      title: 'directeur de l’entreprise « Kusa »',
+    });
+  });
+
+  it('en modification, la liste « Poste » affiche sa responsabilité, son rôle d’origine et son mode', () => {
+    component.referenceData.set({
+      ...REFERENCE_DATA,
+      departments: REFERENCE_DATA.departments.map((department) =>
+        department.id === 'dep-it' ? { ...department, managerEmployeeId: 'emp-9' } : department,
+      ),
+    });
+    component.editEmployee({
+      id: 'emp-9',
+      employeeNumber: 'EMP-0009',
+      firstName: 'Sami',
+      lastName: 'Trabelsi',
+      status: 'ACTIVE',
+      companyId: 'co-kusa',
+      branchId: 'br-tunis',
+      departmentId: 'dep-it',
+      leadershipPermissionMode: 'REPLACE',
+      user: {
+        id: 'user-9',
+        email: 'sami@example.com',
+        username: 'trabelsi.sami',
+        status: 'ACTIVE',
+        roles: [{ role: { id: 'role-employee', code: 'EMPLOYEE', name: 'Employé' } }],
+      },
+    });
+
+    const controls = component.employeeForm.controls;
+    expect(controls.post.value).toBe('LEAD:DEPARTMENT_HEAD');
+    expect(controls.roleId.value).toBe('role-employee');
+    expect(controls.leadershipMode.value).toBe('REPLACE');
+    expect(controls.isDepartmentManager.value).toBeTrue();
+    controls.departmentId.setValue('');
+    expect(controls.departmentId.hasError('required')).toBeTrue();
   });
 
   it('le département est facultatif : un employé peut être rattaché à l’entreprise seulement', () => {

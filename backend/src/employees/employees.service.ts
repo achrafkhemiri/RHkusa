@@ -28,6 +28,11 @@ import {
   resolveLeadership,
   sameLeadership,
 } from './leadership';
+import {
+  assertHoldersHaveOriginRole,
+  holdersOf,
+  syncLeadershipPermissions,
+} from './leadership-permissions';
 import { EmployeeHistoryType, EmployeeStatus, Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
@@ -452,13 +457,14 @@ export class EmployeesService implements OnModuleInit {
         orderBy: { label: 'asc' },
       }),
       this.prisma.role.findMany({
-        // Le super administrateur et les rôles de responsabilité (attribués par l'organigramme) ne sont pas des postes.
-        where: { code: { notIn: [ADMIN_ROLE_CODE, ...LEADERSHIP_ROLE_CODES] } },
+        // Le super administrateur n'est pas un poste ; les rôles de responsabilité sont des postes
+        // à part (attribués en dirigeant une unité) : renvoyés séparément.
+        where: { code: { not: ADMIN_ROLE_CODE } },
         select: { id: true, code: true, name: true },
         orderBy: { name: 'asc' },
       }),
       this.prisma.company.findMany({
-        select: { id: true, name: true },
+        select: { id: true, name: true, directorEmployeeId: true },
         orderBy: { name: 'asc' },
       }),
       this.prisma.branch.findMany({
@@ -499,7 +505,11 @@ export class EmployeesService implements OnModuleInit {
       experiences,
       contractTypes,
       qualifications,
-      roles,
+      roles: roles.filter((role) => !isLeadershipRole(role.code)),
+      // Postes de responsabilité, dans l'ordre de la hiérarchie : branche, département, équipe.
+      leadershipPosts: LEADERSHIP_ROLE_CODES.flatMap((code) =>
+        roles.filter((role) => role.code === code),
+      ),
       // Unités de son périmètre (lecture ou gestion des employés) et leurs parents.
       ...(await this.visibleUnitsOf(user, {
         companies,
@@ -689,10 +699,22 @@ export class EmployeesService implements OnModuleInit {
       : (await this.suggestUsername(firstName, lastName)).username;
 
     await this.assertUniqueIdentity({ email, cin, phone, username });
-    await this.requireRole(dto.roleId);
-    await assertMayChangeConfigAccess(this.prisma, actorId, {
-      assignedRoleIds: [dto.roleId],
-    });
+    // Le rôle d'origine est facultatif pour un responsable (il peut être réglé plus tard).
+    const leads = Boolean(
+      dto.directedCompanyId ||
+      dto.directedBranchId ||
+      dto.managedDepartmentId ||
+      dto.ledTeamId,
+    );
+    if (!dto.roleId && !leads) {
+      throw new BadRequestException('Choisissez le poste de l’employé');
+    }
+    if (dto.roleId) {
+      await this.requireRole(dto.roleId);
+      await assertMayChangeConfigAccess(this.prisma, actorId, {
+        assignedRoleIds: [dto.roleId],
+      });
+    }
     for (const field of REFERENCE_FIELDS) {
       const id = dto[field];
       if (id) {
@@ -716,6 +738,11 @@ export class EmployeesService implements OnModuleInit {
       dto,
       NO_LEADERSHIP,
     );
+    // Les responsables remplacés doivent avoir un rôle d'origine à retrouver.
+    await assertHoldersHaveOriginRole(
+      this.prisma,
+      await holdersOf(this.prisma, leadership),
+    );
 
     const employeeNumber =
       dto.employeeNumber?.trim() || (await this.nextEmployeeNumber());
@@ -731,7 +758,13 @@ export class EmployeesService implements OnModuleInit {
             username,
             passwordHash,
             mustChangePassword: true,
-            roles: { create: [{ role: { connect: { id: dto.roleId } } }] },
+            ...(dto.roleId
+              ? {
+                  roles: {
+                    create: [{ role: { connect: { id: dto.roleId } } }],
+                  },
+                }
+              : {}),
           },
           select: { id: true },
         });
@@ -785,6 +818,7 @@ export class EmployeesService implements OnModuleInit {
           },
           select: { id: true },
         });
+        const replaced = await holdersOf(transaction, leadership);
         await applyLeadership(transaction, created.id, leadership);
         await transaction.employeeHistory.create({
           data: {
@@ -794,6 +828,15 @@ export class EmployeesService implements OnModuleInit {
             description: `Création de la fiche employé et du compte ${username}`,
           },
         });
+        // Nomination : sauvegarde du rôle d'origine ; les responsables remplacés le retrouvent.
+        await syncLeadershipPermissions(
+          transaction,
+          [created.id, ...replaced],
+          {
+            actorId,
+            modes: { [created.id]: dto.leadershipPermissionMode },
+          },
+        );
         return withInterims(
           await transaction.employee.findUniqueOrThrow({
             where: { id: created.id },
@@ -903,6 +946,21 @@ export class EmployeesService implements OnModuleInit {
       previousLeadership,
     );
     const leadershipChanged = !sameLeadership(previousLeadership, leadership);
+    if (leadershipChanged) {
+      await assertHoldersHaveOriginRole(
+        this.prisma,
+        (await holdersOf(this.prisma, leadership)).filter(
+          (id) => id !== employeeId,
+        ),
+      );
+      // Il quitte tout poste de responsable : il lui faut un rôle d'origine.
+      const leavesAll =
+        sameLeadership(leadership, NO_LEADERSHIP) &&
+        !sameLeadership(previousLeadership, NO_LEADERSHIP);
+      if (leavesAll && user && !dto.roleId) {
+        await assertHoldersHaveOriginRole(this.prisma, [employeeId]);
+      }
+    }
     const skillCategoriesChanged = dto.skillCategoryIds !== undefined;
     const qualificationsChanged =
       dto.qualificationIds !== undefined || dto.qualificationId !== undefined;
@@ -1045,9 +1103,24 @@ export class EmployeesService implements OnModuleInit {
           },
         });
 
+        const replaced = leadershipChanged
+          ? (await holdersOf(transaction, leadership)).filter(
+              (id) => id !== employeeId,
+            )
+          : [];
         if (leadershipChanged) {
           await applyLeadership(transaction, employeeId, leadership);
         }
+        // Nomination, changement de mode, départ ou remplacement : sauvegarde ou rétablissement.
+        await syncLeadershipPermissions(
+          transaction,
+          [employeeId, ...replaced],
+          {
+            actorId,
+            modes: { [employeeId]: dto.leadershipPermissionMode },
+            refreshBackup: roleChange ? [employeeId] : [],
+          },
+        );
 
         if (dto.monthlyGrossSalary != null) {
           await this.saveSalary(

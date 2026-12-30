@@ -15,7 +15,6 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Observable, catchError, map, of, switchMap, tap } from 'rxjs';
-import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { findDuplicate } from '../../shared/duplicates';
 import { apiErrorMessage } from '../../core/http-error';
@@ -29,6 +28,13 @@ import {
   OrganizationChart,
   Team,
 } from '../../core/organization/organization-api.service';
+import type { LeadershipPermissionMode, SavedEmployee } from '../../core/employees/employees-api.service';
+import { EmployeePreset, EmployeesComponent } from '../employees/employees.component';
+import {
+  OriginRoleAlertComponent,
+  OriginRoleHolder,
+  lacksOriginRole,
+} from '../../shared/origin-role-alert/origin-role-alert.component';
 
 export type EntityKind = 'company' | 'branch' | 'department' | 'team';
 
@@ -104,9 +110,9 @@ function readExpanded(): Set<string> {
 
 @Component({
   selector: 'app-organization',
-  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink],
+  imports: [EmployeesComponent, NgTemplateOutlet, OriginRoleAlertComponent, ReactiveFormsModule],
   templateUrl: './organization.component.html',
-  styleUrl: './organization.component.scss',
+  styleUrls: ['./organization.component.scss', './organization-leadership.css'],
 })
 export class OrganizationComponent implements OnInit, OnDestroy {
   private readonly api = inject(OrganizationApiService);
@@ -163,10 +169,20 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     /** Manager du département ou chef d'équipe (valideurs des workflows). */
     responsibleId: new FormControl('', { nonNullable: true }),
     branchId: new FormControl('', { nonNullable: true }),
+    /** Responsable nommé : permissions fusionnées avec son rôle d'origine ou remplacées. */
+    leadershipMode: new FormControl<LeadershipPermissionMode>('MERGE', { nonNullable: true }),
   });
 
+  /** Popup « Ajouter un employé » : création du chef, affectation imposée par le contexte. */
+  readonly employeePreset = signal<EmployeePreset | null>(null);
+  /** Identifiants du chef créé depuis la popup, à transmettre à l'employé. */
+  readonly createdHead = signal<{ fullName: string; outcome: string; username?: string; temporaryPassword?: string } | null>(null);
+  private presetOutcome = '';
+  /** Responsable remplacé ou retiré sans rôle d'origine : alerte, l'enregistrement est bloqué. */
+  readonly originAlert = signal<OriginRoleHolder | null>(null);
+
   /** Valeur saisie dans la fenêtre, suivie en direct pour signaler les doublons. */
-  private readonly entityValue = toSignal(this.entityForm.valueChanges, {
+  readonly entityValue = toSignal(this.entityForm.valueChanges, {
     initialValue: this.entityForm.getRawValue(),
   });
 
@@ -632,6 +648,8 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       address: company.address ?? '',
       phone: company.phone ?? '',
       taxId: company.taxId ?? '',
+      responsibleId: company.directorEmployeeId ?? '',
+      leadershipMode: this.modeOf(company.directorEmployeeId),
     });
   }
 
@@ -646,6 +664,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       name: branch.name,
       address: branch.address ?? '',
       responsibleId: branch.directorEmployeeId ?? '',
+      leadershipMode: this.modeOf(branch.directorEmployeeId),
     });
   }
 
@@ -661,6 +680,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       name: department.name,
       branchId: department.branchId ?? '',
       responsibleId: department.managerEmployeeId ?? '',
+      leadershipMode: this.modeOf(department.managerEmployeeId),
     });
   }
 
@@ -671,7 +691,11 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       id: team.id,
       departmentId: team.departmentId,
     });
-    this.entityForm.patchValue({ name: team.name, responsibleId: team.leadEmployeeId ?? '' });
+    this.entityForm.patchValue({
+      name: team.name,
+      responsibleId: team.leadEmployeeId ?? '',
+      leadershipMode: this.modeOf(team.leadEmployeeId),
+    });
   }
 
   entityTitle(state: EntityDialogState): string {
@@ -705,7 +729,10 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     const team = state.kind === 'team' ? this.teams().find((item) => item.id === state.id) : null;
     return this.employees().filter((employee) => {
       if (employee.status !== 'ACTIVE') return false;
-      if (state.kind === 'branch') return employee.branchId === state.id;
+      // Directeur d'entreprise ou de branche : tout employé actif de l'entreprise (il est
+      // rattaché automatiquement à la branche).
+      if (state.kind === 'company') return employee.companyId === state.id;
+      if (state.kind === 'branch') return employee.companyId === state.companyId;
       if (state.kind === 'department') return employee.departmentId === state.id;
       return (
         employee.teamId === state.id ||
@@ -852,7 +879,21 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     return state.companyId ? this.branchesOf(state.companyId) : [];
   }
 
-  saveEntity(): void {
+  /** Mode des permissions d'un responsable (fusionnées par défaut). */
+  private modeOf(employeeId?: string | null): LeadershipPermissionMode {
+    return this.employees().find((employee) => employee.id === employeeId)?.leadershipPermissionMode ?? 'MERGE';
+  }
+
+  /** Responsable choisi dans la fenêtre : on propose son mode actuel. */
+  onResponsibleChange(): void {
+    this.entityForm.controls.leadershipMode.setValue(this.modeOf(this.entityForm.controls.responsibleId.value));
+  }
+
+  /**
+   * @param withNewHead « Ajouter et créer son chef » : le département ou l'équipe est créé
+   *   sans chef, puis la popup de création d'un employé s'ouvre, déjà affecté et nommé chef.
+   */
+  saveEntity(withNewHead = false): void {
     const state = this.entityDialogState();
     if (!state || this.saving()) return;
     if (this.entityForm.invalid) {
@@ -880,6 +921,13 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       this.dialogError.set(conflict);
       return;
     }
+    // Le responsable actuel serait remplacé ou retiré : il lui faut un rôle d'origine.
+    if (state.mode === 'edit') {
+      const holder = this.currentHolder(state.kind, state.id);
+      if (holder && holder !== (value.responsibleId || null) && this.alertIfNoOriginRole(holder, this.holderTitle(state.kind, name))) {
+        return;
+      }
+    }
     const optional = (text: string) => text.trim() || null;
     let logoFailed = false;
     const request = this.entityRequest(state, {
@@ -888,7 +936,8 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       address: optional(value.address),
       phone: optional(value.phone),
       branchId: value.branchId || null,
-      responsibleId: value.responsibleId || null,
+      responsibleId: withNewHead ? null : value.responsibleId || null,
+      leadershipMode: value.leadershipMode,
     }).pipe(
       switchMap((saved) => {
         const logo = state.kind === 'company' ? this.logoRequest(saved as Company) : null;
@@ -913,9 +962,14 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     this.saving.set(true);
     this.dialogError.set('');
     request.subscribe({
-      next: () => {
+      next: (saved) => {
         this.saving.set(false);
         this.closeEntityDialog();
+        if (withNewHead) {
+          this.load();
+          this.openNewHead(state.kind, saved as Company | Branch | Department | Team);
+          return;
+        }
         const { feminine, noun } = KIND_LABELS[state.kind];
         if (logoFailed) {
           this.load();
@@ -944,9 +998,12 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       address: string | null;
       phone: string | null;
       branchId: string | null;
+      leadershipMode: LeadershipPermissionMode;
     },
   ): Observable<unknown> {
     const id = state.mode === 'edit' ? state.id : undefined;
+    // Mode des permissions : envoyé seulement avec un responsable.
+    const mode = value.responsibleId ? { leadershipPermissionMode: value.leadershipMode } : {};
     switch (state.kind) {
       case 'company': {
         const payload = {
@@ -958,7 +1015,8 @@ export class OrganizationComponent implements OnInit, OnDestroy {
         if (!id) return this.api.createCompany(payload);
         // Un matricule laissé vide sur une ancienne entreprise n'est pas envoyé.
         const { taxId, ...rest } = payload;
-        return this.api.updateCompany(id, taxId ? payload : rest);
+        const director = { directorEmployeeId: value.responsibleId, ...mode };
+        return this.api.updateCompany(id, taxId ? { ...payload, ...director } : { ...rest, ...director });
       }
       case 'branch':
         return id
@@ -966,31 +1024,37 @@ export class OrganizationComponent implements OnInit, OnDestroy {
               name: value.name,
               address: value.address,
               directorEmployeeId: value.responsibleId,
+              ...mode,
             })
           : this.api.createBranch({
               companyId: state.companyId ?? '',
               name: value.name,
               address: value.address,
+              directorEmployeeId: value.responsibleId,
+              ...mode,
             });
       case 'department':
         return id
           ? this.api.updateDepartment(id, {
               name: value.name,
               managerEmployeeId: value.responsibleId,
+              ...mode,
             })
           : this.api.createDepartment({
               companyId: state.companyId ?? '',
               branchId: value.branchId,
               name: value.name,
               managerEmployeeId: value.responsibleId,
+              ...mode,
             });
       case 'team':
         return id
-          ? this.api.updateTeam(id, { name: value.name, leadEmployeeId: value.responsibleId })
+          ? this.api.updateTeam(id, { name: value.name, leadEmployeeId: value.responsibleId, ...mode })
           : this.api.createTeam({
               departmentId: state.departmentId ?? '',
               name: value.name,
               leadEmployeeId: value.responsibleId,
+              ...mode,
             });
     }
   }
@@ -1026,6 +1090,135 @@ export class OrganizationComponent implements OnInit, OnDestroy {
     if (event.target === this.entityDialog?.nativeElement) this.closeEntityDialog();
   }
 
+  // ─── « Ajouter un employé » : création du chef depuis l'organigramme ────────
+
+  /**
+   * Ouvre la popup de création d'un employé, déjà affecté (entreprise, branche, département,
+   * équipe) et nommé chef de ce département ou de cette équipe ; ces champs sont verrouillés.
+   */
+  openNewHead(kind: EntityKind, unit: Company | Branch | Department | Team): void {
+    const holder = this.currentHolder(kind, unit.id);
+    const title = this.holderTitle(kind, unit.name);
+    // Le responsable actuel serait remplacé : il lui faut un rôle d'origine à retrouver.
+    if (this.alertIfNoOriginRole(holder, title)) return;
+    if (kind === 'company') {
+      this.openPreset({ companyId: unit.id, leadership: 'COMPANY_DIRECTOR' }, `nommé ${title}`);
+      return;
+    }
+    if (kind === 'branch') {
+      const branch = unit as Branch;
+      this.openPreset(
+        { companyId: branch.companyId, branchId: branch.id, leadership: 'BRANCH_DIRECTOR' },
+        `nommé ${title}`,
+      );
+      return;
+    }
+    const departmentId = kind === 'department' ? unit.id : (unit as Team).departmentId;
+    const department =
+      kind === 'department' ? (unit as Department) : this.departments().find((item) => item.id === departmentId);
+    if (!department) return;
+    this.openPreset(
+      {
+        companyId: department.companyId,
+        branchId: department.branchId ?? null,
+        departmentId,
+        teamId: kind === 'team' ? unit.id : null,
+        leadership: kind === 'department' ? 'DEPARTMENT_HEAD' : 'TEAM_LEAD',
+      },
+      `nommé ${title}`,
+    );
+  }
+
+  /**
+   * « Ajouter un employé » au département ou à l'équipe : au lieu de choisir un employé
+   * existant, on crée directement un nouveau collaborateur, déjà affecté (poste au choix).
+   */
+  createNewMember(): void {
+    const state = this.assignState();
+    if (!state) return;
+    const department = this.departments().find((item) => item.id === state.departmentId);
+    if (!department) return;
+    this.closeAssign();
+    this.openPreset(
+      {
+        companyId: state.companyId,
+        branchId: department.branchId ?? null,
+        departmentId: state.departmentId,
+        teamId: state.kind === 'team' ? state.id : null,
+      },
+      state.kind === 'team' ? `ajouté à l’équipe « ${state.name} »` : `ajouté au département « ${state.name} »`,
+    );
+  }
+
+  /**
+   * « Ajouter un employé » à l'entreprise ou à la branche : popup de création d'un nouveau
+   * collaborateur, déjà rattaché (entreprise, et branche le cas échéant) ; poste au choix.
+   */
+  addMember(kind: 'company' | 'branch', unit: Company | Branch): void {
+    if (kind === 'company') {
+      this.openPreset({ companyId: unit.id }, `ajouté à l’entreprise « ${unit.name} »`);
+      return;
+    }
+    const branch = unit as Branch;
+    this.openPreset({ companyId: branch.companyId, branchId: branch.id }, `ajouté à la branche « ${branch.name} »`);
+  }
+
+  private openPreset(preset: EmployeePreset, outcome: string): void {
+    this.presetOutcome = outcome;
+    this.success.set('');
+    this.createdHead.set(null);
+    this.employeePreset.set(preset);
+  }
+
+  onHeadCreated(employee: SavedEmployee): void {
+    const fullName = `${employee.firstName} ${employee.lastName}`;
+    this.createdHead.set({
+      fullName,
+      outcome: this.presetOutcome,
+      username: employee.account?.username,
+      temporaryPassword: employee.account?.temporaryPassword,
+    });
+    this.success.set(`${fullName} a été créé et ${this.presetOutcome}.`);
+    this.load();
+  }
+
+  // ─── Responsable sans rôle d'origine ────────────────────────────────────────
+
+  /** Responsable actuel d'une unité. */
+  private currentHolder(kind: EntityKind, id?: string): string | null {
+    if (!id) return null;
+    switch (kind) {
+      case 'company':
+        return this.companies().find((item) => item.id === id)?.directorEmployeeId ?? null;
+      case 'branch':
+        return this.branches().find((item) => item.id === id)?.directorEmployeeId ?? null;
+      case 'department':
+        return this.departments().find((item) => item.id === id)?.managerEmployeeId ?? null;
+      case 'team':
+        return this.teams().find((item) => item.id === id)?.leadEmployeeId ?? null;
+    }
+  }
+
+  private holderTitle(kind: EntityKind, name: string): string {
+    return {
+      company: `directeur de l’entreprise « ${name} »`,
+      branch: `directeur de la branche « ${name} »`,
+      department: `chef du département « ${name} »`,
+      team: `chef de l’équipe « ${name} »`,
+    }[kind];
+  }
+
+  /**
+   * Le responsable qui serait remplacé ou retiré n'a pas de rôle d'origine : on l'explique,
+   * avec un lien vers sa fiche pour lui en attribuer un, et on n'enregistre pas.
+   */
+  private alertIfNoOriginRole(holderId: string | null, title: string): boolean {
+    const holder = this.employees().find((employee) => employee.id === holderId);
+    if (!holder || !lacksOriginRole(holder)) return false;
+    this.originAlert.set({ id: holder.id, name: `${holder.firstName} ${holder.lastName}`, title });
+    return true;
+  }
+
   private openEntityDialog(state: EntityDialogState): void {
     this.entityForm.reset({
       name: '',
@@ -1034,6 +1227,7 @@ export class OrganizationComponent implements OnInit, OnDestroy {
       taxId: '',
       branchId: '',
       responsibleId: '',
+      leadershipMode: 'MERGE',
     });
     this.resetDialogLogo();
     this.entityDialogState.set(state);

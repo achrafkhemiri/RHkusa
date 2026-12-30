@@ -12,6 +12,9 @@ describe('rôles de responsabilité', () => {
     expect(leadershipCodesOf({ managedDepartments: [{}] })).toEqual([
       'DEPARTMENT_HEAD',
     ]);
+    expect(
+      leadershipCodesOf({ directedCompanies: [{}], ledTeams: [{}] }),
+    ).toEqual(['COMPANY_DIRECTOR', 'TEAM_LEAD']);
   });
 
   it('crée seulement les rôles manquants, avec les permissions par défaut', async () => {
@@ -27,8 +30,9 @@ describe('rôles de responsabilité', () => {
 
     const created = await ensureLeadershipRoles(prisma as never);
 
-    expect(created).toBe(2);
-    expect(prisma.role.create).toHaveBeenCalledTimes(2);
+    // Directeur d'entreprise, directeur de branche et chef de département.
+    expect(created).toBe(3);
+    expect(prisma.role.create).toHaveBeenCalledTimes(3);
     expect(prisma.role.create).toHaveBeenCalledWith({
       data: {
         code: 'BRANCH_DIRECTOR',
@@ -49,6 +53,7 @@ describe('rôles de responsabilité', () => {
         findMany: jest
           .fn()
           .mockResolvedValue([
+            { code: 'COMPANY_DIRECTOR' },
             { code: 'BRANCH_DIRECTOR' },
             { code: 'DEPARTMENT_HEAD' },
             { code: 'TEAM_LEAD' },

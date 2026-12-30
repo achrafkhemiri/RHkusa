@@ -141,7 +141,8 @@ export class RolesService implements OnModuleInit {
 
   /** Nombre d'employés distincts par rôle de responsabilité, d'après l'organigramme. */
   private async leadershipHolders(): Promise<Record<string, number>> {
-    const [branches, departments, teams] = await Promise.all([
+    const [companies, branches, departments, teams] = await Promise.all([
+      this.prisma.company.findMany({ select: { directorEmployeeId: true } }),
       this.prisma.branch.findMany({ select: { directorEmployeeId: true } }),
       this.prisma.department.findMany({ select: { managerEmployeeId: true } }),
       this.prisma.team.findMany({ select: { leadEmployeeId: true } }),
@@ -149,6 +150,9 @@ export class RolesService implements OnModuleInit {
     const distinct = (ids: (string | null)[]) =>
       new Set(ids.filter((id): id is string => Boolean(id))).size;
     return {
+      COMPANY_DIRECTOR: distinct(
+        companies.map((item) => item.directorEmployeeId),
+      ),
       BRANCH_DIRECTOR: distinct(
         branches.map((item) => item.directorEmployeeId),
       ),

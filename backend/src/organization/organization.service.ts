@@ -11,6 +11,10 @@ import { existsSync } from 'node:fs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  assertHoldersHaveOriginRole,
+  syncLeadershipPermissions,
+} from '../employees/leadership-permissions';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import {
   employeeScopeWhere,
@@ -56,6 +60,8 @@ const employeeSelect = {
   branchId: true,
   departmentId: true,
   teamId: true,
+  // Responsable : permissions fusionnées (défaut) ou remplacées.
+  leadershipPermissionMode: true,
   user: {
     select: {
       roles: {
@@ -306,16 +312,110 @@ export class OrganizationService {
     );
   }
 
-  async createBranch(dto: CreateBranchDto) {
+  async createBranch(dto: CreateBranchDto, actorId?: string) {
     await this.requireCompany(dto.companyId);
     await this.assertBranchNameFree(dto.companyId, dto.name);
-    return this.prisma.branch.create({
+    const director = dto.directorEmployeeId
+      ? await this.requireDirectorCandidate(
+          dto.directorEmployeeId,
+          dto.companyId,
+        )
+      : null;
+    if (!director) {
+      return this.prisma.branch.create({
+        data: {
+          companyId: dto.companyId,
+          name: dto.name,
+          address: dto.address ?? null,
+        },
+        include: branchInclude,
+      });
+    }
+    return this.prisma.$transaction(async (transaction) => {
+      const branch = await transaction.branch.create({
+        data: {
+          companyId: dto.companyId,
+          name: dto.name,
+          address: dto.address ?? null,
+        },
+        select: { id: true, name: true },
+      });
+      await this.appointDirector(transaction, branch, director, actorId);
+      await syncLeadershipPermissions(transaction, [director.id], {
+        actorId,
+        modes: { [director.id]: dto.leadershipPermissionMode },
+      });
+      return transaction.branch.findUniqueOrThrow({
+        where: { id: branch.id },
+        include: branchInclude,
+      });
+    });
+  }
+
+  /** Directeur (d'entreprise ou de branche) : un employé actif de l'entreprise. */
+  private async requireDirectorCandidate(
+    employeeId: string,
+    companyId: string,
+  ) {
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: employeeId, companyId, status: 'ACTIVE' },
+      select: { id: true, branchId: true, departmentId: true },
+    });
+    if (!employee) {
+      throw new BadRequestException(
+        'Le directeur doit être un employé actif de cette entreprise.',
+      );
+    }
+    return employee;
+  }
+
+  /**
+   * Nomme le directeur et le rattache à la branche. S'il venait d'ailleurs, il quitte son
+   * département et son équipe, et les responsabilités devenues incohérentes lui sont retirées
+   * (chef d'un département ou d'une équipe d'une autre branche). Il ne dirige qu'une branche.
+   */
+  private async appointDirector(
+    transaction: Prisma.TransactionClient,
+    branch: { id: string; name: string },
+    employee: {
+      id: string;
+      branchId: string | null;
+      departmentId: string | null;
+    },
+    actorId?: string,
+  ) {
+    const moved = (employee.branchId ?? null) !== branch.id;
+    if (moved) {
+      await transaction.employee.update({
+        where: { id: employee.id },
+        data: { branchId: branch.id, departmentId: null, teamId: null },
+      });
+      await transaction.team.updateMany({
+        where: { leadEmployeeId: employee.id },
+        data: { leadEmployeeId: null },
+      });
+      await transaction.department.updateMany({
+        where: { managerEmployeeId: employee.id },
+        data: { managerEmployeeId: null },
+      });
+    }
+    await transaction.branch.updateMany({
+      where: { directorEmployeeId: employee.id, id: { not: branch.id } },
+      data: { directorEmployeeId: null },
+    });
+    await transaction.branch.update({
+      where: { id: branch.id },
+      data: { directorEmployeeId: employee.id },
+    });
+    await transaction.employeeHistory.create({
       data: {
-        companyId: dto.companyId,
-        name: dto.name,
-        address: dto.address ?? null,
+        employeeId: employee.id,
+        actorId: actorId ?? null,
+        type: 'PROFILE_UPDATED',
+        description: moved
+          ? `Nommé directeur de la branche « ${branch.name} » et rattaché à cette branche`
+          : `Nommé directeur de la branche « ${branch.name} »`,
       },
-      include: branchInclude,
     });
   }
 
@@ -352,6 +452,10 @@ export class OrganizationService {
         select: { id: true, name: true, branchId: true },
       });
       await this.appointManager(transaction, department, manager, actorId);
+      await syncLeadershipPermissions(transaction, [manager.id], {
+        actorId,
+        modes: { [manager.id]: dto.leadershipPermissionMode },
+      });
       return transaction.department.findUniqueOrThrow({
         where: { id: department.id },
         include: departmentInclude,
@@ -391,6 +495,10 @@ export class OrganizationService {
         select: { id: true, name: true },
       });
       await this.appointTeamLead(transaction, team, department, lead, actorId);
+      await syncLeadershipPermissions(transaction, [lead.id], {
+        actorId,
+        modes: { [lead.id]: dto.leadershipPermissionMode },
+      });
       return transaction.team.findUniqueOrThrow({
         where: { id: team.id },
         include: teamInclude,
@@ -547,14 +655,30 @@ export class OrganizationService {
             : `Rattaché au département « ${department.name} »`,
         },
       });
+      // Responsabilités retirées : son rôle d'origine et ses permissions sont rétablis.
+      await syncLeadershipPermissions(transaction, [employee.id], { actorId });
     });
     return { employeeId: employee.id, departmentId: department.id, teamId };
   }
 
   // ─── Modification ───────────────────────────────────────────────────────────
 
-  async updateCompany(id: string, dto: UpdateCompanyDto) {
+  async updateCompany(id: string, dto: UpdateCompanyDto, actorId?: string) {
     await this.requireCompany(id);
+    const current = await this.prisma.company.findUnique({
+      where: { id },
+      select: { directorEmployeeId: true },
+    });
+    const previousDirector = current?.directorEmployeeId ?? null;
+    if (dto.directorEmployeeId) {
+      await this.requireDirectorCandidate(dto.directorEmployeeId, id);
+    }
+    const directorChanged =
+      dto.directorEmployeeId !== undefined &&
+      dto.directorEmployeeId !== previousDirector;
+    if (directorChanged) {
+      await assertHoldersHaveOriginRole(this.prisma, [previousDirector]);
+    }
     if (dto.name !== undefined) {
       await this.assertCompanyNameFree(dto.name, id);
     }
@@ -563,23 +687,59 @@ export class OrganizationService {
     if (taxId) {
       await this.assertTaxIdFree(taxId, id);
     }
-    return presentCompany(
-      await this.prisma.company.update({
+    const company = await this.prisma.$transaction(async (transaction) => {
+      if (directorChanged && dto.directorEmployeeId) {
+        // Un employé ne dirige qu'une entreprise.
+        await transaction.company.updateMany({
+          where: {
+            directorEmployeeId: dto.directorEmployeeId,
+            id: { not: id },
+          },
+          data: { directorEmployeeId: null },
+        });
+      }
+      const updated = await transaction.company.update({
         where: { id },
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(taxId ? { taxId } : {}),
           ...(dto.address !== undefined ? { address: dto.address } : {}),
           ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
+          ...(dto.directorEmployeeId !== undefined
+            ? { directorEmployeeId: dto.directorEmployeeId }
+            : {}),
         },
-      }),
-    );
+      });
+      if (directorChanged && dto.directorEmployeeId) {
+        await transaction.employeeHistory.create({
+          data: {
+            employeeId: dto.directorEmployeeId,
+            actorId: actorId ?? null,
+            type: 'PROFILE_UPDATED',
+            description: `Nommé directeur de l’entreprise « ${updated.name} »`,
+          },
+        });
+      }
+      // Nouveau directeur : sauvegarde de son rôle d'origine ; l'ancien retrouve le sien.
+      await syncLeadershipPermissions(
+        transaction,
+        [dto.directorEmployeeId, previousDirector],
+        {
+          actorId,
+          modes: dto.directorEmployeeId
+            ? { [dto.directorEmployeeId]: dto.leadershipPermissionMode }
+            : {},
+        },
+      );
+      return updated;
+    });
+    return presentCompany(company);
   }
 
-  async updateBranch(id: string, dto: UpdateBranchDto) {
+  async updateBranch(id: string, dto: UpdateBranchDto, actorId?: string) {
     const branch = await this.prisma.branch.findUnique({
       where: { id },
-      select: { companyId: true },
+      select: { companyId: true, directorEmployeeId: true },
     });
     if (!branch) {
       throw new NotFoundException('Branche introuvable.');
@@ -587,23 +747,54 @@ export class OrganizationService {
     if (dto.name !== undefined) {
       await this.assertBranchNameFree(branch.companyId, dto.name, id);
     }
-    if (dto.directorEmployeeId) {
-      await this.assertActiveMember(
-        dto.directorEmployeeId,
-        { branchId: id },
-        'Le directeur doit être un employé actif de cette branche.',
-      );
+    // Directeur inchangé : rien à refaire (ni rattachement, ni historique).
+    const director =
+      dto.directorEmployeeId &&
+      dto.directorEmployeeId !== branch.directorEmployeeId
+        ? await this.requireDirectorCandidate(
+            dto.directorEmployeeId,
+            branch.companyId,
+          )
+        : null;
+    if (
+      dto.directorEmployeeId !== undefined &&
+      dto.directorEmployeeId !== branch.directorEmployeeId
+    ) {
+      await assertHoldersHaveOriginRole(this.prisma, [
+        branch.directorEmployeeId,
+      ]);
     }
-    return this.prisma.branch.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.address !== undefined ? { address: dto.address } : {}),
-        ...(dto.directorEmployeeId !== undefined
-          ? { directorEmployeeId: dto.directorEmployeeId }
-          : {}),
-      },
-      include: branchInclude,
+    return this.prisma.$transaction(async (transaction) => {
+      let updated = await transaction.branch.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name } : {}),
+          ...(dto.address !== undefined ? { address: dto.address } : {}),
+          ...(dto.directorEmployeeId === null
+            ? { directorEmployeeId: null }
+            : {}),
+        },
+        include: branchInclude,
+      });
+      if (director) {
+        await this.appointDirector(transaction, updated, director, actorId);
+        updated = await transaction.branch.findUniqueOrThrow({
+          where: { id },
+          include: branchInclude,
+        });
+      }
+      // Nouveau directeur : sauvegarde de son rôle d'origine ; l'ancien retrouve le sien.
+      await syncLeadershipPermissions(
+        transaction,
+        [dto.directorEmployeeId, branch.directorEmployeeId],
+        {
+          actorId,
+          modes: dto.directorEmployeeId
+            ? { [dto.directorEmployeeId]: dto.leadershipPermissionMode }
+            : {},
+        },
+      );
+      return updated;
     });
   }
 
@@ -642,6 +833,14 @@ export class OrganizationService {
             department.companyId,
           )
         : null;
+    if (
+      dto.managerEmployeeId !== undefined &&
+      dto.managerEmployeeId !== department.managerEmployeeId
+    ) {
+      await assertHoldersHaveOriginRole(this.prisma, [
+        department.managerEmployeeId,
+      ]);
+    }
     return this.prisma.$transaction(async (transaction) => {
       await transaction.department.update({
         where: { id },
@@ -660,6 +859,17 @@ export class OrganizationService {
           actorId,
         );
       }
+      // Nouveau chef : sauvegarde de son rôle d'origine ; l'ancien retrouve le sien.
+      await syncLeadershipPermissions(
+        transaction,
+        [dto.managerEmployeeId, department.managerEmployeeId],
+        {
+          actorId,
+          modes: dto.managerEmployeeId
+            ? { [dto.managerEmployeeId]: dto.leadershipPermissionMode }
+            : {},
+        },
+      );
       return transaction.department.findUniqueOrThrow({
         where: { id },
         include: departmentInclude,
@@ -735,10 +945,10 @@ export class OrganizationService {
     });
   }
 
-  async updateTeam(id: string, dto: UpdateTeamDto) {
+  async updateTeam(id: string, dto: UpdateTeamDto, actorId?: string) {
     const team = await this.prisma.team.findUnique({
       where: { id },
-      select: { departmentId: true },
+      select: { departmentId: true, leadEmployeeId: true },
     });
     if (!team) {
       throw new NotFoundException('Équipe introuvable.');
@@ -757,15 +967,35 @@ export class OrganizationService {
         'Le chef d’équipe doit être un employé actif de cette équipe ou de son département (sans autre équipe).',
       );
     }
-    return this.prisma.team.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.leadEmployeeId !== undefined
-          ? { leadEmployeeId: dto.leadEmployeeId }
-          : {}),
-      },
-      include: teamInclude,
+    if (
+      dto.leadEmployeeId !== undefined &&
+      dto.leadEmployeeId !== team.leadEmployeeId
+    ) {
+      await assertHoldersHaveOriginRole(this.prisma, [team.leadEmployeeId]);
+    }
+    return this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.team.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name } : {}),
+          ...(dto.leadEmployeeId !== undefined
+            ? { leadEmployeeId: dto.leadEmployeeId }
+            : {}),
+        },
+        include: teamInclude,
+      });
+      // Nouveau chef : sauvegarde de son rôle d'origine ; l'ancien retrouve le sien.
+      await syncLeadershipPermissions(
+        transaction,
+        [dto.leadEmployeeId, team.leadEmployeeId],
+        {
+          actorId,
+          modes: dto.leadEmployeeId
+            ? { [dto.leadEmployeeId]: dto.leadershipPermissionMode }
+            : {},
+        },
+      );
+      return updated;
     });
   }
 
@@ -935,10 +1165,10 @@ export class OrganizationService {
     return department;
   }
 
-  async deleteTeam(id: string) {
+  async deleteTeam(id: string, actorId?: string) {
     const team = await this.prisma.team.findUnique({
       where: { id },
-      select: { id: true },
+      select: { id: true, leadEmployeeId: true },
     });
     if (!team) {
       throw new NotFoundException('Équipe introuvable.');
@@ -953,6 +1183,14 @@ export class OrganizationService {
     }
     const deleted = await this.prisma.team.delete({ where: { id } });
     await this.prisma.accessGrant.deleteMany({ where: { unitId: id } });
+    // Son chef (rattaché au département seulement) retrouve son rôle d'origine.
+    if (team.leadEmployeeId) {
+      await this.prisma.$transaction((transaction) =>
+        syncLeadershipPermissions(transaction, [team.leadEmployeeId], {
+          actorId,
+        }),
+      );
+    }
     return deleted;
   }
 

@@ -1,7 +1,12 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../prisma/prisma.service';
+import { syncLeadershipPermissions } from '../employees/leadership-permissions';
 import { OrganizationService } from './organization.service';
+
+// Sauvegarde / rétablissement du rôle d'origine : testés dans leadership-permissions.spec.
+jest.mock('../employees/leadership-permissions');
+const syncMock = jest.mocked(syncLeadershipPermissions);
 
 jest.mock('node:fs', () => ({
   ...jest.requireActual<typeof import('node:fs')>('node:fs'),
@@ -82,7 +87,13 @@ describe('OrganizationService', () => {
       updateMany: jest.fn(),
       findUniqueOrThrow: jest.fn(),
     },
-    branch: { updateMany: jest.fn() },
+    branch: {
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+    },
+    company: { update: jest.fn(), updateMany: jest.fn() },
     employeeHistory: { create: jest.fn() },
   };
 
@@ -357,9 +368,16 @@ describe('OrganizationService', () => {
           departmentId: ID.department,
           name: 'Paie',
           leadEmployeeId: ID.employee,
+          leadershipPermissionMode: 'REPLACE',
         },
         ID.actor,
       );
+
+      // Nomination : sauvegarde du rôle d'origine, mode choisi transmis.
+      expect(syncMock).toHaveBeenCalledWith(transactionMock, [ID.employee], {
+        actorId: ID.actor,
+        modes: { [ID.employee]: 'REPLACE' },
+      });
 
       expect(prismaMock.employee.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -397,6 +415,80 @@ describe('OrganizationService', () => {
         }),
       ).rejects.toThrow('Le chef d’équipe doit être un employé actif');
       expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('directeurs d’entreprise et de branche', () => {
+    it('nomme le directeur dès la création de la branche et l’y rattache', async () => {
+      prismaMock.branch.findMany.mockResolvedValue([]);
+      prismaMock.employee.findFirst.mockResolvedValue({
+        id: ID.employee,
+        branchId: null,
+        departmentId: ID.department,
+      });
+      transactionMock.branch.create.mockResolvedValue({
+        id: ID.branch,
+        name: 'Sfax',
+      });
+      transactionMock.branch.findUniqueOrThrow.mockResolvedValue({
+        id: ID.branch,
+      });
+
+      await service.createBranch(
+        {
+          companyId: ID.company,
+          name: 'Sfax',
+          directorEmployeeId: ID.employee,
+          leadershipPermissionMode: 'REPLACE',
+        },
+        ID.actor,
+      );
+
+      expect(transactionMock.employee.update).toHaveBeenCalledWith({
+        where: { id: ID.employee },
+        data: { branchId: ID.branch, departmentId: null, teamId: null },
+      });
+      expect(transactionMock.branch.update).toHaveBeenCalledWith({
+        where: { id: ID.branch },
+        data: { directorEmployeeId: ID.employee },
+      });
+      expect(syncMock).toHaveBeenCalledWith(transactionMock, [ID.employee], {
+        actorId: ID.actor,
+        modes: { [ID.employee]: 'REPLACE' },
+      });
+    });
+
+    it('nomme le directeur d’entreprise ; l’ancien retrouve son rôle d’origine', async () => {
+      prismaMock.company.findUnique
+        .mockResolvedValueOnce({ id: ID.company })
+        .mockResolvedValueOnce({ directorEmployeeId: 'old-director' });
+      prismaMock.employee.findFirst.mockResolvedValue({
+        id: ID.employee,
+        branchId: null,
+        departmentId: null,
+      });
+      transactionMock.company.update.mockResolvedValue({
+        id: ID.company,
+        name: 'Kusa',
+        logoStorageKey: null,
+        logoMimeType: null,
+      });
+
+      await service.updateCompany(
+        ID.company,
+        { directorEmployeeId: ID.employee },
+        ID.actor,
+      );
+
+      expect(transactionMock.company.update).toHaveBeenCalledWith({
+        where: { id: ID.company },
+        data: { directorEmployeeId: ID.employee },
+      });
+      expect(syncMock).toHaveBeenCalledWith(
+        transactionMock,
+        [ID.employee, 'old-director'],
+        { actorId: ID.actor, modes: { [ID.employee]: undefined } },
+      );
     });
   });
 
@@ -438,6 +530,33 @@ describe('OrganizationService', () => {
       });
       expect(transactionMock.department.updateMany).toHaveBeenCalled();
       expect(transactionMock.employeeHistory.create).toHaveBeenCalled();
+      expect(syncMock).toHaveBeenCalledWith(transactionMock, [ID.employee], {
+        actorId: ID.actor,
+      });
+    });
+
+    it('remplace le chef d’équipe : le nouveau est nommé, l’ancien retrouve son rôle', async () => {
+      prismaMock.team.findUnique.mockResolvedValue({
+        departmentId: ID.department,
+        leadEmployeeId: 'old-lead',
+      });
+      prismaMock.employee.count.mockResolvedValue(1);
+      transactionMock.team.update.mockResolvedValue({ id: ID.team });
+
+      await service.updateTeam(
+        ID.team,
+        { leadEmployeeId: ID.employee, leadershipPermissionMode: 'MERGE' },
+        ID.actor,
+      );
+
+      expect(transactionMock.team.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { leadEmployeeId: ID.employee } }),
+      );
+      expect(syncMock).toHaveBeenCalledWith(
+        transactionMock,
+        [ID.employee, 'old-lead'],
+        { actorId: ID.actor, modes: { [ID.employee]: 'MERGE' } },
+      );
     });
 
     it('rattache un employé directement au département (sans équipe)', async () => {

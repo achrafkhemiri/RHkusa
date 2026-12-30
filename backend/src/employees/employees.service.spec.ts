@@ -8,6 +8,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from '../users/users.service';
 import { CreateEmployeeDto } from './dto/employee.dto';
 import { EmployeesService } from './employees.service';
+import { holdersOf, syncLeadershipPermissions } from './leadership-permissions';
+
+// Sauvegarde / rétablissement du rôle d'origine : testés dans leadership-permissions.spec.
+jest.mock('./leadership-permissions');
+const holdersOfMock = jest.mocked(holdersOf);
+const syncMock = jest.mocked(syncLeadershipPermissions);
 
 const ID = {
   role: '0b6a1f2e-6a43-4c55-9a1f-3c2a6c9b7a01',
@@ -83,6 +89,7 @@ describe('EmployeesService', () => {
     employeeQualification: { deleteMany: jest.fn(), createMany: jest.fn() },
     salarySetting: { deleteMany: jest.fn() },
     role: { findMany: jest.fn() },
+    company: { updateMany: jest.fn(), update: jest.fn() },
     branch: { updateMany: jest.fn(), update: jest.fn() },
     department: { updateMany: jest.fn(), update: jest.fn() },
     team: { updateMany: jest.fn(), update: jest.fn() },
@@ -98,7 +105,7 @@ describe('EmployeesService', () => {
     },
     user: { findFirst: jest.fn() },
     role: { findUnique: jest.fn() },
-    company: { findUnique: jest.fn() },
+    company: { findUnique: jest.fn(), findFirst: jest.fn() },
     branch: { findUnique: jest.fn(), findFirst: jest.fn() },
     department: { findUnique: jest.fn(), findFirst: jest.fn() },
     team: { findUnique: jest.fn(), findFirst: jest.fn() },
@@ -153,6 +160,7 @@ describe('EmployeesService', () => {
       departmentId: ID.departmentA,
     });
     // Aucune responsabilité existante.
+    prismaMock.company.findFirst.mockResolvedValue(null);
     prismaMock.branch.findFirst.mockResolvedValue(null);
     prismaMock.department.findFirst.mockResolvedValue(null);
     prismaMock.team.findFirst.mockResolvedValue(null);
@@ -173,6 +181,8 @@ describe('EmployeesService', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks();
+    holdersOfMock.mockResolvedValue([]);
+    syncMock.mockResolvedValue(undefined);
     prismaMock.rolePermission.findMany.mockResolvedValue([]);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -437,6 +447,30 @@ describe('EmployeesService', () => {
       );
     });
 
+    it('rôle d’origine facultatif pour un responsable : compte créé sans rôle', async () => {
+      await service.createEmployee(
+        validDto({ roleId: undefined, ledTeamId: ID.team }),
+        'actor-id',
+      );
+
+      const userData = (
+        transactionMock.user.create.mock.calls[0] as [
+          { data: Record<string, unknown> },
+        ]
+      )[0].data;
+      expect(userData.roles).toBeUndefined();
+      expect(transactionMock.team.update).toHaveBeenCalledWith({
+        where: { id: ID.team },
+        data: { leadEmployeeId: 'employee-id' },
+      });
+    });
+
+    it('exige un poste pour un employé qui ne dirige rien', async () => {
+      await expect(
+        service.createEmployee(validDto({ roleId: undefined }), 'actor-id'),
+      ).rejects.toThrow('Choisissez le poste de l’employé');
+    });
+
     it('refuses a team from another department', async () => {
       prismaMock.team.findUnique.mockResolvedValue({
         departmentId: ID.departmentB,
@@ -474,6 +508,25 @@ describe('EmployeesService', () => {
         where: { id: ID.team },
         data: { leadEmployeeId: 'employee-id' },
       });
+    });
+
+    it('nomme un chef d’équipe en mode Remplacer et rétablit le chef remplacé', async () => {
+      holdersOfMock.mockResolvedValue(['old-lead']);
+
+      await service.createEmployee(
+        validDto({ ledTeamId: ID.team, leadershipPermissionMode: 'REPLACE' }),
+        'actor-id',
+      );
+
+      expect(holdersOfMock).toHaveBeenCalledWith(
+        transactionMock,
+        expect.objectContaining({ teamId: ID.team }),
+      );
+      expect(syncMock).toHaveBeenCalledWith(
+        transactionMock,
+        ['employee-id', 'old-lead'],
+        { actorId: 'actor-id', modes: { 'employee-id': 'REPLACE' } },
+      );
     });
 
     it('crée un membre d’équipe qui est aussi chef de département et directeur de branche', async () => {
@@ -658,6 +711,12 @@ describe('EmployeesService', () => {
         data: { leadEmployeeId: null },
       });
       expect(transactionMock.team.update).not.toHaveBeenCalled();
+      // Il ne dirige plus : son rôle d'origine est rétabli.
+      expect(syncMock).toHaveBeenCalledWith(
+        transactionMock,
+        ['employee-id'],
+        expect.objectContaining({ actorId: 'actor-id' }),
+      );
     });
 
     it('nomme le chef de son département sans autre changement', async () => {
@@ -671,6 +730,29 @@ describe('EmployeesService', () => {
         where: { id: ID.departmentA },
         data: { managerEmployeeId: 'employee-id' },
       });
+    });
+
+    it('nomme le chef de département en remplaçant l’ancien, mode Fusionner transmis', async () => {
+      holdersOfMock.mockResolvedValue(['old-manager']);
+
+      await service.updateEmployee(
+        'employee-id',
+        {
+          managedDepartmentId: ID.departmentA,
+          leadershipPermissionMode: 'MERGE',
+        },
+        'actor-id',
+      );
+
+      expect(syncMock).toHaveBeenCalledWith(
+        transactionMock,
+        ['employee-id', 'old-manager'],
+        {
+          actorId: 'actor-id',
+          modes: { 'employee-id': 'MERGE' },
+          refreshBackup: [],
+        },
+      );
     });
 
     it('refuses to move to a department of another branch', async () => {
