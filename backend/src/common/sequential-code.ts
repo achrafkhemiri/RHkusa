@@ -77,6 +77,7 @@ export const CODE_PREFIXES = {
   legalRecord: { prefix: 'JUR', width: 4 },
   contract: { prefix: 'CTR', width: 4 },
   course: { prefix: 'FOR', width: 4 },
+  jobSheet: { prefix: 'FCH', width: 3 },
 } as const;
 
 export type CodeKind = keyof typeof CODE_PREFIXES;

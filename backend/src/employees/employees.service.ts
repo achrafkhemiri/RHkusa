@@ -1220,6 +1220,9 @@ export class EmployeesService implements OnModuleInit {
     }
     await this.prisma.$transaction(async (transaction) => {
       await transaction.employeeHistory.deleteMany({ where: { employeeId } });
+      await transaction.jobSheetAssignment.deleteMany({
+        where: { employeeId },
+      });
       await transaction.employeeSkillCategory.deleteMany({
         where: { employeeId },
       });

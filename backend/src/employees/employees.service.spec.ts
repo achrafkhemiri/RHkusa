@@ -78,6 +78,7 @@ describe('EmployeesService', () => {
     },
     interimLink: { deleteMany: jest.fn() },
     employeeHistory: { create: jest.fn(), deleteMany: jest.fn() },
+    jobSheetAssignment: { deleteMany: jest.fn() },
     employeeSkillCategory: { deleteMany: jest.fn(), createMany: jest.fn() },
     employeeQualification: { deleteMany: jest.fn(), createMany: jest.fn() },
     salarySetting: { deleteMany: jest.fn() },

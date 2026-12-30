@@ -172,6 +172,27 @@ export const PERMISSION_MODULES: PermissionModule[] = [
     ],
   },
   {
+    key: 'jobsheet',
+    label: 'Fiches fonctionnelles',
+    resources: [
+      {
+        key: 'jobsheet',
+        label: 'Fiches fonctionnelles et attributions',
+        hint: 'Catégories, fiches (postes, missions, procédures…) et leur attribution aux employés',
+        read: {
+          code: 'jobsheet.read',
+          description:
+            'Voir les fiches fonctionnelles et les fiches attribuées aux employés',
+        },
+        manage: {
+          code: 'jobsheet.manage',
+          description:
+            'Créer, modifier, archiver les fiches fonctionnelles et les attribuer aux employés',
+        },
+      },
+    ],
+  },
+  {
     key: 'training',
     label: 'Formation',
     resources: [
@@ -339,6 +360,10 @@ export const SELF_SERVICE_PERMISSIONS: PermissionEntry[] = [
     code: 'training.read',
     description:
       'Voir le catalogue de formations, ses inscriptions et ses demandes',
+  },
+  {
+    code: 'jobsheet.self',
+    description: 'Consulter ses fiches fonctionnelles',
   },
   { code: 'notification.read', description: 'Voir et gérer ses notifications' },
 ];

@@ -254,6 +254,9 @@ export interface EmployeePayload {
 
 export type EmployeeUpdatePayload = Partial<EmployeePayload> & { status?: EmployeeStatus };
 
+/** Création : les fiches fonctionnelles choisies à l'étape « Fiches » (facultative). */
+export type EmployeeCreatePayload = EmployeePayload & { jobSheetIds?: string[] };
+
 export interface ContractPayload {
   contractType: string;
   startDate: string;
@@ -281,7 +284,7 @@ export class EmployeesApiService {
     return this.http.get<EmployeeRecord>(`${this.baseUrl}/${id}`);
   }
 
-  create(payload: EmployeePayload): Observable<SavedEmployee> {
+  create(payload: EmployeeCreatePayload): Observable<SavedEmployee> {
     return this.http.post<SavedEmployee>(this.baseUrl, payload);
   }
 

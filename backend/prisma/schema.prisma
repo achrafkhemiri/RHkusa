@@ -96,6 +96,9 @@ enum NotificationType {
   LEAVE_INTERIM_ASSIGNED
   ABSENCE_REQUEST_SUBMITTED
   ABSENCE_REQUEST_DECIDED
+  // Fiches fonctionnelles : une fiche attribuée à l'employé, ou mise à jour
+  JOB_SHEET_ASSIGNED
+  JOB_SHEET_UPDATED
 }
 
 // Suivi d'une formation hors catalogue après son approbation
@@ -364,6 +367,8 @@ model Employee {
   leaveRequests       LeaveRequest[]
   certificateRequests CertificateRequest[]
   absenceRequests     AbsenceRequest[]
+  // Fiches fonctionnelles attribuées (historique compris : retirées = removedAt renseigné)
+  jobSheetAssignments JobSheetAssignment[]
   leaveBalances       LeaveBalance[]
   contracts           EmploymentContract[]
   documents           EmployeeDocument[]
@@ -712,6 +717,72 @@ model InterimLink {
 
   @@unique([employeeAId, employeeBId])
   @@index([employeeBId])
+}
+
+enum JobSheetStatus {
+  // Brouillon : ni proposé à l'attribution, ni visible des employés
+  DRAFT
+  ACTIVE
+  // Archivée : n'est plus attribuable ni visible des employés (les attributions restent)
+  ARCHIVED
+}
+
+/// Catégorie de fiche fonctionnelle (fiche de poste, procédures, règles professionnelles…),
+/// créée par les RH (Configuration › Fiches fonctionnelles).
+model JobSheetCategory {
+  id          String     @id @default(uuid()) @map("_id")
+  name        String
+  description String?
+  // Ordre d'affichage
+  position    Int        @default(0)
+  sheets      JobSheet[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+/// Fiche fonctionnelle : contenu riche (HTML nettoyé) attribué à un ou plusieurs employés.
+model JobSheet {
+  id               String               @id @default(uuid()) @map("_id")
+  code             String               @unique
+  title            String
+  summary          String?
+  categoryId       String
+  category         JobSheetCategory     @relation(fields: [categoryId], references: [id])
+  // Contenu de l'éditeur, nettoyé à l'enregistrement et à l'affichage
+  contentHtml      String
+  status           JobSheetStatus       @default(DRAFT)
+  // L'employé peut-il l'imprimer ou l'enregistrer en PDF ?
+  allowDownload    Boolean              @default(true)
+  // Suggestions à la création d'un employé : postes (rôles), départements, spécialités
+  roleIds          String[]
+  departmentIds    String[]
+  qualificationIds String[]
+  // Incrémentée à chaque modification du contenu (les employés sont prévenus)
+  version          Int                  @default(1)
+  createdById      String?
+  updatedById      String?
+  assignments      JobSheetAssignment[]
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@index([categoryId])
+  @@index([status])
+}
+
+/// Attribution d'une fiche à un employé ; retirée = removedAt renseigné (l'historique reste).
+model JobSheetAssignment {
+  id           String    @id @default(uuid()) @map("_id")
+  sheetId      String
+  sheet        JobSheet  @relation(fields: [sheetId], references: [id])
+  employeeId   String
+  employee     Employee  @relation(fields: [employeeId], references: [id])
+  assignedAt   DateTime  @default(now())
+  assignedById String?
+  removedAt    DateTime?
+  removedById  String?
+
+  @@index([employeeId])
+  @@index([sheetId])
 }
 
 model EmployeeHistory {

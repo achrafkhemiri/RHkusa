@@ -118,14 +118,14 @@ describe('EmployeesComponent — formulaire employé', () => {
     );
   }
 
-  it('affiche les 4 étapes avec tous les champs demandés, dans l’ordre', async () => {
+  it('affiche les étapes avec tous les champs demandés, dans l’ordre', async () => {
     fillValidForm();
     component.employeeForm.patchValue({ skillDomainId: 'dom-info' });
     let form = await render();
     const steps = Array.from(
       (fixture.nativeElement as HTMLElement).querySelectorAll('.step-title'),
     ).map((step) => step.textContent?.trim());
-    expect(steps).toEqual(['Identité', 'Formation et compétences', 'Poste', 'Affectation']);
+    expect(steps).toEqual(['Identité', 'Formation et compétences', 'Poste', 'Affectation', 'Fiches']);
 
     const labels: string[] = [...labelsOf(form)];
     for (let step = 1; step < 4; step++) {
@@ -177,6 +177,12 @@ describe('EmployeesComponent — formulaire employé', () => {
       .map((item) => item.textContent?.trim() ?? '')
       .filter(Boolean);
     expect(departments).toEqual(['Aucun — rattaché à l’entreprise (branche) seulement', 'Informatique', 'Ressources humaines']);
+    expect((form.querySelector('.wizard-next') as HTMLButtonElement).textContent?.trim()).toBe('Suivant');
+
+    // Étape facultative « Fiches » : rien d'obligatoire, l'employé peut être créé.
+    component.nextStep();
+    form = await render();
+    expect(form.textContent).toContain('Affectation des fiches');
     const submit = form.querySelector('.wizard-next') as HTMLButtonElement;
     expect(submit.textContent?.trim()).toBe('Créer l’employé');
   });

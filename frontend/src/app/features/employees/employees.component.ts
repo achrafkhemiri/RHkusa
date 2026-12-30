@@ -43,8 +43,8 @@ import { apiErrorMessage } from '../../core/http-error';
 import {
   ContractPayload,
   CreatedAccount,
+  EmployeeCreatePayload,
   EmployeeInterim,
-  EmployeePayload,
   EmployeeRecord,
   EmployeeReferenceData,
   EmployeeStatus,
@@ -57,6 +57,12 @@ import {
   ReferenceValue,
   SavedEmployee,
 } from '../../core/employees/employees-api.service';
+import {
+  JobSheet,
+  JobSheetsApiService,
+  SheetTarget,
+  suggestionReasons,
+} from '../../core/job-sheets/job-sheets-api.service';
 
 /** Âge accepté à l'embauche (mêmes bornes que kusa-erp et que le backend). */
 const MIN_AGE = 18;
@@ -93,6 +99,8 @@ type EmployeeFormControlName =
   | 'hiredAt' | 'experienceId' | 'contractTypeId' | 'qualificationIds'
   | 'companyId' | 'branchId' | 'departmentId' | 'teamId' | 'status'
   | 'isBranchDirector' | 'isDepartmentManager' | 'isTeamLead' | 'teamMember';
+
+type ProfileTab = 'overview' | 'contracts' | 'documents' | 'jobSheets' | 'history';
 
 interface FormStep {
   title: string;
@@ -284,10 +292,19 @@ import { PaginatorComponent, pager } from '../../shared/pagination';
 import { PhotoCropperComponent } from '../../shared/photo-cropper/photo-cropper.component';
 import { InterimDialogComponent } from './interim-dialog/interim-dialog.component';
 import { applyInterims } from './interim-dialog/interims';
+import { EmployeeJobSheetsComponent } from './job-sheets/employee-job-sheets.component';
+import { JobSheetPickerComponent } from './job-sheets/job-sheet-picker.component';
 
 @Component({
   selector: 'app-employees',
-  imports: [InterimDialogComponent, PaginatorComponent, PhotoCropperComponent, ReactiveFormsModule],
+  imports: [
+    EmployeeJobSheetsComponent,
+    InterimDialogComponent,
+    JobSheetPickerComponent,
+    PaginatorComponent,
+    PhotoCropperComponent,
+    ReactiveFormsModule,
+  ],
   styleUrls: ['./employee-form.css'],
   template: `
     <section class="employees-page">
@@ -790,6 +807,22 @@ import { applyInterims } from './interim-dialog/interims';
                     }
                   </div>
                 }
+
+                @case (4) {
+                  @if (isJobSheetStep()) {
+                    <div class="job-sheet-step">
+                      <h3 class="form-section-title">Affectation des fiches <small>(facultatif)</small></h3>
+                      <p class="field-hint">
+                        Choisissez les fiches fonctionnelles de l’employé : elles lui seront attribuées dès la création.
+                        @if (wizardSuggestedCount()) {
+                          Les {{ wizardSuggestedCount() }} fiche(s) suggérée(s) d’après le poste, le département ou la fonction sont présélectionnées : vérifiez la sélection.
+                        }
+                        Vous pourrez aussi le faire plus tard depuis son dossier.
+                      </p>
+                      <app-job-sheet-picker [sheets]="wizardSheets()" [target]="wizardTarget()" [(selected)]="wizardSheetIds" />
+                    </div>
+                  }
+                }
               }
 
               @if (addingValue(); as adding) {
@@ -950,8 +983,22 @@ import { applyInterims } from './interim-dialog/interims';
             @if (employee.documents) {
               <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'documents'" [class.is-active]="profileTab() === 'documents'" (click)="setProfileTab('documents')">Documents <span>{{ employee.documents.length }}</span></button>
             }
+            @if (canReadJobSheets()) {
+              <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'jobSheets'" [class.is-active]="profileTab() === 'jobSheets'" (click)="setProfileTab('jobSheets')">Fiches</button>
+            }
             <button type="button" role="tab" [attr.aria-selected]="profileTab() === 'history'" [class.is-active]="profileTab() === 'history'" (click)="setProfileTab('history')">Historique</button>
           </nav>
+
+          @if (profileTab() === 'jobSheets' && canReadJobSheets()) {
+            <section class="panel" role="tabpanel">
+              <app-employee-job-sheets
+                [employeeId]="employee.id"
+                [employeeName]="employee.firstName + ' ' + employee.lastName"
+                [canManage]="canManageJobSheets()"
+                [target]="{ roleId: employee.user?.roles?.[0]?.role?.id, departmentId: employee.departmentId, qualificationIds: employee.qualificationIds ?? [] }"
+              />
+            </section>
+          }
 
           @if (profileTab() === 'overview') {
         <section class="panel profile-panel" role="tabpanel">
@@ -1621,6 +1668,7 @@ export class EmployeesComponent implements OnInit {
   @ViewChild(PhotoCropperComponent) private photoCropper?: PhotoCropperComponent;
 
   private readonly api = inject(EmployeesApiService);
+  private readonly jobSheetsApi = inject(JobSheetsApiService);
   private readonly accountEvents = inject(AccountEventsService);
 
   private readonly confirmDialog = inject(ConfirmDialogService);
@@ -1631,6 +1679,8 @@ export class EmployeesComponent implements OnInit {
   readonly auth = inject(AuthService);
   /** Créer, modifier et désactiver les employés. */
   readonly isManager = () => this.auth.hasPermission('employee.manage');
+  readonly canReadJobSheets = () => this.auth.hasPermission('jobsheet.read');
+  readonly canManageJobSheets = () => this.auth.hasPermission('jobsheet.manage');
   /** Annuaire et fiches de tous (lecture seule, ou gestion qui l'inclut). */
   readonly canViewAll = () => this.auth.hasPermission('employee.all.read');
   readonly canEditContracts = () => this.auth.hasPermission('employee.contract.manage');
@@ -1640,7 +1690,7 @@ export class EmployeesComponent implements OnInit {
   readonly selectedEmployee = signal<EmployeeRecord | null>(null);
   /** Employé dont on choisit l'intérimaire (fenêtre ouverte). */
   readonly interimFor = signal<EmployeeRecord | null>(null);
-  readonly profileTab = signal<'overview' | 'contracts' | 'documents' | 'history'>('overview');
+  readonly profileTab = signal<ProfileTab>('overview');
   readonly editingEmployeeId = signal<string | null>(null);
   readonly editingContractId = signal<string | null>(null);
   readonly selectedFile = signal<File | null>(null);
@@ -1774,7 +1824,7 @@ export class EmployeesComponent implements OnInit {
   ];
 
   /** Étapes de l'assistant et champs validés à chacune (création et modification). */
-  readonly formSteps: readonly FormStep[] = [
+  private readonly baseFormSteps: readonly FormStep[] = [
     {
       title: 'Identité',
       controls: [
@@ -1796,6 +1846,20 @@ export class EmployeesComponent implements OnInit {
       controls: ['companyId', 'branchId', 'departmentId', 'teamId', 'isBranchDirector', 'isDepartmentManager', 'isTeamLead', 'teamMember', 'status'],
     },
   ];
+  /** Étape facultative « Fiches » : à la création, pour qui peut attribuer des fiches. */
+  private readonly jobSheetStep: FormStep = { title: 'Fiches', controls: [] };
+  readonly showJobSheetStep = computed(
+    () => !this.editingEmployeeId() && this.auth.hasPermission('jobsheet.manage'),
+  );
+  get formSteps(): readonly FormStep[] {
+    return this.showJobSheetStep() ? [...this.baseFormSteps, this.jobSheetStep] : this.baseFormSteps;
+  }
+  readonly isJobSheetStep = computed(() => this.showJobSheetStep() && this.currentStep() === this.baseFormSteps.length);
+  /** Fiches actives proposées, fiches choisies, et le profil qui sert aux suggestions. */
+  readonly wizardSheets = signal<JobSheet[]>([]);
+  readonly wizardSheetIds = signal<string[]>([]);
+  readonly wizardTarget = signal<SheetTarget>({});
+  private wizardSheetsPreselected = false;
   readonly currentStep = signal(0);
   readonly isLastStep = computed(() => this.currentStep() === this.formSteps.length - 1);
 
@@ -2058,8 +2122,44 @@ export class EmployeesComponent implements OnInit {
     this.formError.set('');
     this.success.set('');
     this.error.set('');
+    this.resetWizardSheets();
     this.openEmployeeDialog();
   }
+
+  /** Étape « Fiches » : liste des fiches actives (rechargée à chaque création). */
+  private resetWizardSheets(): void {
+    this.wizardSheetIds.set([]);
+    this.wizardTarget.set({});
+    this.wizardSheetsPreselected = false;
+    if (!this.showJobSheetStep()) return;
+    this.jobSheetsApi
+      .list()
+      .pipe(catchError(() => of([] as JobSheet[])))
+      .subscribe((sheets) => this.wizardSheets.set(sheets.filter((sheet) => sheet.status === 'ACTIVE')));
+  }
+
+  /** En arrivant à l'étape « Fiches » : suggestions d'après le poste, le département, la fonction. */
+  private enterJobSheetStep(): void {
+    const value = this.employeeForm.getRawValue();
+    const target: SheetTarget = {
+      roleId: value.roleId || null,
+      departmentId: value.departmentId || null,
+      qualificationIds: value.qualificationIds,
+    };
+    this.wizardTarget.set(target);
+    // Les fiches suggérées sont présélectionnées une fois ; les RH valident ou ajustent.
+    if (!this.wizardSheetsPreselected) {
+      this.wizardSheetsPreselected = true;
+      const suggested = this.wizardSheets()
+        .filter((sheet) => suggestionReasons(sheet, target).length)
+        .map((sheet) => sheet.id);
+      this.wizardSheetIds.update((ids) => [...new Set([...ids, ...suggested])]);
+    }
+  }
+
+  readonly wizardSuggestedCount = computed(
+    () => this.wizardSheets().filter((sheet) => suggestionReasons(sheet, this.wizardTarget()).length).length,
+  );
 
   editEmployee(employee: EmployeeRecord): void {
     this.selectedEmployee.set(employee);
@@ -2200,10 +2300,12 @@ export class EmployeesComponent implements OnInit {
       }
       request = this.api.update(currentId, payload);
     } else {
-      const payload: EmployeePayload = {
+      const sheetIds = this.showJobSheetStep() ? this.wizardSheetIds() : [];
+      const payload: EmployeeCreatePayload = {
         ...fields,
         roleId: value.roleId,
         ...(username ? { username } : {}),
+        ...(sheetIds.length ? { jobSheetIds: sheetIds } : {}),
       };
       request = this.api.create(payload);
     }
@@ -2403,6 +2505,7 @@ export class EmployeesComponent implements OnInit {
   }
 
   private showStep(index: number): void {
+    if (this.showJobSheetStep() && index === this.baseFormSteps.length) this.enterJobSheetStep();
     this.currentStep.set(index);
     this.formError.set('');
     this.cancelAddingValue();
@@ -2849,7 +2952,7 @@ export class EmployeesComponent implements OnInit {
     }
   }
 
-  setProfileTab(tab: 'overview' | 'contracts' | 'documents' | 'history'): void {
+  setProfileTab(tab: ProfileTab): void {
     this.profileTab.set(tab);
   }
 

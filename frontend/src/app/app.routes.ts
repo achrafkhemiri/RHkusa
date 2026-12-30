@@ -239,7 +239,23 @@ export const routes: Routes = [
           (module) => module.WorkflowsComponent,
         ),
     },
+    {
+      label: 'Fiches fonctionnelles',
+      path: 'job-sheets',
+      permission: 'jobsheet.read',
+      loadComponent: () =>
+        import('./features/configuration/job-sheets/job-sheets-config.component').then(
+          (module) => module.JobSheetsConfigComponent,
+        ),
+    },
   ]),
+  {
+    path: 'job-sheets',
+    canActivate: [authGuard, permissionGuard],
+    data: { permission: 'jobsheet.self' },
+    loadComponent: () =>
+      import('./features/job-sheets/my-job-sheets.component').then((module) => module.MyJobSheetsComponent),
+  },
   { path: 'leaves', redirectTo: 'requests/leaves', pathMatch: 'full' },
   { path: 'certificates', redirectTo: 'requests/certificates', pathMatch: 'full' },
   { path: 'payroll', redirectTo: 'administration/payroll', pathMatch: 'full' },

@@ -77,6 +77,11 @@ export function successTextFor(method: string, url: string): SuccessText {
       title: 'Inscription effectuée',
       message: 'L’inscription a été enregistrée.',
     },
+    duplicate: {
+      kind: 'create',
+      title: 'Copie créée',
+      message: 'Une copie en brouillon a été créée.',
+    },
     'enroll-audience': {
       kind: 'create',
       title: 'Inscription effectuée',

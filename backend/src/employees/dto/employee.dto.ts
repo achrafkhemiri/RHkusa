@@ -205,6 +205,13 @@ export class CreateEmployeeDto extends EmployeeExtraFieldsDto {
   @IsUUID('4', { each: true })
   qualificationIds?: string[];
 
+  // ── Étape facultative : fiches fonctionnelles attribuées dès la création ──
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  jobSheetIds?: string[];
+
   // ── Affectation : entreprise > branche (facultative) > département > équipe ──
   @IsUUID('4')
   companyId!: string;

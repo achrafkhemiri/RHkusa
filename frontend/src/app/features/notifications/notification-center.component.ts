@@ -26,6 +26,10 @@ export function notificationTarget(item: Pick<AppNotification, 'type' | 'entityI
     case 'CALENDAR_EVENT':
       return { path: '/requests/leaves', queryParams: { calendrier: '1', ...focus } };
     // Remplacement à assurer : le congé est celui d'un collègue, pas une demande à montrer.
+    // Fiche fonctionnelle attribuée ou mise à jour : l'employé la lit dans son espace.
+    case 'JOB_SHEET_ASSIGNED':
+    case 'JOB_SHEET_UPDATED':
+      return { path: '/job-sheets', queryParams: focus };
     case 'LEAVE_INTERIM_ASSIGNED':
       return { path: '/requests/leaves', queryParams: {} };
     case 'LEGAL_DEADLINE_DUE':

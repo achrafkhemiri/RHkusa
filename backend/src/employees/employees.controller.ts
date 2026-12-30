@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ForbiddenException,
   Controller,
   Delete,
   Get,
@@ -38,6 +39,7 @@ import {
 } from './dto/employee.dto';
 import { UpdateEmployeeInterimsDto } from './dto/employee-interim.dto';
 import { EmployeeUpload, EmployeesService } from './employees.service';
+import { JobSheetsService } from '../job-sheets/job-sheets.service';
 
 const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
 const allowedMimeTypes = new Set([
@@ -50,7 +52,10 @@ const allowedMimeTypes = new Set([
 @Controller('employees')
 @UseGuards(AccessTokenGuard, PermissionsGuard)
 export class EmployeesController {
-  constructor(private readonly employeesService: EmployeesService) {}
+  constructor(
+    private readonly employeesService: EmployeesService,
+    private readonly jobSheets: JobSheetsService,
+  ) {}
 
   @Get('me')
   @RequirePermissions('employee.read')
@@ -70,8 +75,25 @@ export class EmployeesController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateEmployeeDto,
   ) {
-    await this.employeesService.assertPlacementReach(user, dto);
-    return this.employeesService.createEmployee(dto, user.id);
+    const { jobSheetIds = [], ...employee } = dto;
+    await this.employeesService.assertPlacementReach(user, employee);
+    // Étape facultative « Affectation des fiches » : vérifiée avant de créer l'employé.
+    if (jobSheetIds.length) {
+      if (!user.permissions.includes('jobsheet.manage')) {
+        throw new ForbiddenException(
+          'Vous n’avez pas le droit d’attribuer des fiches fonctionnelles.',
+        );
+      }
+      await this.jobSheets.assertAssignable(jobSheetIds);
+    }
+    const created = await this.employeesService.createEmployee(
+      employee,
+      user.id,
+    );
+    if (jobSheetIds.length) {
+      await this.jobSheets.setEmployeeSheets(user, created.id, jobSheetIds);
+    }
+    return created;
   }
 
   /** Listes déroulantes du formulaire (niveaux, spécialités, rôles, branches...). */

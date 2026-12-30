@@ -1,0 +1,271 @@
+// Mes fiches fonctionnelles : sommaire à gauche, lecture à droite (une seule colonne sur mobile).
+.reader-layout {
+  align-items: start;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+}
+
+.sheet-index {
+  display: grid;
+  gap: 0.35rem;
+  max-height: calc(100dvh - 9rem);
+  overflow-y: auto;
+  padding: 0.9rem;
+  position: sticky;
+  top: 1rem;
+}
+
+.index-search {
+  align-items: center;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: flex;
+  gap: 0.45rem;
+  margin-bottom: 0.4rem;
+  padding: 0 0.65rem;
+
+  &:focus-within {
+    border-color: var(--accent);
+    box-shadow: var(--ring);
+  }
+
+  svg {
+    fill: none;
+    flex: none;
+    height: 1rem;
+    stroke: var(--text-3);
+    stroke-linecap: round;
+    stroke-width: 2;
+    width: 1rem;
+  }
+
+  input {
+    background: transparent;
+    border: 0;
+    color: var(--text);
+    font-size: 0.85rem;
+    min-height: 2.4rem;
+    outline: none;
+    width: 100%;
+  }
+}
+
+.index-category {
+  color: var(--text-3);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  margin: 0.6rem 0.4rem 0.15rem;
+  text-transform: uppercase;
+}
+
+.index-list {
+  display: grid;
+  gap: 0.15rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  li {
+    border-radius: var(--radius-sm);
+  }
+}
+
+.index-item {
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  cursor: pointer;
+  display: grid;
+  font: inherit;
+  gap: 0.1rem;
+  padding: 0.5rem 0.6rem;
+  text-align: left;
+  width: 100%;
+
+  strong {
+    color: var(--text);
+    font-size: 0.86rem;
+    font-weight: 620;
+  }
+
+  small {
+    color: var(--text-4);
+    font-size: 0.74rem;
+  }
+
+  &:hover {
+    background: var(--surface-2);
+  }
+
+  &.is-active {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+
+    strong {
+      color: var(--accent-text);
+    }
+  }
+
+  &:focus-visible {
+    box-shadow: var(--ring);
+    outline: none;
+  }
+}
+
+.sheet-reader {
+  display: grid;
+  min-width: 0;
+  gap: 1.1rem;
+  padding: clamp(1.1rem, 3vw, 2.2rem);
+}
+
+.reader-heading {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--divider);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem 1.2rem;
+  justify-content: space-between;
+  padding-bottom: 1rem;
+}
+
+.reader-back {
+  display: none;
+}
+
+.reader-title {
+  flex: 1;
+  min-width: min(100%, 18rem);
+
+  h2 {
+    color: var(--text);
+    font-family: var(--font-display, inherit);
+    font-size: clamp(1.3rem, 2.4vw, 1.7rem);
+    font-weight: 760;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    margin: 0.2rem 0 0.35rem;
+  }
+}
+
+.reader-kicker {
+  color: var(--accent-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+.reader-summary {
+  color: var(--text-2);
+  font-size: 0.98rem;
+  margin: 0 0 0.4rem;
+}
+
+.reader-meta {
+  color: var(--text-4);
+  font-size: 0.76rem;
+  margin: 0;
+}
+
+.reader-search {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+
+  input {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    color: var(--text);
+    flex: 1 1 12rem;
+    font-size: 0.85rem;
+    max-width: 24rem;
+    min-width: 0;
+    min-height: 2.3rem;
+    padding: 0.4rem 0.7rem;
+
+    &:focus {
+      border-color: var(--accent);
+      box-shadow: var(--ring);
+      outline: none;
+    }
+  }
+}
+
+.match-count {
+  color: var(--text-3);
+  font-size: 0.78rem;
+  min-width: 5.5rem;
+  text-align: center;
+}
+
+.sheet-reader app-rich-text-view {
+  display: block;
+  max-width: 78ch;
+}
+
+.reader-placeholder {
+  color: var(--text-3);
+  padding: 3rem 1rem;
+  text-align: center;
+}
+
+.print-blocked {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .reader-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sheet-index {
+    max-height: none;
+    position: static;
+  }
+
+  // Une fiche ouverte occupe l'écran ; « Mes fiches » ramène au sommaire.
+  .reader-layout.has-selection .sheet-index {
+    display: none;
+  }
+
+  .reader-layout:not(.has-selection) .reader-placeholder {
+    display: none;
+  }
+
+  .reader-back {
+    display: inline-flex;
+  }
+}
+
+@media print {
+  .sheet-index,
+  .reader-search,
+  .reader-heading .button {
+    display: none !important;
+  }
+
+  .reader-layout {
+    display: block;
+  }
+
+  .sheet-reader {
+    border: 0;
+    box-shadow: none;
+  }
+
+  .sheet-reader.is-protected app-rich-text-view {
+    display: none;
+  }
+
+  .sheet-reader.is-protected .print-blocked {
+    display: block;
+  }
+}

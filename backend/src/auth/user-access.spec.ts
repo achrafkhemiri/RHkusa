@@ -170,6 +170,7 @@ describe('toAuthenticatedUser', () => {
     expect(lead.permissions.sort()).toEqual([
       'certificate.request',
       'employee.read',
+      'jobsheet.self',
       'leave.read',
       'leave.request',
       'notification.read',

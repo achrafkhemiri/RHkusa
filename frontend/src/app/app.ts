@@ -50,6 +50,7 @@ export const ICONS = {
     'M16 10v6',
   ],
   training: ['M22 10 12 5 2 10l10 5 10-5z', 'M6 12v5c3 3 9 3 12 0v-5'],
+  jobSheets: ['M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z', 'M14 3v6h6', 'M8 13h8', 'M8 17h5'],
   administration: ['M3 6h18v12H3z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M7 12h.01', 'M17 12h.01'],
   configuration: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M2 14h4', 'M10 8h4', 'M18 16h4'],
   profile: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'],
@@ -97,6 +98,7 @@ const NAVIGATION: NavGroup[] = [
       { path: '/roles', label: 'Rôles et permissions', icon: 'roles', anyOf: ['role.read'] },
       { path: '/organization', label: 'Organisation', icon: 'organization', anyOf: ['organization.read'] },
       { path: '/employees', label: 'Employés', icon: 'employees', anyOf: ['employee.read'] },
+      { path: '/job-sheets', label: 'Fiches fonctionnelles', icon: 'jobSheets', anyOf: ['jobsheet.self'] },
     ],
   },
   {
@@ -121,7 +123,7 @@ const NAVIGATION: NavGroup[] = [
         icon: 'administration',
         anyOf: ['payroll.read', 'accounting.read', 'legal.read'],
       },
-      { path: '/configuration', label: 'Configuration', icon: 'configuration', anyOf: ['config.manage'] },
+      { path: '/configuration', label: 'Configuration', icon: 'configuration', anyOf: ['config.manage', 'jobsheet.read'] },
     ],
   },
 ];

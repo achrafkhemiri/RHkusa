@@ -1,0 +1,144 @@
+:host {
+  display: block;
+}
+
+.picker {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.picker-bar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.9rem;
+  margin-bottom: 0.3rem;
+}
+
+.picker-search {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  flex: 1 1 14rem;
+  font-size: 0.86rem;
+  min-height: 2.4rem;
+  padding: 0.45rem 0.7rem;
+
+  &:focus {
+    border-color: var(--accent);
+    box-shadow: var(--ring);
+    outline: none;
+  }
+}
+
+.picker-count {
+  color: var(--text-3);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.picker-link {
+  background: none;
+  border: 0;
+  color: var(--accent-text);
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 650;
+  padding: 0;
+
+  &:disabled {
+    color: var(--text-4);
+    cursor: default;
+  }
+}
+
+.picker-group {
+  color: var(--text-3);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  margin: 0.5rem 0 0.1rem;
+  text-transform: uppercase;
+}
+
+.picker-list {
+  display: grid;
+  gap: 0.35rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.picker-item {
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  gap: 0.7rem;
+  padding: 0.6rem 0.8rem;
+  transition:
+    border-color var(--dur-fast) ease,
+    background var(--dur-fast) ease;
+
+  &:hover {
+    border-color: var(--line-strong);
+  }
+
+  &.is-checked {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+  }
+
+  input {
+    accent-color: var(--accent);
+    flex: none;
+    height: 1rem;
+    width: 1rem;
+  }
+}
+
+.picker-text {
+  display: grid;
+  flex: 1;
+  gap: 0.1rem;
+  min-width: 0;
+
+  strong {
+    color: var(--text);
+    font-size: 0.87rem;
+    font-weight: 620;
+  }
+
+  small {
+    color: var(--text-3);
+    font-size: 0.76rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.picker-reason {
+  background: var(--success-soft);
+  border: 1px solid var(--success-line);
+  border-radius: 999px;
+  color: var(--success-text);
+  flex: none;
+  font-size: 0.68rem;
+  font-weight: 650;
+  padding: 0.15rem 0.5rem;
+}
+
+.picker-empty {
+  color: var(--text-3);
+  font-size: 0.84rem;
+  margin: 0.5rem 0;
+}
+
+@media (max-width: 560px) {
+  .picker-item {
+    flex-wrap: wrap;
+  }
+}
