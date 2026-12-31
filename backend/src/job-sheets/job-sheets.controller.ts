@@ -15,6 +15,8 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
+import { organizationAudiences } from '../organization/audiences';
+import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateJobSheetDto,
   JobSheetCategoryDto,
@@ -31,13 +33,23 @@ import { JobSheetsService } from './job-sheets.service';
 @Controller('job-sheets')
 @UseGuards(AccessTokenGuard, PermissionsGuard)
 export class JobSheetsController {
-  constructor(private readonly jobSheets: JobSheetsService) {}
+  constructor(
+    private readonly jobSheets: JobSheetsService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   /** Mes fiches (lecture seule), avec leur contenu. */
   @Get('mine')
   @RequirePermissions('jobsheet.self')
   mine(@CurrentUser() user: AuthenticatedUser) {
     return this.jobSheets.mySheets(user.id);
+  }
+
+  /** Organisation (entreprises > … > employés) de son périmètre, pour affecter une fiche. */
+  @Get('audiences')
+  @RequirePermissions('jobsheet.manage')
+  audiences(@CurrentUser() user: AuthenticatedUser) {
+    return organizationAudiences(this.prisma, user, 'jobsheet.manage');
   }
 
   @Get('categories')
@@ -99,7 +111,7 @@ export class JobSheetsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateJobSheetDto,
   ) {
-    return this.jobSheets.createSheet(dto, user.id);
+    return this.jobSheets.createSheet(dto, user);
   }
 
   @Get(':id')
@@ -124,7 +136,7 @@ export class JobSheetsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateJobSheetDto,
   ) {
-    return this.jobSheets.updateSheet(id, dto, user.id);
+    return this.jobSheets.updateSheet(id, dto, user);
   }
 
   @Post(':id/duplicate')

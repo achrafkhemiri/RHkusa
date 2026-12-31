@@ -12,6 +12,11 @@ import { FormErrorDialogComponent } from './shared/form-error/form-error-dialog.
 
 const SIDEBAR_KEY = 'rh.sidebarCollapsed';
 
+/** Nom d'un compte sans fiche (« Prénom Nom »), vide s'il n'en a pas choisi. */
+function accountName(account?: { firstName: string | null; lastName: string | null } | null): string {
+  return [account?.firstName, account?.lastName].filter(Boolean).join(' ');
+}
+
 function readSidebarPreference(): boolean {
   try {
     return globalThis.localStorage?.getItem(SIDEBAR_KEY) === '1';
@@ -199,6 +204,8 @@ export class App {
   readonly initials = computed(() => {
     const employee = this.account.identity()?.employee;
     if (employee) return (employee.firstName.charAt(0) + employee.lastName.charAt(0)).toUpperCase();
+    const named = accountName(this.account.identity()?.account);
+    if (named) return named.split(' ').slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase();
     const local = (this.auth.user()?.email ?? '?').split('@')[0];
     const parts = local.split(/[._-]+/).filter(Boolean);
     const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : local.slice(0, 2);
@@ -208,6 +215,8 @@ export class App {
   readonly displayName = computed(() => {
     const employee = this.account.identity()?.employee;
     if (employee) return `${employee.firstName} ${employee.lastName}`;
+    const named = accountName(this.account.identity()?.account);
+    if (named) return named;
     const local = (this.auth.user()?.email ?? '').split('@')[0];
     return local
       .split(/[._-]+/)

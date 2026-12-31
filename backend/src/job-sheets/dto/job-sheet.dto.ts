@@ -72,6 +72,17 @@ class JobSheetTargetingDto {
   @ArrayMaxSize(100)
   @IsUUID('all', { each: true })
   qualificationIds?: string[];
+
+  /**
+   * Employés à qui la fiche est affectée (liste complète, dans le périmètre de l'utilisateur) :
+   * les nouveaux la reçoivent, les absents la perdent. Absent : affectations inchangées.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMaxSize(5000)
+  @IsUUID('all', { each: true })
+  employeeIds?: string[];
 }
 
 export class CreateJobSheetDto extends JobSheetTargetingDto {

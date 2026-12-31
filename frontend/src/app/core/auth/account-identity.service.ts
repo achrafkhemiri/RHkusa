@@ -9,6 +9,8 @@ import { AuthService } from './auth.service';
 export interface AccountIdentity {
   employee: { firstName: string; lastName: string; hasPhoto: boolean; photoUpdatedAt?: string | null } | null;
   company: { id: string; name: string; hasLogo: boolean } | null;
+  /** Compte sans fiche (super administrateur) : nom réglé dans « Mon profil ». */
+  account?: { firstName: string | null; lastName: string | null } | null;
 }
 
 /**

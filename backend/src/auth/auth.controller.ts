@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Patch,
   Post,
   Req,
   Res,
@@ -11,12 +12,14 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { AccessTokenGuard } from './access-token.guard';
+import { AccountService } from './account.service';
 import { AllowPasswordChangePending } from './allow-password-change.decorator';
 import { AuthService } from './auth.service';
 import type { AuthenticatedUser } from './auth.types';
 import { CurrentUser } from './current-user.decorator';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { LoginDto } from './dto/login.dto';
+import { UpdateAccountDto } from './dto/update-account.dto';
 
 interface RequestWithCookies {
   cookies?: Record<string, unknown>;
@@ -26,7 +29,10 @@ const REFRESH_COOKIE = 'erp_refresh_token';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly accounts: AccountService,
+  ) {}
 
   @Post('login')
   async login(
@@ -86,6 +92,24 @@ export class AuthController {
     );
     this.setRefreshCookie(response, result.refreshToken);
     return { accessToken: result.accessToken, user: result.user };
+  }
+
+  /** Identifiants de connexion et nom affiché du compte connecté. */
+  @Get('account')
+  @UseGuards(AccessTokenGuard)
+  @AllowPasswordChangePending()
+  account(@CurrentUser() user: AuthenticatedUser) {
+    return this.accounts.profile(user);
+  }
+
+  /** Super administrateur : nom d'utilisateur, e-mail (mot de passe actuel exigé) et nom affiché. */
+  @Patch('account')
+  @UseGuards(AccessTokenGuard)
+  updateAccount(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateAccountDto,
+  ) {
+    return this.accounts.update(user, dto);
   }
 
   @Get('me')

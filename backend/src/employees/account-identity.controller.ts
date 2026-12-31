@@ -30,7 +30,21 @@ export class AccountIdentityController {
   @Get('identity')
   async identity(@CurrentUser() user: AuthenticatedUser) {
     const employee = await this.employee(user.id);
-    if (!employee) return { employee: null, company: null };
+    if (!employee) {
+      // Compte sans fiche (super administrateur) : le nom qu'il s'est donné dans son profil.
+      const account = await this.prisma.user.findUnique({
+        where: { id: user.id },
+        select: { firstName: true, lastName: true },
+      });
+      return {
+        employee: null,
+        company: null,
+        account: {
+          firstName: account?.firstName ?? null,
+          lastName: account?.lastName ?? null,
+        },
+      };
+    }
     return {
       employee: {
         firstName: employee.firstName,

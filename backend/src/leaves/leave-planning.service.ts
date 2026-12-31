@@ -16,13 +16,13 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import {
   employeeInScope,
   employeeScopeWhere,
-  keepVisible,
   scopeFor,
   scopeForAny,
   UnitScope,
   unitScopeWhere,
   visibleUnits,
 } from '../auth/data-scope';
+import { organizationAudiences } from '../organization/audiences';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   stepLabel,
@@ -453,92 +453,7 @@ export class LeavePlanningService {
   /** Organisation pour choisir le public : entreprises > branches > départements > équipes > employés. */
   /** Public possible d'un événement : les unités et employés de son périmètre. */
   async audiences(user?: AuthenticatedUser) {
-    const scope = user ? scopeFor(user, 'leave.event.manage') : null;
-    const visible = scope ? await visibleUnits(this.prisma, scope) : null;
-    const employeeScope = scope
-      ? employeeScopeWhere(scope, user?.id)
-      : undefined;
-    const [allCompanies, allBranches, allDepartments, allTeams, employees] =
-      await Promise.all([
-        this.prisma.company.findMany({
-          select: { id: true, name: true },
-          orderBy: { name: 'asc' },
-        }),
-        this.prisma.branch.findMany({
-          select: { id: true, name: true, companyId: true },
-          orderBy: { name: 'asc' },
-        }),
-        this.prisma.department.findMany({
-          select: { id: true, name: true, branchId: true, companyId: true },
-          orderBy: { name: 'asc' },
-        }),
-        this.prisma.team.findMany({
-          select: { id: true, name: true, departmentId: true },
-          orderBy: { name: 'asc' },
-        }),
-        this.prisma.employee.findMany({
-          where: {
-            status: EmployeeStatus.ACTIVE,
-            ...(employeeScope ? { AND: [employeeScope] } : {}),
-          },
-          select: {
-            id: true,
-            employeeNumber: true,
-            firstName: true,
-            lastName: true,
-            companyId: true,
-            branchId: true,
-            departmentId: true,
-            teamId: true,
-            team: { select: { name: true } },
-            department: { select: { name: true } },
-          },
-          orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
-        }),
-      ]);
-    // Seulement les unités couvertes : un événement ne cible pas une unité hors périmètre.
-    // Une entreprise n'est proposée que si elle est couverte en entier.
-    const companies = visible
-      ? allCompanies.filter(
-          (item) => visible.all || visible.covered.companies.has(item.id),
-        )
-      : allCompanies;
-    const branches = visible
-      ? allBranches.filter(
-          (item) => visible.all || visible.covered.branches.has(item.id),
-        )
-      : allBranches;
-    const departments = visible
-      ? allDepartments.filter(
-          (item) => visible.all || visible.covered.departments.has(item.id),
-        )
-      : allDepartments;
-    const teams = visible
-      ? keepVisible(
-          allTeams,
-          { ...visible, teams: visible.covered.teams },
-          'teams',
-        )
-      : allTeams;
-    return {
-      companies,
-      branches,
-      departments: departments.map((item) => ({
-        ...item,
-        branchId: item.branchId ?? null,
-      })),
-      teams,
-      employees: employees.map((employee) => ({
-        id: employee.id,
-        employeeNumber: employee.employeeNumber,
-        name: fullName(employee),
-        group: employee.team?.name ?? employee.department?.name ?? null,
-        companyId: employee.companyId ?? null,
-        branchId: employee.branchId ?? null,
-        departmentId: employee.departmentId ?? null,
-        teamId: employee.teamId ?? null,
-      })),
-    };
+    return organizationAudiences(this.prisma, user, 'leave.event.manage');
   }
 
   async createEvent(dto: CalendarEventDto, user: AuthenticatedUser) {

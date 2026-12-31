@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
+import { EventAudiences } from '../leaves/leave-planning-api.service';
 
 export type JobSheetStatus = 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
 
@@ -48,10 +49,13 @@ export interface JobSheetPayload {
   categoryId: string;
   contentHtml: string;
   status: JobSheetStatus;
-  allowDownload: boolean;
-  roleIds: string[];
-  departmentIds: string[];
-  qualificationIds: string[];
+  allowDownload?: boolean;
+  /** Suggestions à la création d'un employé (anciennes fiches) : inchangées si absentes. */
+  roleIds?: string[];
+  departmentIds?: string[];
+  qualificationIds?: string[];
+  /** Employés à qui la fiche est affectée (liste complète) ; absent : affectations inchangées. */
+  employeeIds?: string[];
 }
 
 /** Attribution d'une fiche à un employé (en cours, ou retirée : historique). */
@@ -105,6 +109,11 @@ export class JobSheetsApiService {
 
   list(): Observable<JobSheet[]> {
     return this.http.get<JobSheet[]>(this.url);
+  }
+
+  /** Organisation de son périmètre (entreprises > … > employés), pour affecter une fiche. */
+  audiences(): Observable<EventAudiences> {
+    return this.http.get<EventAudiences>(`${this.url}/audiences`);
   }
 
   get(id: string): Observable<JobSheet> {

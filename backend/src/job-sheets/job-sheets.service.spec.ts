@@ -17,10 +17,10 @@ describe('JobSheetsService', () => {
       findMany: jest.fn(),
     },
     employeeHistory: { create: jest.fn() },
-    employee: { findUnique: jest.fn() },
+    employee: { findUnique: jest.fn(), findMany: jest.fn() },
   };
   const prisma = {
-    employee: { findUnique: jest.fn() },
+    employee: { findUnique: jest.fn(), count: jest.fn() },
     user: { findMany: jest.fn() },
     jobSheet: {
       findMany: jest.fn(),
@@ -106,7 +106,7 @@ describe('JobSheetsService', () => {
         contentHtml:
           '<p onclick="x()">Tenir la comptabilité</p><script>1</script>',
       },
-      'hr',
+      hr,
     );
     const [[{ data }]] = prisma.jobSheet.create.mock.calls as [
       [{ data: Record<string, unknown> }],
@@ -120,11 +120,132 @@ describe('JobSheetsService', () => {
     });
   });
 
+  it('crée une fiche active affectée aux employés choisis, qui sont prévenus', async () => {
+    prisma.jobSheet.findMany.mockResolvedValue([]);
+    prisma.jobSheet.create.mockResolvedValue({
+      id: 'new',
+      title: 'Fiche de poste',
+      status: 'ACTIVE',
+    });
+    prisma.employee.count.mockResolvedValue(2);
+    transaction.jobSheetAssignment.findMany.mockResolvedValue([]);
+    transaction.employee.findMany.mockResolvedValue([
+      { userId: 'u1' },
+      { userId: null },
+    ]);
+
+    await service.createSheet(
+      {
+        title: 'Fiche de poste',
+        categoryId: 'cat',
+        contentHtml: '<p>Missions</p>',
+        status: 'ACTIVE',
+        employeeIds: ['e1', 'e2', 'e1'],
+      },
+      hr,
+    );
+
+    expect(prisma.employee.count).toHaveBeenCalledWith({
+      where: { id: { in: ['e1', 'e2'] }, status: 'ACTIVE' },
+    });
+    expect(transaction.jobSheetAssignment.create).toHaveBeenCalledTimes(2);
+    expect(transaction.jobSheetAssignment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        sheetId: 'new',
+        employeeId: 'e1',
+        assignedById: 'hr',
+      }) as unknown,
+    });
+    expect(transaction.employeeHistory.create).toHaveBeenCalledTimes(2);
+    expect(notifyUser).toHaveBeenCalledTimes(1);
+    expect(notifyUser).toHaveBeenCalledWith(transaction, 'u1', {
+      type: 'JOB_SHEET_ASSIGNED',
+      title: 'Nouvelle fiche fonctionnelle',
+      message: 'La fiche « Fiche de poste » vous a été attribuée.',
+      entityId: 'new',
+    });
+  });
+
+  it('brouillon : affecté sans prévenir (l’employé la verra une fois active)', async () => {
+    prisma.jobSheet.findMany.mockResolvedValue([]);
+    prisma.jobSheet.create.mockResolvedValue({
+      id: 'new',
+      title: 'Brouillon',
+      status: 'DRAFT',
+    });
+    prisma.employee.count.mockResolvedValue(1);
+    transaction.jobSheetAssignment.findMany.mockResolvedValue([]);
+
+    await service.createSheet(
+      {
+        title: 'Brouillon',
+        categoryId: 'cat',
+        contentHtml: '<p>Texte</p>',
+        employeeIds: ['e1'],
+      },
+      hr,
+    );
+
+    expect(transaction.jobSheetAssignment.create).toHaveBeenCalledTimes(1);
+    expect(notifyUser).not.toHaveBeenCalled();
+  });
+
+  it('refuse un employé inactif ou hors périmètre, avant de créer la fiche', async () => {
+    prisma.employee.count.mockResolvedValue(1);
+    await expect(
+      service.createSheet(
+        {
+          title: 'Fiche',
+          categoryId: 'cat',
+          contentHtml: '<p>Texte</p>',
+          employeeIds: ['e1', 'ailleurs'],
+        },
+        hr,
+      ),
+    ).rejects.toThrow('hors de votre périmètre');
+    expect(prisma.jobSheet.create).not.toHaveBeenCalled();
+  });
+
+  it('modification : ajoute les nouveaux employés et retire les absents', async () => {
+    prisma.jobSheet.findUnique.mockResolvedValue({
+      ...sheet('s1'),
+      contentHtml: '<p>Texte</p>',
+    });
+    transaction.jobSheet.update.mockResolvedValue({
+      id: 's1',
+      title: 'Fiche s1',
+      version: 1,
+    });
+    prisma.employee.count.mockResolvedValue(2);
+    transaction.jobSheetAssignment.findMany.mockResolvedValue([
+      { id: 'a-old', employeeId: 'e-old' },
+      { id: 'a-keep', employeeId: 'e-keep' },
+    ]);
+    transaction.employee.findMany.mockResolvedValue([{ userId: 'u-new' }]);
+
+    await service.updateSheet('s1', { employeeIds: ['e-keep', 'e-new'] }, hr);
+
+    expect(transaction.jobSheetAssignment.update).toHaveBeenCalledWith({
+      where: { id: 'a-old' },
+      data: expect.objectContaining({ removedById: 'hr' }) as unknown,
+    });
+    expect(transaction.jobSheetAssignment.create).toHaveBeenCalledTimes(1);
+    expect(transaction.jobSheetAssignment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ employeeId: 'e-new' }) as unknown,
+    });
+    expect(notifyUser).toHaveBeenCalledTimes(1);
+    expect(notifyUser).toHaveBeenCalledWith(
+      transaction,
+      'u-new',
+      expect.objectContaining({ type: 'JOB_SHEET_ASSIGNED' }),
+    );
+  });
+
   it('refuse un contenu vide', async () => {
     await expect(
       service.createSheet(
         { title: 'Vide', categoryId: 'cat', contentHtml: '<p> </p>' },
-        'hr',
+        hr,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
@@ -144,7 +265,7 @@ describe('JobSheetsService', () => {
       { employee: { userId: null } },
       { employee: { userId: 'u1' } },
     ]);
-    await service.updateSheet('s1', { contentHtml: '<p>Nouveau</p>' }, 'hr');
+    await service.updateSheet('s1', { contentHtml: '<p>Nouveau</p>' }, hr);
     const [[{ data }]] = transaction.jobSheet.update.mock.calls as [
       [{ data: Record<string, unknown> }],
     ];
@@ -164,7 +285,7 @@ describe('JobSheetsService', () => {
       contentHtml: '<p>Texte</p>',
     });
     transaction.jobSheet.update.mockResolvedValue({ id: 's1', version: 1 });
-    await service.updateSheet('s1', { summary: 'Résumé' }, 'hr');
+    await service.updateSheet('s1', { summary: 'Résumé' }, hr);
     const [[{ data }]] = transaction.jobSheet.update.mock.calls as [
       [{ data: Record<string, unknown> }],
     ];

@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, catchError, finalize, map, shareReplay, tap, throwError } from 'rxjs';
 import { API_URL } from '../api';
-import { AuthResponse, AuthenticatedUser, LoginCredentials } from './auth.models';
+import { AccountProfile, AccountUpdate, AuthResponse, AuthenticatedUser, LoginCredentials } from './auth.models';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -69,6 +69,21 @@ export class AuthService {
         tap((response) => this.setSession(response)),
         map((response) => response.user),
       );
+  }
+
+  /** Identifiants de connexion et nom affiché du compte connecté. */
+  account(): Observable<AccountProfile> {
+    return this.http.get<AccountProfile>(`${API_URL}/auth/account`);
+  }
+
+  /** Super administrateur : nom d'utilisateur, e-mail et nom affiché ; la session est relue. */
+  updateAccount(update: AccountUpdate): Observable<AccountProfile> {
+    return this.http.patch<AccountProfile>(`${API_URL}/auth/account`, update).pipe(
+      tap((profile) => {
+        const user = this.userState();
+        if (user && user.email !== profile.email) this.userState.set({ ...user, email: profile.email });
+      }),
+    );
   }
 
   logout(): Observable<void> {

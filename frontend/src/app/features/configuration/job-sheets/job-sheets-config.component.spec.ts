@@ -2,7 +2,6 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
-import { EmployeesApiService } from '../../../core/employees/employees-api.service';
 import { JobSheet, JobSheetsApiService } from '../../../core/job-sheets/job-sheets-api.service';
 import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { JobSheetsConfigComponent } from './job-sheets-config.component';
@@ -51,19 +50,50 @@ describe('JobSheetsConfigComponent', () => {
     ),
     update: jasmine.createSpy('update').and.returnValue(of({})),
     create: jasmine.createSpy('create').and.returnValue(of({})),
+    get: jasmine.createSpy('get').and.callFake((id: string) =>
+      of({ ...sheets.find((item) => item.id === id), contentHtml: '<p>Missions</p>' }),
+    ),
+    assignees: jasmine
+      .createSpy('assignees')
+      .and.returnValue(of([{ id: 'as1', employee: { id: 'e2' } }])),
+    audiences: jasmine.createSpy('audiences').and.returnValue(
+      of({
+        branches: [{ id: 'b1', name: 'Siège' }],
+        departments: [{ id: 'd1', name: 'Finance', branchId: 'b1' }],
+        teams: [],
+        employees: [
+          {
+            id: 'e1',
+            employeeNumber: 'E001',
+            name: 'Amal Ben Ali',
+            group: null,
+            branchId: 'b1',
+            departmentId: 'd1',
+            teamId: null,
+          },
+          {
+            id: 'e2',
+            employeeNumber: 'E002',
+            name: 'Sami Trabelsi',
+            group: null,
+            branchId: 'b1',
+            departmentId: 'd1',
+            teamId: null,
+          },
+        ],
+      }),
+    ),
   };
   const confirm = { confirm: jasmine.createSpy('confirm').and.resolveTo(true) };
 
   async function setup(permissions: string[]) {
+    api.create.calls.reset();
+    api.update.calls.reset();
     await TestBed.configureTestingModule({
       imports: [JobSheetsConfigComponent],
       providers: [
         provideZonelessChangeDetection(),
         { provide: JobSheetsApiService, useValue: api },
-        {
-          provide: EmployeesApiService,
-          useValue: { referenceData: () => of({ roles: [], departments: [], qualifications: [] }) },
-        },
         { provide: AuthService, useValue: { user: signal({ permissions }) } },
         { provide: ConfirmDialogService, useValue: confirm },
       ],
@@ -106,6 +136,39 @@ describe('JobSheetsConfigComponent', () => {
     fixture.componentInstance.save();
     expect(fixture.componentInstance.formError()).toBe('Rédigez le contenu de la fiche.');
     expect(api.create).not.toHaveBeenCalled();
+  });
+
+  it('remplace « Diffusion et suggestions » par « Affecter à un employé »', async () => {
+    await setup(['jobsheet.read', 'jobsheet.manage']);
+    fixture.componentInstance.newSheet();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(text()).toContain('Affecter à un employé');
+    expect(text()).not.toContain('Diffusion et suggestions');
+    expect(text()).toContain('Siège');
+  });
+
+  it('affecte la fiche aux employés de l’unité cochée', async () => {
+    await setup(['jobsheet.read', 'jobsheet.manage']);
+    fixture.componentInstance.newSheet();
+    fixture.componentInstance.patch({
+      title: 'Comptable',
+      categoryId: 'poste',
+      contentHtml: '<p>Missions</p>',
+      assignees: ['d1'],
+    });
+    fixture.componentInstance.save();
+    expect(api.create).toHaveBeenCalledWith(
+      jasmine.objectContaining({ employeeIds: ['e1', 'e2'] }),
+    );
+  });
+
+  it('à l’ouverture, coche les employés qui ont déjà la fiche', async () => {
+    await setup(['jobsheet.read', 'jobsheet.manage']);
+    fixture.componentInstance.openSheet(sheets[0]);
+    expect(fixture.componentInstance.draft().assignees).toEqual(['e2']);
+    fixture.componentInstance.save();
+    expect(api.update).toHaveBeenCalledWith('a', jasmine.objectContaining({ employeeIds: ['e2'] }));
   });
 
   it('en lecture seule, aucune action de gestion', async () => {

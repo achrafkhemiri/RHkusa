@@ -3,12 +3,7 @@ import { Component, computed, ElementRef, inject, OnInit, signal, viewChild } fr
 import { FormsModule } from '@angular/forms';
 import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
-import {
-  DepartmentOption,
-  EmployeesApiService,
-  QualificationValue,
-  RoleOption,
-} from '../../../core/employees/employees-api.service';
+import { EventAudiences } from '../../../core/leaves/leave-planning-api.service';
 import { apiErrorMessage } from '../../../core/http-error';
 import {
   JOB_SHEET_STATUS_LABELS,
@@ -20,6 +15,8 @@ import {
   JobSheetStatus,
 } from '../../../core/job-sheets/job-sheets-api.service';
 import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
+import { AudienceTreeComponent } from '../../leaves/calendar/audience-tree.component';
+import { buildAudienceTree, employeesUnder } from '../../leaves/calendar/audience-tree';
 import { RichTextEditorComponent } from '../../../shared/rich-text/rich-text-editor.component';
 import { RichTextViewComponent } from '../../../shared/rich-text/rich-text-view.component';
 import {
@@ -40,9 +37,8 @@ interface SheetDraft {
   contentHtml: string;
   status: JobSheetStatus;
   allowDownload: boolean;
-  roleIds: string[];
-  departmentIds: string[];
-  qualificationIds: string[];
+  /** Choix de l'arbre « Affecter à un employé » (entreprises, …, employés mêlés). */
+  assignees: string[];
 }
 
 const EMPTY_DRAFT: SheetDraft = {
@@ -54,13 +50,8 @@ const EMPTY_DRAFT: SheetDraft = {
   contentHtml: '',
   status: 'ACTIVE',
   allowDownload: true,
-  roleIds: [],
-  departmentIds: [],
-  qualificationIds: [],
+  assignees: [],
 };
-
-/** Liste de ciblage (postes, départements, spécialités) du formulaire. */
-type TargetKey = 'roleIds' | 'departmentIds' | 'qualificationIds';
 
 /**
  * Configuration › Fiches fonctionnelles : catégories, fiches (contenu riche), statut
@@ -68,7 +59,7 @@ type TargetKey = 'roleIds' | 'departmentIds' | 'qualificationIds';
  */
 @Component({
   selector: 'app-job-sheets-config',
-  imports: [DatePipe, FormsModule, RichTextEditorComponent, RichTextViewComponent],
+  imports: [AudienceTreeComponent, DatePipe, FormsModule, RichTextEditorComponent, RichTextViewComponent],
   styleUrls: [
     '../../../shared/page.scss',
     '../configuration.scss',
@@ -348,7 +339,7 @@ type TargetKey = 'roleIds' | 'departmentIds' | 'qualificationIds';
               <label class="field">
                 <span>Statut</span>
                 <select [ngModel]="current.status" (ngModelChange)="patch({ status: $event })">
-                  <option value="DRAFT">Brouillon (non attribuable)</option>
+                  <option value="DRAFT">Brouillon (invisible pour les employés)</option>
                   <option value="ACTIVE">Active</option>
                   <option value="ARCHIVED">Archivée</option>
                 </select>
@@ -372,40 +363,30 @@ type TargetKey = 'roleIds' | 'departmentIds' | 'qualificationIds';
               (valueChange)="patch({ contentHtml: $event })"
             />
 
-            <details class="sheet-options">
-              <summary>Diffusion et suggestions</summary>
-              <label class="check-row">
-                <input
-                  type="checkbox"
-                  [ngModel]="current.allowDownload"
-                  (ngModelChange)="patch({ allowDownload: $event })"
-                />
-                <span>Les employés peuvent l’imprimer ou l’enregistrer en PDF</span>
-              </label>
+            <section class="sheet-assign" aria-labelledby="sheet-assign-title">
+              <h3 id="sheet-assign-title">Affecter à un employé</h3>
               <p class="field-hint">
-                À la création d’un employé, la fiche est suggérée quand son poste, son département
-                ou sa fonction correspond.
-              </p>
-              <div class="target-grid">
-                @for (target of targets(); track target.key) {
-                  <fieldset class="target-list">
-                    <legend>{{ target.label }}</legend>
-                    @for (option of target.options; track option.id) {
-                      <label class="check-row">
-                        <input
-                          type="checkbox"
-                          [checked]="current[target.key].includes(option.id)"
-                          (change)="toggleTarget(target.key, option.id)"
-                        />
-                        <span>{{ option.label }}</span>
-                      </label>
-                    } @empty {
-                      <small class="field-hint">Aucune valeur.</small>
-                    }
-                  </fieldset>
+                Les personnes choisies retrouvent la fiche dans leur espace « Fiches fonctionnelles »,
+                en lecture seule, dès leur connexion.
+                @if (current.status !== 'ACTIVE') {
+                  <strong>Elle n’y apparaîtra qu’une fois active.</strong>
                 }
-              </div>
-            </details>
+              </p>
+              @if (audiencesError()) {
+                <p class="notice notice-error" role="alert">
+                  L’organisation n’a pas pu être chargée : les affectations de cette fiche ne seront pas modifiées.
+                </p>
+              } @else {
+                <app-audience-tree
+                  [lists]="audiences()"
+                  [selected]="current.assignees"
+                  (selectedChange)="patch({ assignees: $event })"
+                />
+                @if (!assignedEmployeeIds().length) {
+                  <p class="assign-total">Aucun employé choisi : la fiche n’est affectée à personne.</p>
+                }
+              }
+            </section>
           </div>
         } @else {
           <div class="sheet-reading">
@@ -592,7 +573,6 @@ type TargetKey = 'roleIds' | 'departmentIds' | 'qualificationIds';
 })
 export class JobSheetsConfigComponent implements OnInit {
   private readonly api = inject(JobSheetsApiService);
-  private readonly employeesApi = inject(EmployeesApiService);
   private readonly auth = inject(AuthService);
   private readonly confirmDialog = inject(ConfirmDialogService);
 
@@ -611,9 +591,10 @@ export class JobSheetsConfigComponent implements OnInit {
   readonly error = signal('');
   readonly sheets = signal<JobSheet[]>([]);
   readonly categories = signal<JobSheetCategory[]>([]);
-  readonly roles = signal<RoleOption[]>([]);
-  readonly departments = signal<DepartmentOption[]>([]);
-  readonly qualifications = signal<QualificationValue[]>([]);
+  /** Organisation de son périmètre, pour « Affecter à un employé » (null : pas encore chargée). */
+  readonly audiences = signal<EventAudiences | null>(null);
+  /** Chargement impossible : les affectations ne sont alors ni affichées ni modifiées. */
+  readonly audiencesError = signal(false);
 
   readonly query = signal('');
   readonly categoryFilter = signal('');
@@ -694,45 +675,15 @@ export class JobSheetsConfigComponent implements OnInit {
       .filter((group) => group.sheets.length);
   });
 
-  readonly targets = computed(() => [
-    {
-      key: 'roleIds' as TargetKey,
-      label: 'Postes',
-      options: this.roles().map((role) => ({ id: role.id, label: role.name })),
-    },
-    {
-      key: 'departmentIds' as TargetKey,
-      label: 'Départements',
-      options: this.departments().map((department) => ({
-        id: department.id,
-        label: department.name,
-      })),
-    },
-    {
-      key: 'qualificationIds' as TargetKey,
-      label: 'Fonctions (spécialités)',
-      options: this.qualifications().map((qualification) => ({
-        id: qualification.id,
-        label: qualification.label,
-      })),
-    },
-  ]);
-
   readonly hasContent = computed(() => hasRichContent(this.draft().contentHtml));
 
   ngOnInit(): void {
     this.load();
     if (this.canManage()) {
-      // Listes de ciblage : facultatives (sans droit de lecture des employés, pas de suggestions).
-      this.employeesApi
-        .referenceData()
-        .pipe(catchError(() => of(null)))
-        .subscribe((data) => {
-          if (!data) return;
-          this.roles.set(data.roles);
-          this.departments.set(data.departments);
-          this.qualifications.set(data.qualifications);
-        });
+      this.api.audiences().subscribe({
+        next: (lists) => this.audiences.set(lists),
+        error: () => this.audiencesError.set(true),
+      });
     }
   }
 
@@ -768,8 +719,14 @@ export class JobSheetsConfigComponent implements OnInit {
   }
 
   openSheet(sheet: JobSheet): void {
-    this.api.get(sheet.id).subscribe({
-      next: (full) =>
+    forkJoin({
+      full: this.api.get(sheet.id),
+      // Employés qui l'ont déjà : cochés dans l'arbre (lecture seule : inutile).
+      assigned: this.canManage()
+        ? this.api.assignees(sheet.id).pipe(catchError(() => of([])))
+        : of([]),
+    }).subscribe({
+      next: ({ full, assigned }) =>
         this.openDraft({
           id: full.id,
           code: full.code,
@@ -779,9 +736,7 @@ export class JobSheetsConfigComponent implements OnInit {
           contentHtml: full.contentHtml ?? '',
           status: full.status,
           allowDownload: full.allowDownload,
-          roleIds: full.roleIds,
-          departmentIds: full.departmentIds,
-          qualificationIds: full.qualificationIds,
+          assignees: assigned.map((assignment) => assignment.employee.id),
         }),
       error: (error: unknown) =>
         this.error.set(apiErrorMessage(error, 'La fiche n’a pas pu être ouverte.')),
@@ -801,14 +756,11 @@ export class JobSheetsConfigComponent implements OnInit {
     this.draft.update((draft) => ({ ...draft, ...changes }));
   }
 
-  toggleTarget(key: TargetKey, id: string): void {
-    this.draft.update((draft) => ({
-      ...draft,
-      [key]: draft[key].includes(id)
-        ? draft[key].filter((value) => value !== id)
-        : [...draft[key], id],
-    }));
-  }
+  /** Employés couverts par le choix de l'arbre (une unité cochée = toutes ses personnes). */
+  readonly assignedEmployeeIds = computed(() => {
+    const lists = this.audiences();
+    return lists ? employeesUnder(buildAudienceTree(lists), this.draft().assignees) : [];
+  });
 
   async closeSheet(): Promise<void> {
     const dialog = this.sheetDialog().nativeElement;
@@ -844,10 +796,8 @@ export class JobSheetsConfigComponent implements OnInit {
       categoryId: draft.categoryId,
       contentHtml,
       status: draft.status,
-      allowDownload: draft.allowDownload,
-      roleIds: draft.roleIds,
-      departmentIds: draft.departmentIds,
-      qualificationIds: draft.qualificationIds,
+      // Organisation non chargée : les affectations existantes ne sont pas touchées.
+      ...(this.audiences() ? { employeeIds: this.assignedEmployeeIds() } : {}),
     };
     this.saving.set(true);
     this.formError.set('');

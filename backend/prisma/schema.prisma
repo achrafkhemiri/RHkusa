@@ -191,6 +191,9 @@ model User {
   email                       String               @unique
   // Nom d'utilisateur de connexion (généré à partir du nom et du prénom pour un employé)
   username                    String               @unique
+  // Nom affiché des comptes sans fiche employé (ex. super administrateur) ; sinon celui de la fiche
+  firstName                   String?
+  lastName                    String?
   passwordHash                String
   // Vrai tant que l'utilisateur n'a pas remplacé le mot de passe initial
   mustChangePassword          Boolean              @default(false)

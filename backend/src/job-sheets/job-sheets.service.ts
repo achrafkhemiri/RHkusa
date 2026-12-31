@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import {
   EmployeeHistoryType,
+  EmployeeStatus,
   JobSheetStatus,
   NotificationType,
   Prisma,
@@ -228,8 +229,10 @@ export class JobSheetsService implements OnModuleInit {
     return sheet;
   }
 
-  async createSheet(dto: CreateJobSheetDto, actorId: string) {
+  async createSheet(dto: CreateJobSheetDto, user: Actor) {
+    const actorId = user.id;
     await this.findCategory(dto.categoryId);
+    const employeeIds = await this.assertAssignees(user, dto.employeeIds);
     const data = {
       title: requiredTitle(dto.title),
       summary: cleanText(dto.summary),
@@ -243,12 +246,121 @@ export class JobSheetsService implements OnModuleInit {
       createdById: actorId,
       updatedById: actorId,
     };
-    return this.createWithCode((code) =>
+    const created = await this.createWithCode((code) =>
       this.prisma.jobSheet.create({
         data: { ...data, code },
         include: { category: { select: { id: true, name: true } } },
       }),
     );
+    if (employeeIds.length) {
+      await this.prisma.$transaction((transaction) =>
+        this.syncSheetAssignees(transaction, created, employeeIds, user),
+      );
+    }
+    return created;
+  }
+
+  /**
+   * Employés choisis pour une fiche : actifs et dans le périmètre de gestion des fiches
+   * de l'utilisateur. Renvoie la liste sans doublon (vide si rien n'est demandé).
+   */
+  private async assertAssignees(
+    user: Actor,
+    employeeIds: string[] | undefined,
+  ): Promise<string[]> {
+    const ids = [...new Set(employeeIds ?? [])];
+    if (!ids.length) return [];
+    const scope = employeeScopeWhere(scopeFor(user, 'jobsheet.manage'));
+    const found = await this.prisma.employee.count({
+      where: {
+        id: { in: ids },
+        status: EmployeeStatus.ACTIVE,
+        ...(scope ? { AND: [scope] } : {}),
+      },
+    });
+    if (found !== ids.length) {
+      throw new BadRequestException(
+        'Un des employés choisis n’existe plus, est inactif ou est hors de votre périmètre.',
+      );
+    }
+    return ids;
+  }
+
+  /**
+   * Affectations d'une fiche (liste complète) : les nouveaux employés la reçoivent (prévenus si
+   * la fiche est active), les absents la perdent (l'historique garde les dates). Les employés hors
+   * du périmètre de l'utilisateur ne sont jamais retirés : il ne les voit pas.
+   */
+  private async syncSheetAssignees(
+    transaction: Prisma.TransactionClient,
+    sheet: { id: string; title: string; status: JobSheetStatus },
+    employeeIds: string[],
+    user: Actor,
+  ): Promise<void> {
+    const scope = employeeScopeWhere(scopeFor(user, 'jobsheet.manage'));
+    const current = await transaction.jobSheetAssignment.findMany({
+      where: {
+        sheetId: sheet.id,
+        ...ACTIVE_ASSIGNMENT,
+        // Seuls les employés actifs figurent dans l'arbre : les autres gardent leur fiche.
+        employee: { status: EmployeeStatus.ACTIVE, ...(scope ?? {}) },
+      },
+      select: { id: true, employeeId: true },
+    });
+    const currentIds = new Set(current.map((item) => item.employeeId));
+    const added = employeeIds.filter((id) => !currentIds.has(id));
+    const removed = current.filter(
+      (item) => !employeeIds.includes(item.employeeId),
+    );
+    if (!added.length && !removed.length) return;
+    const now = new Date();
+    for (const assignment of removed) {
+      await transaction.jobSheetAssignment.update({
+        where: { id: assignment.id },
+        data: { removedAt: now, removedById: user.id },
+      });
+      await transaction.employeeHistory.create({
+        data: {
+          employeeId: assignment.employeeId,
+          actorId: user.id,
+          type: EmployeeHistoryType.PROFILE_UPDATED,
+          description: `Fiches fonctionnelles : retirée(s) « ${sheet.title} »`,
+        },
+      });
+    }
+    for (const employeeId of added) {
+      await transaction.jobSheetAssignment.create({
+        data: {
+          sheetId: sheet.id,
+          employeeId,
+          assignedById: user.id,
+          assignedAt: now,
+        },
+      });
+      await transaction.employeeHistory.create({
+        data: {
+          employeeId,
+          actorId: user.id,
+          type: EmployeeHistoryType.PROFILE_UPDATED,
+          description: `Fiches fonctionnelles : attribuée(s) « ${sheet.title} »`,
+        },
+      });
+    }
+    // Brouillon : les employés sont prévenus quand la fiche devient active.
+    if (sheet.status !== JobSheetStatus.ACTIVE || !added.length) return;
+    const users = await transaction.employee.findMany({
+      where: { id: { in: added } },
+      select: { userId: true },
+    });
+    for (const { userId } of users) {
+      if (!userId) continue;
+      await this.notifications.notifyUser(transaction, userId, {
+        type: NotificationType.JOB_SHEET_ASSIGNED,
+        title: 'Nouvelle fiche fonctionnelle',
+        message: `La fiche « ${sheet.title} » vous a été attribuée.`,
+        entityId: sheet.id,
+      });
+    }
   }
 
   private createWithCode<T>(create: (code: string) => Promise<T>) {
@@ -273,9 +385,14 @@ export class JobSheetsService implements OnModuleInit {
    * Modification : le titre ou le contenu modifié fait passer la fiche à la version
    * suivante, et les employés qui l'ont (fiche active) sont prévenus.
    */
-  async updateSheet(id: string, dto: UpdateJobSheetDto, actorId: string) {
+  async updateSheet(id: string, dto: UpdateJobSheetDto, user: Actor) {
+    const actorId = user.id;
     const current = await this.getSheet(id);
     if (dto.categoryId) await this.findCategory(dto.categoryId);
+    const employeeIds =
+      dto.employeeIds !== undefined
+        ? await this.assertAssignees(user, dto.employeeIds)
+        : undefined;
     const title =
       dto.title !== undefined ? requiredTitle(dto.title) : undefined;
     const contentHtml =
@@ -324,6 +441,15 @@ export class JobSheetsService implements OnModuleInit {
             entityId: id,
           });
         }
+      }
+      // Après les avis de mise à jour : les nouveaux employés reçoivent l'avis d'attribution.
+      if (employeeIds !== undefined) {
+        await this.syncSheetAssignees(
+          transaction,
+          { id, title: updated.title, status },
+          employeeIds,
+          user,
+        );
       }
       return updated;
     });
